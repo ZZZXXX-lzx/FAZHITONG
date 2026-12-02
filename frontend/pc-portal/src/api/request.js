@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
+import { useUserStore } from '@/store/user'
 
 const request = axios.create({
   baseURL: '/api',
@@ -25,11 +26,20 @@ request.interceptors.response.use(
     return res.data
   },
   (error) => {
+    if (axios.isCancel(error)) return Promise.reject(error)
     if (error.response?.status === 401) {
-      localStorage.removeItem('token')
-      localStorage.removeItem('userInfo')
+      const store = useUserStore()
+      const authorization = error.config?.headers?.Authorization
+      if (!authorization) {
+        ElMessage.error(error.response?.data?.msg || '请求未获授权，请检查登录信息')
+        return Promise.reject(error)
+      }
+      if (!store.token || authorization !== `Bearer ${store.token}`) {
+        return Promise.reject(error)
+      }
+      store.logout()
       ElMessage.error('登录已过期，请重新登录')
-      router.push('/login')
+      if (router.currentRoute.value.path !== '/login') router.replace('/login')
     } else {
       ElMessage.error(error.response?.data?.msg || error.message || '网络错误')
     }

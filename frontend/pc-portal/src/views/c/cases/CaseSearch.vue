@@ -29,7 +29,7 @@
       </div>
     </section>
     <el-card class="search-box">
-      <el-form :inline="!mobile" class="case-form">
+      <el-form :inline="!mobile" class="case-form" @submit.prevent="search">
         <el-form-item class="fld-keyword">
           <el-input v-model="keyword" placeholder="搜索关键词（案由、法院、当事人等）" clearable @clear="search" />
         </el-form-item>
@@ -54,7 +54,7 @@
           <el-input v-model="caseYear" placeholder="年份" clearable />
         </el-form-item>
         <el-form-item class="fld-btn">
-          <el-button type="primary" @click="search">检索</el-button>
+          <el-button type="primary" native-type="submit">检索</el-button>
         </el-form-item>
       </el-form>
     </el-card>
@@ -74,7 +74,7 @@
       <el-button text type="primary" size="small" @click="clearAllFilters">清除全部</el-button>
       <span class="filter-count">共 {{ total }} 条结果</span>
     </div>
-    <el-table v-if="!mobile" :data="cases" stripe style="margin-top:20px" @row-click="showDetail">
+    <el-table v-if="!mobile" v-loading="loading" :data="cases" stripe style="margin-top:20px" @row-click="showDetail">
       <el-table-column label="匹配度" width="100" align="center">
         <template #default="{ row }">
           <el-progress :percentage="matchPercent(row.score)" :stroke-width="12" :format="() => matchPercent(row.score) + '%'" />
@@ -100,7 +100,7 @@
     </el-table>
 
     <!-- 移动端卡片列表 -->
-    <div v-else class="m-case-list">
+    <div v-else v-loading="loading" class="m-case-list">
       <div v-for="row in cases" :key="row.id" class="m-case-card" @click="showDetail(row)">
         <div class="m-card-top">
           <span class="m-cause" v-html="highlightTerms(row.causeName)"></span>
@@ -117,7 +117,7 @@
       </div>
       <el-empty v-if="!loading && cases.length === 0" description="暂无匹配案例" />
     </div>
-    <el-pagination v-if="total > 0" background layout="prev, pager, next" :total="total" :page-size="size" @current-change="onPageChange" style="margin-top:20px;text-align:center" />
+    <el-pagination v-if="total > 0" background layout="prev, pager, next, total" :total="total" :page-size="size" :current-page="page" @current-change="onPageChange" style="margin-top:20px;text-align:center" />
     <el-dialog v-model="detailVisible" title="案例详情" :width="mobile ? '94%' : '800px'">
       <template v-if="currentCase">
         <h3 v-html="highlightTerms(currentCase.causeName)"></h3>
@@ -180,10 +180,11 @@ const currentCase = ref(null)
 const refLoading = ref(false)
 const lawRefs = ref([])
 
-const kw = computed(() => keyword.value?.trim())
+const appliedFilters = ref({})
+let searchVersion = 0
 
 const terms = computed(() => {
-  const t = keyword.value?.trim()
+  const t = appliedFilters.value.keyword
   if (!t) return []
   return t.split(/[\s,，、;；]+/).filter(x => !!x)
 })
@@ -253,34 +254,46 @@ function applyExample(ex) {
   causeName.value = ex.causeName || ''
   courtName.value = ex.courtName || ''
   caseYear.value = ex.caseYear || ''
-  search()
+  lawArticle.value = ex.lawArticle || ''
+  courtLevel.value = ex.courtLevel || ''
+  return search()
 }
 
-async function search() {
+function search() {
   page.value = 1
+  appliedFilters.value = {
+    keyword: keyword.value.trim() || undefined,
+    causeName: causeName.value.trim() || undefined,
+    courtName: courtName.value.trim() || undefined,
+    caseYear: String(caseYear.value || '').trim() || undefined,
+    lawArticle: lawArticle.value.trim() || undefined,
+    courtLevel: courtLevel.value || undefined,
+  }
+  return loadResults()
+}
+
+async function loadResults() {
+  const version = ++searchVersion
   loading.value = true
   try {
     const data = await caseApi.search({
-      keyword: kw.value || undefined,
-      causeName: causeName.value || undefined,
-      courtName: courtName.value || undefined,
-      caseYear: caseYear.value || undefined,
-      lawArticle: lawArticle.value || undefined,
-      courtLevel: courtLevel.value || undefined,
+      ...appliedFilters.value,
       page: page.value,
       size: size.value,
     })
+    if (version !== searchVersion) return
     cases.value = data.list || []
-    total.value = data.total
+    total.value = data.total || 0
   } catch {
+    if (version !== searchVersion) return
     cases.value = []
     total.value = 0
   } finally {
-    loading.value = false
+    if (version === searchVersion) loading.value = false
   }
 }
 
-function onPageChange(p) { page.value = p; search() }
+function onPageChange(p) { page.value = p; return loadResults() }
 
 async function loadStats() {
   statsLoading.value = true
@@ -293,19 +306,15 @@ async function loadStats() {
   }
 }
 
-const filterLabels = { causeName: '案由', courtName: '法院', caseYear: '年份', keyword: '关键词' }
+const filterLabels = { causeName: '案由', courtName: '法院', caseYear: '年份', keyword: '关键词', lawArticle: '法条', courtLevel: '法院层级' }
+const courtLevelLabels = { BASE: '基层法院', INTERMEDIATE: '中级法院', HIGH: '高级法院', SUPREME: '最高法院' }
 
-/** 当前生效的下钻筛选条件（案由/法院/年份/关键词），渲染为可移除标签 */
+/** 使用已提交条件渲染标签，编辑中的输入不影响现有结果。 */
 const activeFilters = computed(() => {
   const out = []
-  const fields = [
-    { field: 'keyword', value: keyword.value?.trim() },
-    { field: 'causeName', value: causeName.value },
-    { field: 'courtName', value: courtName.value },
-    { field: 'caseYear', value: caseYear.value },
-  ]
+  const fields = Object.keys(filterLabels).map(field => ({ field, value: appliedFilters.value[field] }))
   for (const { field, value } of fields) {
-    if (value) out.push({ field, label: filterLabels[field], value })
+    if (value) out.push({ field, label: filterLabels[field], value: field === 'courtLevel' ? courtLevelLabels[value] || value : value })
   }
   return out
 })
@@ -323,7 +332,9 @@ function removeFilter(field) {
   else if (field === 'courtName') courtName.value = ''
   else if (field === 'caseYear') caseYear.value = ''
   else if (field === 'keyword') keyword.value = ''
-  search()
+  else if (field === 'lawArticle') lawArticle.value = ''
+  else if (field === 'courtLevel') courtLevel.value = ''
+  return search()
 }
 
 function clearAllFilters() {
@@ -331,7 +342,9 @@ function clearAllFilters() {
   courtName.value = ''
   caseYear.value = ''
   keyword.value = ''
-  search()
+  lawArticle.value = ''
+  courtLevel.value = ''
+  return search()
 }
 
 onMounted(() => { loadStats() })

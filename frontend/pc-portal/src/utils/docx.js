@@ -1,10 +1,9 @@
-import { Document, Packer, Paragraph, TextRun, AlignmentType } from 'docx'
-
 /**
  * 将文书内容（纯文本）生成规范的 .docx Blob。
  * 标题居中加粗，正文宋体、首行缩进，短行末尾带冒号的视为小节标题加粗。
  */
 export async function buildDocx(title, content) {
+  const { Document, Packer, Paragraph, TextRun, AlignmentType } = await import('docx')
   const lines = (content || '').split('\n')
   const children = []
 

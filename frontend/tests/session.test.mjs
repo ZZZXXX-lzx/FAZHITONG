@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import vm from 'node:vm'
+
+// Run production store/interceptor modules with isolated browser and dependency
+// boundaries. No server, installed npm packages, or real credentials are needed.
+async function harness(app, initial = {}, perms = async () => []) {
+  const admin = app === 'admin'
+  const storeName = admin ? 'admin' : 'user'
+  const storage = new Map(Object.entries(initial))
+  const messages = []
+  const redirects = []
+  const localStorage = {
+    getItem: key => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, String(value)),
+    removeItem: key => storage.delete(key),
+  }
+  const router = {
+    currentRoute: { value: { path: '/' } },
+    replace: path => { redirects.push(path); router.currentRoute.value.path = path },
+  }
+  const ref = value => ({ __ref: true, value })
+  const computed = getter => ({ __ref: true, get value() { return getter() } })
+  const defineStore = (id, setup) => {
+    let store
+    return () => store ??= new Proxy(setup(), {
+      get: (target, key) => target[key]?.__ref ? target[key].value : target[key],
+      set: (target, key, value) => {
+        if (target[key]?.__ref) target[key].value = value
+        else target[key] = value
+        return true
+      },
+    })
+  }
+  let requestHandler, responseHandler, errorHandler
+  const client = {
+    interceptors: {
+      request: { use: handler => { requestHandler = handler } },
+      response: { use: (success, failure) => { responseHandler = success; errorHandler = failure } },
+    },
+  }
+  const context = vm.createContext({ localStorage })
+  const mocks = {
+    vue: { ref, computed },
+    pinia: { defineStore },
+    '@/api': { userApi: { perms } },
+    '@/router': { default: router },
+    'element-plus': { ElMessage: { error: msg => messages.push(msg) } },
+    axios: { default: { create: () => client, isCancel: error => !!error.__CANCEL__ } },
+  }
+  const cache = new Map()
+  async function getModule(name) {
+    if (cache.has(name)) return cache.get(name)
+    let module
+    if (mocks[name]) {
+      const exports = mocks[name]
+      module = new vm.SyntheticModule(Object.keys(exports), function () {
+        for (const [key, value] of Object.entries(exports)) this.setExport(key, value)
+      }, { context })
+    } else {
+      const relative = name === `@/store/${storeName}` ? `src/store/${storeName}.js` : 'src/api/request.js'
+      const source = await readFile(new URL(`../${app}/${relative}`, import.meta.url), 'utf8')
+      module = new vm.SourceTextModule(source, { context, identifier: name })
+    }
+    cache.set(name, module)
+    await module.link(getModule)
+    return module
+  }
+  const storeModule = await getModule(`@/store/${storeName}`)
+  await storeModule.evaluate()
+  const useStore = storeModule.namespace[admin ? 'useAdminStore' : 'useUserStore']
+  const store = useStore()
+  const requestModule = await getModule('request')
+  await requestModule.evaluate()
+  return {
+    store, storage, messages, redirects, router,
+    request: config => requestHandler(config),
+    response: response => responseHandler(response),
+    fail: error => errorHandler(error),
+  }
+}
+
+function deferred() {
+  let resolve, reject
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+
+function unauthorized(token) {
+  return {
+    response: { status: 401 },
+    config: { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+  }
+}
+
+for (const app of ['admin', 'pc-portal']) {
+  const tokenKey = app === 'admin' ? 'admin_token' : 'token'
+  const infoKey = app === 'admin' ? 'admin_userInfo' : 'userInfo'
+  const session = { [tokenKey]: 'old', [infoKey]: '{"userType":"ADMIN"}', permCodes: '["read"]' }
+
+  test(`${app}: expired parallel requests clear reactive state and redirect once`, async () => {
+    const h = await harness(app, session)
+    assert.equal(h.store.isLoggedIn, true)
+    await Promise.all([
+      assert.rejects(h.fail(unauthorized('old'))),
+      assert.rejects(h.fail(unauthorized('old'))),
+    ])
+    assert.equal(h.store.isLoggedIn, false)
+    assert.equal(h.store.userInfo.userType, undefined)
+    assert.equal(h.storage.has(tokenKey), false)
+    assert.equal(h.storage.has(infoKey), false)
+    if (app === 'pc-portal') assert.equal(h.storage.has('permCodes'), false)
+    assert.deepEqual(h.redirects, ['/login'])
+    assert.equal(h.messages.length, 1)
+  })
+
+  test(`${app}: a previous session's 401 cannot log out a new account`, async () => {
+    const h = await harness(app, session)
+    h.store.setUser({ token: 'new', userType: 'USER', userId: 2 })
+    await assert.rejects(h.fail(unauthorized('old')))
+    assert.equal(h.store.token, 'new')
+    assert.equal(h.store.isLoggedIn, true)
+    assert.equal(h.messages.length, 0)
+    assert.deepEqual(h.redirects, [])
+  })
+
+  test(`${app}: anonymous 401 does not clear an active session`, async () => {
+    const h = await harness(app, session)
+    const error = unauthorized()
+    error.response.data = { msg: 'Invalid credentials' }
+    await assert.rejects(h.fail(error))
+    assert.equal(h.store.token, 'old')
+    assert.deepEqual(h.messages, ['Invalid credentials'])
+    assert.deepEqual(h.redirects, [])
+  })
+
+  test(`${app}: cancelled requests do not show errors or log out`, async () => {
+    const h = await harness(app, session)
+    await assert.rejects(h.fail({ __CANCEL__: true }))
+    assert.equal(h.store.isLoggedIn, true)
+    assert.deepEqual(h.messages, [])
+  })
+
+  test(`${app}: corrupt and incorrectly shaped cached profiles are discarded`, async () => {
+    for (const value of ['{broken', 'null', '[]', '"text"']) {
+      const h = await harness(app, { [infoKey]: value, permCodes: '{}' })
+      assert.equal(Object.keys(h.store.userInfo).length, 0)
+      assert.equal(h.storage.has(infoKey), false)
+      if (app === 'pc-portal') assert.equal(h.store.permCodes.length, 0)
+    }
+  })
+
+  test(`${app}: request tokens, response data and server errors retain their contract`, async () => {
+    const h = await harness(app, session)
+    assert.equal(h.request({ headers: {} }).headers.Authorization, 'Bearer old')
+    assert.equal(h.response({ data: { code: 0, data: 42 } }), 42)
+    await assert.rejects(h.response({ data: { code: 400, msg: 'Validation failed' } }))
+    await assert.rejects(h.fail({ response: { status: 500, data: { msg: 'Server failed' } } }))
+    assert.deepEqual(h.messages, ['Validation failed', 'Server failed'])
+  })
+}
+
+test('permissions: concurrent loads share one request', async () => {
+  const pending = deferred()
+  let calls = 0
+  const h = await harness('pc-portal', { token: 'old' }, () => { calls++; return pending.promise })
+  const first = h.store.loadPerms()
+  const second = h.store.loadPerms()
+  assert.equal(calls, 1)
+  pending.resolve(['read'])
+  await Promise.all([first, second])
+  assert.equal(h.storage.get('permCodes'), '["read"]')
+})
+
+test('permissions: a late response cannot restore permissions after logout', async () => {
+  const pending = deferred()
+  const h = await harness('pc-portal', { token: 'old' }, () => pending.promise)
+  const loading = h.store.loadPerms()
+  h.store.logout()
+  pending.resolve(['admin'])
+  await loading
+  assert.equal(h.store.permCodes.length, 0)
+  assert.equal(h.storage.has('permCodes'), false)
+})
+
+test('permissions: old account response cannot overwrite the new account', async () => {
+  const old = deferred()
+  const next = deferred()
+  let calls = 0
+  const h = await harness('pc-portal', { token: 'old', permCodes: '["admin"]' },
+    () => ++calls === 1 ? old.promise : next.promise)
+  const loading = h.store.loadPerms()
+  h.store.setUser({ token: 'new', userType: 'USER' })
+  assert.equal(h.store.permCodes.length, 0)
+  const newLoading = h.store.loadPerms()
+  next.resolve(['read'])
+  await newLoading
+  old.resolve(['admin'])
+  await loading
+  assert.equal(h.storage.get('permCodes'), '["read"]')
+  assert.equal(calls, 2)
+})
+
+test('permissions: failed requests can be retried', async () => {
+  let calls = 0
+  const h = await harness('pc-portal', { token: 'old' }, async () => {
+    if (++calls === 1) throw new Error('offline')
+    return ['read']
+  })
+  await h.store.loadPerms()
+  await h.store.loadPerms()
+  assert.equal(calls, 2)
+  assert.equal(h.storage.get('permCodes'), '["read"]')
+})
