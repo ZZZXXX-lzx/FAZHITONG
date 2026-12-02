@@ -16,14 +16,14 @@
         <el-table-column prop="title" label="法规名称" min-width="260" />
         <el-table-column label="类型" width="100">
           <template #default="{ row }">
-            <el-tag size="small" :type="typeTag(row.lawType)">{{ row.lawType || '法律' }}</el-tag>
+            <el-tag size="small" :type="typeTag(row.lawType)">{{ row.lawType || '类型未标注' }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column prop="issuingAuthority" label="制定机关" min-width="150" show-overflow-tooltip />
         <el-table-column prop="publishDate" label="发布日期" width="110" />
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.status === '失效' ? 'info' : 'success'">{{ row.status || '现行有效' }}</el-tag>
+            <el-tag size="small" :type="row.status === '现行有效' ? 'success' : 'info'">{{ row.status || '状态未标注' }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="操作" width="200" fixed="right">
@@ -74,7 +74,7 @@
           </el-col>
         </el-row>
         <el-form-item label="效力状态" prop="status">
-          <el-select v-model="regForm.status" style="width: 100%">
+          <el-select v-model="regForm.status" clearable placeholder="未标注" style="width: 100%">
             <el-option label="现行有效" value="现行有效" />
             <el-option label="已修订" value="已修订" />
             <el-option label="失效" value="失效" />
@@ -82,6 +82,10 @@
         </el-form-item>
         <el-form-item label="关键词" prop="keywords">
           <el-input v-model="regForm.keywords" placeholder="多个关键词用英文逗号分隔" />
+        </el-form-item>
+        <el-form-item label="原文链接" prop="sourceUrl">
+          <el-input v-model="regForm.sourceUrl" maxlength="2048" placeholder="请输入发布机关原文页面的完整 HTTP(S) 地址" clearable />
+          <div class="source-hint">请核对来源及法规版本；录入链接不会自动将法规标为已核验。</div>
         </el-form-item>
         <el-form-item label="内容摘要" prop="content">
           <el-input v-model="regForm.content" type="textarea" :rows="4" placeholder="法规简介/摘要" />
@@ -149,15 +153,16 @@
           </div>
           <div v-if="importFile" style="color:#67c23a;margin-bottom:8px">已选择：{{ importFile.name }}</div>
           <p style="color:#666;font-size:13px;line-height:1.7">
-            表头用列名：<b>法规名称、法规类型、制定机关、发布日期、施行日期、效力状态、关键词、法规简介、条文序号、条文内容</b>。<br>
+            表头用列名：<b>法规名称、法规类型、制定机关、发布日期、施行日期、效力状态、原文链接、关键词、法规简介、条文序号、条文内容</b>。<br>
             · 一行对应一条条文；同一「法规名称」的多行会合并为一部法规。<br>
             · 「条文内容」里若是一段包含"第X条"的全文，会自动切条。<br>
-            · 若〈法规名称〉已存在，仅追加条文，不重复建法规。
+            · 若〈法规名称〉已存在，仅追加条文，不覆盖原文链接；请在编辑法规中维护来源。<br>
+            · 同一法规只能填写一个一致的原文链接；未填写的效力状态保持未标注。
           </p>
         </el-tab-pane>
         <el-tab-pane label="粘贴 JSON" name="json">
           <p style="color:#666;margin-bottom:8px;font-size:13px">
-            粘贴 JSON 数组，每条含 title/lawType/issuingAuthority/publishDate/effectiveDate/status/keywords/content，可选 articles（条文数组：articleNo/content）。
+            粘贴 JSON 数组，每条含 title/lawType/issuingAuthority/publishDate/effectiveDate/status/keywords/content，可选 sourceUrl（原文链接）及 articles（条文数组：articleNo/content）。
           </p>
           <el-input v-model="importText" type="textarea" :rows="14" placeholder='[{"title":"中华人民共和国××法","lawType":"法律","publishDate":"2020-07-01","content":"摘要","articles":[{"articleNo":"第一条","content":"条文全文"}]}]' />
         </el-tab-pane>
@@ -232,19 +237,33 @@ const regFormRef = ref(null)
 const editingRegId = ref(null)
 const regForm = reactive({
   title: '', lawType: '法律', issuingAuthority: '', publishDate: '',
-  effectiveDate: '', status: '现行有效', keywords: '', content: '',
+  effectiveDate: '', status: '', keywords: '', content: '', sourceUrl: '',
 })
 const regRules = {
   title: [{ required: true, message: '请输入法规名称', trigger: 'blur' }],
   lawType: [{ required: true, message: '请选择类型', trigger: 'change' }],
+  sourceUrl: [{ validator: validateSourceUrl, trigger: 'blur' }],
+}
+
+function validateSourceUrl(rule, value, callback) {
+  const href = typeof value === 'string' ? value.trim() : ''
+  if (!href) return callback()
+  try {
+    if (!/^https?:\/\//i.test(href) || href.length > 2048 || /[\s\\\u0000-\u001f\u007f]/.test(href)) throw new Error()
+    const url = new URL(href)
+    if (!url.hostname || url.username || url.password) throw new Error()
+    callback()
+  } catch {
+    callback(new Error('请输入不含账号密码的完整 HTTP(S) 原文链接'))
+  }
 }
 
 function openRegDialog(row) {
   editingRegId.value = row ? row.id : null
   Object.assign(regForm, {
     title: row?.title || '', lawType: row?.lawType || '法律', issuingAuthority: row?.issuingAuthority || '',
-    publishDate: row?.publishDate || '', effectiveDate: row?.effectiveDate || '', status: row?.status || '现行有效',
-    keywords: row?.keywords || '', content: row?.content || '',
+    publishDate: row?.publishDate || '', effectiveDate: row?.effectiveDate || '', status: row?.status || '',
+    keywords: row?.keywords || '', content: row?.content || '', sourceUrl: row?.sourceUrl || '',
   })
   regDialogVisible.value = true
 }
@@ -434,4 +453,6 @@ async function doImport() {
 onMounted(fetchList)
 </script>
 
-<style scoped></style>
+<style scoped>
+.source-hint { margin-top: 6px; color: #909399; font-size: 12px; line-height: 1.6; }
+</style>

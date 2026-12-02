@@ -11,9 +11,10 @@ CREATE TABLE IF NOT EXISTS `regulation` (
     `issuing_authority` VARCHAR(128) DEFAULT NULL COMMENT '制定机关',
     `publish_date` VARCHAR(32) DEFAULT NULL COMMENT '发布日期',
     `effective_date` VARCHAR(32) DEFAULT NULL COMMENT '施行日期',
-    `status` VARCHAR(32) DEFAULT '现行有效' COMMENT '效力状态',
+    `status` VARCHAR(32) DEFAULT NULL COMMENT '效力状态',
     `content` LONGTEXT COMMENT '内容摘要',
     `keywords` VARCHAR(256) DEFAULT NULL COMMENT '关键词',
+    `source_url` VARCHAR(2048) DEFAULT NULL COMMENT '管理员录入的原文链接，未自动核验',
     `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_title (`title`),
     INDEX idx_law_type (`law_type`)

@@ -2,22 +2,7 @@
   <div class="mobile-home">
     <div class="mh-banner">
       <h1>让每家企业都拥有自己的法务部</h1>
-      <p>AI 智能法律服务 · 7×15 小时在线咨询</p>
-    </div>
-
-    <div class="mh-stats">
-      <div class="mh-stat">
-        <div class="mh-stat-num">30万+</div>
-        <div class="mh-stat-label">服务企业</div>
-      </div>
-      <div class="mh-stat">
-        <div class="mh-stat-num">100万+</div>
-        <div class="mh-stat-label">交互服务</div>
-      </div>
-      <div class="mh-stat">
-        <div class="mh-stat-num">99.9%</div>
-        <div class="mh-stat-label">满意度</div>
-      </div>
+      <p>法律咨询 · 文书起草 · 案例与法规检索</p>
     </div>
 
     <div class="mh-section">
@@ -68,16 +53,6 @@ function goService(item) {
 }
 .mh-banner h1 { font-size: 20px; margin-bottom: 8px; line-height: 1.4; }
 .mh-banner p { font-size: 13px; opacity: .9; }
-.mh-stats {
-  display: flex;
-  background: #fff;
-  border-radius: 12px;
-  padding: 16px 0;
-  margin-bottom: 16px;
-}
-.mh-stat { flex: 1; text-align: center; }
-.mh-stat-num { font-size: 18px; font-weight: 700; color: #1a56db; }
-.mh-stat-label { font-size: 12px; color: #909399; margin-top: 4px; }
 .mh-section-title {
   font-size: 16px;
   font-weight: 700;

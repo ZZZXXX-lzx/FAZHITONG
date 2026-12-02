@@ -4,7 +4,7 @@
     <section class="library-hero">
       <div class="hero-inner">
         <h1>法律法规库</h1>
-        <p>收录法律法规、行政法规、司法解释等权威文件，全文检索 · 条文可溯源引用</p>
+        <p>检索已录入的法规与条文，支持案例关联定位</p>
         <div class="hero-search">
           <el-input
             v-model="keyword"
@@ -20,7 +20,7 @@
         </div>
         <div class="hero-stats">
           <div v-for="s in stats" :key="s.label" class="stat-item">
-            <span class="stat-num">{{ s.count }}</span>
+            <span class="stat-num">{{ s.count ?? '—' }}</span>
             <span class="stat-label">{{ s.label }}</span>
           </div>
         </div>
@@ -46,9 +46,8 @@
         <div class="law-grid" v-else>
           <div v-for="law in list" :key="law.id" class="law-card" @click="openDetail(law)">
             <div class="law-card-top">
-              <span class="law-type" :class="'t-' + typeClass(law.lawType)">{{ law.lawType || '法律' }}</span>
-              <el-tag v-if="law.status && law.status !== '现行有效'" size="small" type="info">{{ law.status }}</el-tag>
-              <el-tag v-else size="small" type="success">现行有效</el-tag>
+              <span class="law-type" :class="'t-' + typeClass(law.lawType)">{{ law.lawType || '类型未标注' }}</span>
+              <el-tag size="small" :type="regulationStatus(law.status).type">{{ regulationStatus(law.status).text }}</el-tag>
             </div>
             <h3 class="law-title">{{ law.title }}</h3>
             <p class="law-desc">{{ law.content || '暂无简介' }}</p>
@@ -80,15 +79,24 @@
     </section>
 
     <!-- 法规详情：目录式条文浏览 -->
-    <el-dialog v-model="detailOpen" :title="detail?.title" :width="mobile ? '94%' : '860px'" top="5vh" destroy-on-close>
+    <el-dialog v-model="detailOpen" :title="detail?.title" :width="mobile ? '94%' : '860px'" top="5vh" destroy-on-close @close="closeDetail">
       <template v-if="detail">
         <div class="detail-meta">
-          <el-tag size="small" :type="'primary'">{{ detail.lawType }}</el-tag>
-          <span>{{ detail.issuingAuthority }}</span>
+          <el-tag size="small" :type="'primary'">{{ detail.lawType || '类型未标注' }}</el-tag>
+          <span>发布机关：{{ detail.issuingAuthority || '未标注' }}</span>
           <span>发布 {{ detail.publishDate || '—' }}</span>
           <span>施行 {{ detail.effectiveDate || '—' }}</span>
-          <el-tag size="small" :type="detail.status === '现行有效' ? 'success' : 'info'">{{ detail.status || '现行有效' }}</el-tag>
+          <el-tag size="small" :type="regulationStatus(detail.status).type">已录入状态：{{ regulationStatus(detail.status).text }}</el-tag>
         </div>
+        <div class="source-note">
+          <template v-if="detailSource">
+            <a :href="detailSource.href" target="_blank" rel="noopener noreferrer">查看来源原文（{{ detailSource.host }}）</a>
+            <p>链接由管理员录入，尚未自动核验真实性及版本；请结合原文核对效力状态。</p>
+          </template>
+          <template v-else>当前记录未提供可用的原文链接；发布机关和效力状态为已录入信息，使用前请核对官方原文。</template>
+        </div>
+        <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" show-icon />
+        <el-alert v-if="referenceNotice" :title="referenceNotice" type="warning" :closable="false" show-icon />
         <p v-if="detail.content" class="detail-summary">{{ detail.content }}</p>
 
         <div class="article-toolbar">
@@ -97,7 +105,7 @@
         </div>
 
         <div v-if="detailLoading" class="article-tip">条文加载中…</div>
-        <div v-else-if="filteredArticles.length === 0" class="article-tip">暂未录入全文条文</div>
+        <div v-else-if="!detailError && filteredArticles.length === 0" class="article-tip">{{ allArticles.length ? '未找到匹配条文，请调整关键词' : '暂未录入全文条文' }}</div>
         <div v-else class="article-jump">
           <button
             v-for="(a, i) in filteredArticles"
@@ -131,6 +139,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { regulationApi } from '@/api'
 import { isMobileDevice } from '@/utils/device'
+import { regulationStatus, regulationSource, findReferencedArticle } from '@/utils/regulation'
 
 const route = useRoute()
 const mobile = ref(isMobileDevice())
@@ -159,11 +168,11 @@ const activeTerms = computed(() =>
 )
 
 const stats = ref([
-  { label: '法律', count: 0 },
-  { label: '行政法规', count: 0 },
-  { label: '司法解释', count: 0 },
-  { label: '部门规章', count: 0 },
-  { label: '地方性法规', count: 0 },
+  { label: '法律', count: null },
+  { label: '行政法规', count: null },
+  { label: '司法解释', count: null },
+  { label: '部门规章', count: null },
+  { label: '地方性法规', count: null },
 ])
 const statTypes = ['法律', '行政法规', '司法解释', '部门规章', '地方性法规']
 
@@ -171,7 +180,7 @@ async function fetchCounts() {
   for (let i = 0; i < statTypes.length; i++) {
     try {
       const r = await regulationApi.search({ lawType: statTypes[i], page: 1, size: 1 })
-      stats.value[i].count = r.total || 0
+      stats.value[i].count = Number.isFinite(r.total) && r.total >= 0 ? r.total : null
     } catch { /* ignore */ }
   }
 }
@@ -261,42 +270,60 @@ function highlightText(content) {
 // ---------- 详情 ----------
 const detailOpen = ref(false)
 const detail = ref(null)
+const detailSource = computed(() => regulationSource(detail.value?.sourceUrl))
 const allArticles = ref([])
 const articleKeyword = ref('')
 const highlightedId = ref(null)
 const detailLoading = ref(false)
+const detailError = ref('')
+const referenceNotice = ref('')
+let detailVersion = 0
 const filteredArticles = computed(() => {
   const k = articleKeyword.value.trim()
   if (!k) return allArticles.value
   return allArticles.value.filter(a => (a.articleNo || '').includes(k) || (a.content || '').includes(k))
 })
 
-async function openDetail(law) {
+async function openDetail(law, articleNo = '') {
+  const version = ++detailVersion
   detail.value = law
-  allArticles.value = law.articles || []
+  allArticles.value = []
   articleKeyword.value = ''
+  highlightedId.value = null
+  activeIdx.value = -1
+  detailError.value = ''
+  referenceNotice.value = ''
   detailLoading.value = true
   detailOpen.value = true
   try {
     const data = await regulationApi.getDetail(law.id)
-    if (data) {
-      detail.value = data
-      allArticles.value = data.articles || []
+    if (version !== detailVersion) return
+    if (!data) {
+      detailError.value = '未找到该法规详情，请返回列表重试'
+      return
+    }
+    detail.value = data
+    allArticles.value = Array.isArray(data.articles) ? data.articles : []
+    if (articleNo) {
+      const hit = findReferencedArticle(allArticles.value, articleNo)
+      if (hit) scrollToArticle(hit.id)
+      else referenceNotice.value = '未能唯一定位所引条文，请在条文目录中核对'
+    } else {
+      const k = keyword.value.trim()
+      const hit = k && allArticles.value.find(a => (a.content || '').includes(k))
+      if (hit) scrollToArticle(hit.id)
     }
   } catch {
-    allArticles.value = []
+    if (version !== detailVersion) return
+    detailError.value = '法规详情加载失败，请关闭后重试'
   } finally {
-    detailLoading.value = false
-    // 有检索关键词时，定位到命中的第一条并高亮
-    const k = keyword.value.trim()
-    if (k && allArticles.value.length) {
-      const idx = allArticles.value.findIndex(a => (a.content || '').includes(k))
-      if (idx >= 0) {
-        scrollToArticle(allArticles.value[idx].id)
-        highlightedId.value = allArticles.value[idx].id
-      }
-    }
+    if (version === detailVersion) detailLoading.value = false
   }
+}
+
+function closeDetail() {
+  detailVersion++
+  detailLoading.value = false
 }
 
 function highlightClass(a) {
@@ -332,7 +359,9 @@ function syncActive() {
 function scrollToArticle(id) {
   highlightedId.value = id
   syncActive()
+  const version = detailVersion
   nextTick(() => {
+    if (version !== detailVersion) return
     const el = document.getElementById('art-' + id)
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
   })
@@ -344,32 +373,8 @@ watch(filteredArticles, () => {
 })
 
 /** 由案例模块跳转而来：按 id 打开法规详情并定位到指定条文 */
-async function openById(id, articleNo) {
-  keyword.value = ''
-  detailOpen.value = false
-  detail.value = null
-  allArticles.value = []
-  articleKeyword.value = ''
-  detailLoading.value = true
-  try {
-    const data = await regulationApi.getDetail(id)
-    if (data) {
-      detail.value = data
-      allArticles.value = data.articles || []
-      detailOpen.value = true
-      await nextTick()
-      if (articleNo && allArticles.value.length) {
-        const hit = allArticles.value.find(a => (a.articleNo || '').includes(articleNo.replace(/第/g, '').replace(/条$/, '')))
-        const target = hit || allArticles.value[0]
-        highlightedId.value = target.id
-        scrollToArticle(target.id)
-      }
-    }
-  } catch {
-    ElMessage.error('加载关联法规失败')
-  } finally {
-    detailLoading.value = false
-  }
+function openById(id, articleNo) {
+  return openDetail({ id, title: '法规详情' }, articleNo)
 }
 
 onMounted(() => {
@@ -424,6 +429,7 @@ onMounted(() => {
 
 .detail-meta { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; color: #666; font-size: 13px; margin-bottom: 10px; }
 .detail-summary { background: #f8faff; border-left: 3px solid #1a56db; padding: 12px 14px; border-radius: 6px; color: #444; line-height: 1.7; }
+.source-note { padding: 10px 14px; background: #f6f7fb; color: #606266; font-size: 13px; line-height: 1.7; border-radius: 6px; }
 .article-toolbar { display: flex; justify-content: space-between; align-items: center; margin: 16px 0 10px; }
 .toolbar-title { font-weight: 700; color: #1a3a8f; }
 .article-tip { color: #999; padding: 20px; text-align: center; }

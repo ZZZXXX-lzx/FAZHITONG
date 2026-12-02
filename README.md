@@ -66,6 +66,7 @@ mysql -u root -p fazhitong < docs/seed-data.sql
 mysql -u root -p fazhitong < docs/seed-templates.sql
 mysql -u root -p fazhitong < docs/seed-templates-2.sql
 mysql -u root -p fazhitong < docs/seed-regulations.sql
+mysql -u root -p fazhitong < docs/phase9-regulation-source.sql
 ```
 
 `init-database.sql` 会自动创建 `fazhitong` 库及全部表并写入基础数据，后续 seed 脚本补充业务示例数据、文书模板与法规库。

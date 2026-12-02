@@ -19,6 +19,7 @@ public class Regulation {
     private String status;
     private String content;
     private String keywords;
+    private String sourceUrl;
     @TableField(exist = false)
     private List<RegulationArticle> articles;
     @TableField(exist = false)

@@ -9,6 +9,7 @@ import com.fazhitong.casemgt.mapper.RegulationArticleMapper;
 import com.fazhitong.casemgt.mapper.RegulationMapper;
 import com.fazhitong.casemgt.dto.RegulationImportRow;
 import com.fazhitong.casemgt.dto.ImportResult;
+import com.fazhitong.casemgt.util.RegulationSourceUrl;
 import com.fazhitong.common.dto.PageParam;
 import com.fazhitong.common.dto.PageResult;
 import lombok.RequiredArgsConstructor;
@@ -293,6 +294,8 @@ public class RegulationService {
     }
 
     public Regulation create(Regulation regulation) {
+        regulation.setSourceUrl(RegulationSourceUrl.normalize(regulation.getSourceUrl()));
+        if (regulation.getStatus() == null) regulation.setStatus("");
         // 只保存法规主表信息，新建后由专门接口追加条文
         regulation.setId(null);
         regulationMapper.insert(regulation);
@@ -300,6 +303,8 @@ public class RegulationService {
     }
 
     public Regulation update(Regulation regulation) {
+        // Omitted fields stay null (MyBatis skips them); an explicit empty string clears the link.
+        regulation.setSourceUrl(RegulationSourceUrl.normalize(regulation.getSourceUrl()));
         regulationMapper.updateById(regulation);
         return regulation;
     }
@@ -330,6 +335,8 @@ public class RegulationService {
     public int importRegulations(List<Regulation> list) {
         int count = 0;
         for (Regulation regulation : list) {
+            regulation.setSourceUrl(RegulationSourceUrl.normalize(regulation.getSourceUrl()));
+            if (regulation.getStatus() == null) regulation.setStatus("");
             List<RegulationArticle> articles = regulation.getArticles();
             regulation.setId(null);
             regulation.setArticles(null);
@@ -357,12 +364,18 @@ public class RegulationService {
         Map<String, List<RegulationImportRow>> grouped = new LinkedHashMap<>();
         for (RegulationImportRow row : rows) {
             if (row.getTitle() == null || row.getTitle().isBlank()) continue;
+            row.setSourceUrl(RegulationSourceUrl.normalize(row.getSourceUrl()));
             grouped.computeIfAbsent(row.getTitle().trim(), k -> new ArrayList<>()).add(row);
         }
 
         for (Map.Entry<String, List<RegulationImportRow>> e : grouped.entrySet()) {
             List<RegulationImportRow> lawRows = e.getValue();
             RegulationImportRow first = lawRows.get(0);
+            List<String> sourceUrls = lawRows.stream().map(RegulationImportRow::getSourceUrl)
+                    .filter(url -> url != null && !url.isBlank()).distinct().toList();
+            if (sourceUrls.size() > 1) {
+                throw new IllegalArgumentException("同一法规存在不同原文链接，请核对：" + e.getKey());
+            }
 
             // 解析出该法规的全部条文
             List<RegulationArticle> articles = new ArrayList<>();
@@ -385,6 +398,7 @@ public class RegulationService {
                     new LambdaQueryWrapper<Regulation>().eq(Regulation::getTitle, e.getKey()));
             if (existing == null) {
                 Regulation reg = buildRegulation(first);
+                reg.setSourceUrl(sourceUrls.isEmpty() ? null : sourceUrls.get(0));
                 reg.setId(null);
                 regulationMapper.insert(reg);
                 for (RegulationArticle a : articles) {
@@ -414,7 +428,7 @@ public class RegulationService {
         reg.setIssuingAuthority(row.getIssuingAuthority());
         reg.setPublishDate(row.getPublishDate());
         reg.setEffectiveDate(row.getEffectiveDate());
-        reg.setStatus(row.getStatus() == null ? "现行有效" : row.getStatus());
+        reg.setStatus(row.getStatus() == null ? "" : row.getStatus());
         reg.setKeywords(row.getKeywords());
         reg.setContent(row.getOverview());
         return reg;

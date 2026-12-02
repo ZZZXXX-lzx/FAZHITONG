@@ -13,6 +13,7 @@ public class RegulationImportRow {
     private String publishDate;      // 发布日期
     private String effectiveDate;    // 施行日期
     private String status;           // 效力状态
+    private String sourceUrl;        // 原文链接
     private String keywords;         // 关键词
     private String overview;         // 法规简介/全文概要
     private String articleNo;        // 条文序号

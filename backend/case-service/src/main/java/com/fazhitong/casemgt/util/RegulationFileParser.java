@@ -21,6 +21,7 @@ import java.util.Map;
  *   发布日期/发布/发布时间/publishDate
  *   施行日期/施行/effectiveDate
  *   效力状态/状态/status
+ *   原文链接/来源链接/sourceUrl
  *   关键词/关键字/keywords
  *   法规简介/简介/全文概述/overview/content
  *   条文序号/条文编号/条款/articleNo
@@ -38,6 +39,7 @@ public final class RegulationFileParser {
         ALIAS.put("发布日期", "publishDate"); ALIAS.put("发布", "publishDate"); ALIAS.put("publishDate", "publishDate");
         ALIAS.put("施行日期", "effectiveDate"); ALIAS.put("施行", "effectiveDate"); ALIAS.put("effectiveDate", "effectiveDate");
         ALIAS.put("效力状态", "status"); ALIAS.put("状态", "status"); ALIAS.put("status", "status");
+        ALIAS.put("原文链接", "sourceUrl"); ALIAS.put("来源链接", "sourceUrl"); ALIAS.put("sourceUrl", "sourceUrl");
         ALIAS.put("关键词", "keywords"); ALIAS.put("关键字", "keywords"); ALIAS.put("keywords", "keywords");
         ALIAS.put("法规简介", "overview"); ALIAS.put("简介", "overview"); ALIAS.put("全文概述", "overview"); ALIAS.put("overview", "overview"); ALIAS.put("content", "overview");
         ALIAS.put("条文序号", "articleNo"); ALIAS.put("条文编号", "articleNo"); ALIAS.put("条款", "articleNo"); ALIAS.put("articleNo", "articleNo");
@@ -59,8 +61,10 @@ public final class RegulationFileParser {
             DataFormatter fmt = new DataFormatter();
             for (Row row : sheet) {
                 List<String> cells = new ArrayList<>();
-                for (Cell cell : row) {
-                    cells.add(fmt.formatCellValue(cell).trim());
+                // Preserve missing cells so optional metadata never shifts into another column.
+                for (int i = 0; i < row.getLastCellNum(); i++) {
+                    Cell cell = row.getCell(i, Row.MissingCellPolicy.RETURN_BLANK_AS_NULL);
+                    cells.add(cell == null ? "" : fmt.formatCellValue(cell).trim());
                 }
                 grid.add(cells);
             }
@@ -151,6 +155,7 @@ public final class RegulationFileParser {
             case "publishDate": row.setPublishDate(trim(value)); break;
             case "effectiveDate": row.setEffectiveDate(trim(value)); break;
             case "status": row.setStatus(trim(value)); break;
+            case "sourceUrl": row.setSourceUrl(trim(value)); break;
             case "keywords": row.setKeywords(trim(value)); break;
             case "overview": row.setOverview(trim(value)); break;
             case "articleNo": row.setArticleNo(trim(value)); break;

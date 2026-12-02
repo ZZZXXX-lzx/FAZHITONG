@@ -3,9 +3,9 @@
     <section class="hero-section">
       <div class="hero-content">
         <h1>让每家企业都拥有自己的法务部</h1>
-        <p>AI智能法律服务平台 · 7×15小时专业法律咨询 · 300,000+企业信赖</p>
+        <p>法律咨询 · 文书起草 · 案例与法规检索</p>
         <div class="hero-actions">
-          <el-button type="primary" size="large" @click="$router.push('/consultation')">免费法律咨询</el-button>
+          <el-button type="primary" size="large" @click="$router.push('/consultation')">法律咨询</el-button>
           <el-button size="large" @click="$router.push('/documents')">生成法律文书</el-button>
           <el-button size="large" @click="$router.push('/lawyers')">找律师</el-button>
         </div>
@@ -48,14 +48,6 @@
       </el-row>
     </section>
 
-    <section class="stats-section">
-      <el-row :gutter="24" justify="center">
-        <el-col :span="6" v-for="s in stats" :key="s.label" class="stat-item">
-          <div class="stat-num">{{ s.num }}</div>
-          <div class="stat-label">{{ s.label }}</div>
-        </el-col>
-      </el-row>
-    </section>
   </div>
 </template>
 
@@ -63,11 +55,8 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/store/user'
-import { ElMessage } from 'element-plus'
 import {
-  Document, ChatDotRound, Search, Notebook, DocumentChecked, Reading,
-  User, Tools, Umbrella, EditPen, Postcard, Files, CircleCheck,
-  ScaleToOriginal, OfficeBuilding, Connection,
+  EditPen, Postcard, Files, CircleCheck,
 } from '@element-plus/icons-vue'
 import { allServicesFor } from '@/config/services'
 
@@ -90,13 +79,6 @@ const roleWorkspace = computed(() => {
   return null
 })
 
-const stats = [
-  { num: '300,000+', label: '服务企业' },
-  { num: '1,000,000+', label: '交互服务' },
-  { num: '200+', label: '覆盖区县' },
-  { num: '99.9%', label: '满意度' },
-]
-
 function goFeature(item) {
   router.push(item.path)
 }
@@ -118,10 +100,6 @@ function goFeature(item) {
 .feature-icon { width: 68px; height: 68px; min-width: 68px; min-height: 68px; flex-shrink: 0; border-radius: 16px; margin: 0 auto 16px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; }
 .feature-card h3 { font-size: 18px; margin-bottom: 8px; }
 .feature-card p { color: #666; font-size: 14px; }
-.stats-section { background: #fff; padding: 60px 20px; }
-.stat-item { text-align: center; }
-.stat-num { font-size: 36px; font-weight: 700; color: #1a56db; }
-.stat-label { color: #666; margin-top: 8px; font-size: 16px; }
 
 @media (max-width: 768px) {
   .hero-section { padding: 60px 16px; }
@@ -129,7 +107,6 @@ function goFeature(item) {
   .hero-content p { font-size: 14px; }
   .hero-actions { flex-direction: column; align-items: center; }
   .section-title h2 { font-size: 22px; }
-  .stat-num { font-size: 24px; }
 }
 
 @media (max-width: 480px) {

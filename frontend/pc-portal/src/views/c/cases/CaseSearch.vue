@@ -138,11 +138,11 @@
         <div v-else-if="lawRefs.length" class="ref-block">
           <div class="ref-head">关联法条（可点击跳转法规库查看全文）</div>
           <div v-for="(r, i) in lawRefs" :key="i" class="ref-item">
-            <button class="ref-no" @click="openRef(r)">{{ r.articleNo }}</button>
+            <button class="ref-no" :disabled="!r.regulationId" @click="openRef(r)">{{ r.articleNo }}</button>
             <div class="ref-main">
               <div class="ref-law">{{ r.lawTitle }}</div>
               <div v-if="r.matched" class="ref-content" :title="r.content">{{ r.content }}</div>
-              <el-tag v-else size="small" type="info">该法规尚未收录</el-tag>
+              <el-tag v-else size="small" type="info">{{ r.regulationId ? '所引条文尚未匹配，请核对原文' : '该法规尚未收录' }}</el-tag>
             </div>
           </div>
         </div>

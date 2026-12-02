@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import vm from 'node:vm'
+import * as regulation from '../pc-portal/src/utils/regulation.js'
+
+test('missing regulation status is never presented as effective', () => {
+  for (const value of [undefined, null, '', '  ', 0, {}]) {
+    assert.deepEqual(regulation.regulationStatus(value), { text: '状态未标注', type: 'info' })
+  }
+  assert.equal(regulation.regulationStatus(' 已废止 ').text, '已废止')
+  assert.equal(regulation.regulationStatus('现行有效').type, 'success')
+})
+
+test('article references match whole ordinals instead of substrings', () => {
+  const articles = [
+    { id: 11, articleNo: '第十一条' },
+    { id: 110, articleNo: '第一百一十条' },
+    { id: 10, articleNo: '第十条' },
+  ]
+  for (const reference of ['第十条', '第10条', '１０', '第十条第一款']) {
+    assert.equal(regulation.findReferencedArticle(articles, reference)?.id, 10)
+  }
+  assert.equal(regulation.findReferencedArticle(articles.slice(0, 2), '第十条'), null)
+})
+
+test('large Chinese ordinals and inserted articles retain exact identities', () => {
+  const articles = [
+    { id: 577, articleNo: '第五百七十七条' },
+    { id: 1010, articleNo: '第一千零一十条' },
+    { id: 10, articleNo: '第十条' },
+    { id: 1001, articleNo: '第十条之一' },
+  ]
+  assert.equal(regulation.findReferencedArticle(articles, '第577条')?.id, 577)
+  assert.equal(regulation.findReferencedArticle(articles, '第1010条')?.id, 1010)
+  assert.equal(regulation.findReferencedArticle(articles, '第10条之1')?.id, 1001)
+  assert.equal(regulation.findReferencedArticle(articles, '第10条')?.id, 10)
+})
+
+test('missing, unsupported or ambiguous article references require manual checking', () => {
+  const articles = [{ id: 1, articleNo: '第十条' }, { id: 2, articleNo: '第10条' }, { id: 3, articleNo: '第一条' }]
+  for (const reference of ['', null, ['第十条'], '第零条', '第九条', '第十条附注', '第十十条', '第一二十条', '第1一条']) {
+    assert.equal(regulation.findReferencedArticle(articles, reference), null)
+  }
+  assert.equal(regulation.findReferencedArticle(articles, '第十条'), null)
+})
+
+async function page(getDetail, search = async () => ({ total: 0 })) {
+  const file = await readFile(new URL('../pc-portal/src/views/c/regulations/RegulationLibrary.vue', import.meta.url), 'utf8')
+  const source = file.match(/<script setup>([\s\S]*?)<\/script>/)[1]
+  const scrolled = []
+  const context = vm.createContext({ document: {
+    getElementById: id => ({ scrollIntoView: () => scrolled.push(id) }),
+  } })
+  const mocks = {
+    vue: {
+      ref: value => ({ value }),
+      computed: get => ({ get value() { return get() } }),
+      onMounted: () => {}, watch: () => {},
+      nextTick: callback => Promise.resolve().then(() => callback?.()),
+    },
+    'vue-router': { useRoute: () => ({ query: {} }) },
+    'element-plus': { ElMessage: { error: () => {} } },
+    '@/utils/device': { isMobileDevice: () => false },
+    '@/utils/regulation': regulation,
+    '@/api': { regulationApi: { getDetail, search } },
+  }
+  const module = new vm.SourceTextModule(`${source}\nexport {
+    openDetail, openById, closeDetail, detail, allArticles, highlightedId,
+    activeIdx, detailLoading, detailError, referenceNotice, fetchCounts, stats, detailSource
+  }`, { context })
+  await module.link(name => {
+    const exports = mocks[name]
+    return new vm.SyntheticModule(Object.keys(exports), function () {
+      for (const [key, value] of Object.entries(exports)) this.setExport(key, value)
+    }, { context })
+  })
+  await module.evaluate()
+  return { ...module.namespace, scrolled }
+}
+
+function deferred() {
+  let resolve, reject
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+
+test('an unresolved reference shows a notice without falling back to the first article', async () => {
+  const p = await page(async () => ({ id: 1, articles: [{ id: 11, articleNo: '第十一条' }] }))
+  await p.openById(1, '第十条')
+  assert.equal(p.highlightedId.value, null)
+  assert.equal(p.activeIdx.value, -1)
+  assert.ok(p.referenceNotice.value)
+  assert.equal(p.scrolled.length, 0)
+})
+
+test('a resolved reference scrolls to the exact article', async () => {
+  const p = await page(async () => ({ id: 1, articles: [
+    { id: 11, articleNo: '第十一条' }, { id: 10, articleNo: '第十条' },
+  ] }))
+  await p.openById(1, '第10条第一款')
+  assert.equal(p.highlightedId.value, 10)
+  assert.equal(p.activeIdx.value, 1)
+  assert.deepEqual(p.scrolled, ['art-10'])
+  assert.equal(p.referenceNotice.value, '')
+  await p.openDetail({ id: 1 })
+  assert.equal(p.highlightedId.value, null)
+  assert.equal(p.activeIdx.value, -1)
+})
+
+for (const failure of [false, true]) {
+  test(`a late ${failure ? 'failed' : 'successful'} detail request cannot replace the selected law`, async () => {
+    const old = deferred(), next = deferred()
+    let calls = 0
+    const p = await page(() => ++calls === 1 ? old.promise : next.promise)
+    const first = p.openDetail({ id: 1 })
+    const second = p.openDetail({ id: 2 })
+    next.resolve({ id: 2, articles: [{ id: 20, articleNo: '第一条' }] })
+    await second
+    if (failure) old.reject(new Error('offline'))
+    else old.resolve({ id: 1, articles: [{ id: 10, articleNo: '第一条' }] })
+    await first
+    assert.equal(p.detail.value.id, 2)
+    assert.equal(p.allArticles.value[0].id, 20)
+    assert.equal(p.detailError.value, '')
+    assert.equal(p.detailLoading.value, false)
+  })
+}
+
+test('closing a pending detail prevents later writes and scrolls', async () => {
+  const pending = deferred()
+  const p = await page(() => pending.promise)
+  const loading = p.openById(1, '第一条')
+  p.closeDetail()
+  pending.resolve({ id: 1, articles: [{ id: 1, articleNo: '第一条' }] })
+  await loading
+  assert.equal(p.allArticles.value.length, 0)
+  assert.equal(p.scrolled.length, 0)
+  assert.equal(p.detailLoading.value, false)
+})
+
+test('a detail load failure is distinguishable from an empty article collection', async () => {
+  const p = await page(async () => { throw new Error('offline') })
+  await p.openDetail({ id: 1 })
+  assert.ok(p.detailError.value)
+  assert.equal(p.allArticles.value.length, 0)
+  assert.equal(p.detailLoading.value, false)
+})
+
+test('unavailable counts stay unknown while a real empty collection shows zero', async () => {
+  let calls = 0
+  const p = await page(async () => null, async () => {
+    if (++calls === 1) throw new Error('offline')
+    return { total: calls === 2 ? 0 : undefined }
+  })
+  await p.fetchCounts()
+  assert.equal(p.stats.value[0].count, null)
+  assert.equal(p.stats.value[1].count, 0)
+  assert.equal(p.stats.value[2].count, null)
+})
+
+test('the selected regulation exposes only a usable source link', async () => {
+  const p = await page(async id => ({ id, sourceUrl: id === 1 ? 'https://example.com/law/1' : 'javascript:alert(1)' }))
+  await p.openDetail({ id: 1 })
+  assert.equal(p.detailSource.value?.host, 'example.com')
+  await p.openDetail({ id: 2 })
+  assert.equal(p.detailSource.value, null)
+})
