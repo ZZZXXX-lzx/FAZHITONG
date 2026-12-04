@@ -65,6 +65,8 @@
       </el-tag>
     </div>
 
+    <SavedSearches kind="cases" :filters="appliedFilters" :fields="searchFields" @apply="applyExample" />
+
     <!-- 当前筛选条件（下钻） -->
     <div v-if="activeFilters.length" class="filter-bar">
       <span class="filter-label">筛选条件：</span>
@@ -155,12 +157,19 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, onMounted, watch } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { caseApi, regulationApi } from '@/api'
 import { isMobileDevice } from '@/utils/device'
+import { readSearchState, searchQuery } from '@/utils/searchQuery'
+import SavedSearches from '@/components/SavedSearches.vue'
 
 const router = useRouter()
+const route = useRoute()
+const searchFields = {
+  keyword: null, causeName: null, courtName: null, caseYear: null, lawArticle: null,
+  courtLevel: ['BASE', 'INTERMEDIATE', 'HIGH', 'SUPREME'],
+}
 const mobile = ref(isMobileDevice())
 const stats = ref(null)
 const statsLoading = ref(false)
@@ -272,8 +281,9 @@ function search() {
   return loadResults()
 }
 
-async function loadResults() {
+async function loadResults(syncUrl = true) {
   const version = ++searchVersion
+  if (syncUrl) syncSearchQuery()
   loading.value = true
   try {
     const data = await caseApi.search({
@@ -282,6 +292,12 @@ async function loadResults() {
       size: size.value,
     })
     if (version !== searchVersion) return
+    const lastPage = Math.max(1, Math.ceil((data.total || 0) / size.value))
+    if (page.value > lastPage) {
+      page.value = lastPage
+      if (data.total > 0) return loadResults()
+      syncSearchQuery()
+    }
     cases.value = data.list || []
     total.value = data.total || 0
   } catch {
@@ -347,7 +363,38 @@ function clearAllFilters() {
   return search()
 }
 
-onMounted(() => { loadStats() })
+function syncSearchQuery() {
+  const query = searchQuery(appliedFilters.value, page.value, searchFields)
+  const state = readSearchState(route.query, searchFields)
+  if (JSON.stringify(query) !== JSON.stringify(searchQuery(state.filters, state.page, searchFields))) {
+    router.replace({ query }).catch(() => {})
+  }
+}
+
+function restoreSearchQuery() {
+  const state = readSearchState(route.query, searchFields)
+  const current = searchQuery(appliedFilters.value, page.value, searchFields)
+  if (JSON.stringify(current) === JSON.stringify(searchQuery(state.filters, state.page, searchFields))) return false
+  appliedFilters.value = state.filters
+  page.value = state.page
+  keyword.value = state.filters.keyword || ''
+  causeName.value = state.filters.causeName || ''
+  courtName.value = state.filters.courtName || ''
+  caseYear.value = state.filters.caseYear || ''
+  lawArticle.value = state.filters.lawArticle || ''
+  courtLevel.value = state.filters.courtLevel || ''
+  return true
+}
+
+watch(() => route.query, () => {
+  if (restoreSearchQuery()) return loadResults(false)
+})
+
+onMounted(() => {
+  restoreSearchQuery()
+  loadStats()
+  return loadResults(false)
+})
 
 async function showDetail(row) {
   try {
@@ -375,7 +422,7 @@ async function resolveRefs(quote) {
 
 function openRef(r) {
   if (!r.regulationId) return
-  router.push({ path: '/regulations', query: { law: r.regulationId, article: r.articleNo } })
+  router.push({ path: '/regulations', query: { law: r.regulationId, article: r.articleNo, fromCase: route.fullPath } })
 }
 
 function matchPercent(score) {

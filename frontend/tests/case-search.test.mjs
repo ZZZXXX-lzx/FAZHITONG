@@ -2,26 +2,38 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
+import * as searchQuery from '../pc-portal/src/utils/searchQuery.js'
 
 // Execute the real page script with isolated framework/API boundaries.
-async function page(searchApi) {
+async function page(searchApi, query = {}) {
   const file = await readFile(new URL('../pc-portal/src/views/c/cases/CaseSearch.vue', import.meta.url), 'utf8')
   const source = file.match(/<script setup>([\s\S]*?)<\/script>/)[1]
   const context = vm.createContext({})
+  const route = { query, fullPath: '/cases' }
+  const watches = []
+  const mounts = []
+  const replacements = []
+  const navigations = []
   const mocks = {
     vue: {
       ref: value => ({ value }),
       computed: get => ({ get value() { return get() } }),
-      onMounted: () => {},
+      onMounted: callback => mounts.push(callback),
+      watch: (get, callback) => watches.push(callback),
     },
-    'vue-router': { useRouter: () => ({ push: () => {} }) },
+    'vue-router': {
+      useRoute: () => route,
+      useRouter: () => ({ push: value => navigations.push(value), replace: async value => { replacements.push(value); route.query = value.query } }),
+    },
+    '@/utils/searchQuery': searchQuery,
+    '@/components/SavedSearches.vue': { default: {} },
     '@/utils/device': { isMobileDevice: () => false },
-    '@/api': { caseApi: { search: searchApi }, regulationApi: {} },
+    '@/api': { caseApi: { search: searchApi, stats: async () => ({}) }, regulationApi: {} },
   }
   const module = new vm.SourceTextModule(`${source}\nexport {
     search, onPageChange, clearAllFilters, removeFilter, applyExample,
     keyword, causeName, courtName, caseYear, courtLevel, lawArticle,
-    page, loading, cases, total, activeFilters, terms
+    page, loading, cases, total, activeFilters, terms, restoreSearchQuery, loadResults, openRef
   }`, { context })
   await module.link(name => {
     const exports = mocks[name]
@@ -30,7 +42,7 @@ async function page(searchApi) {
     }, { context })
   })
   await module.evaluate()
-  return module.namespace
+  return { ...module.namespace, route, replacements, watches, mounts, navigations }
 }
 
 function deferred() {
@@ -120,4 +132,66 @@ test('an old response cannot dismiss the loading state of a newer request', asyn
   next.resolve({ list: [], total: 0 })
   await second
   assert.equal(p.loading.value, false)
+})
+
+test('mounting a bookmarked case search restores inputs and loads its page', async () => {
+  const requests = []
+  const p = await page(async params => { requests.push(params); return { list: [], total: 60 } },
+    { keyword: '劳动合同', courtLevel: 'HIGH', page: '3' })
+  await p.mounts[0]()
+  assert.equal(p.keyword.value, '劳动合同')
+  assert.equal(p.courtLevel.value, 'HIGH')
+  assert.equal(p.page.value, 3)
+  assert.equal(requests[0].page, 3)
+  assert.equal(requests[0].keyword, '劳动合同')
+  assert.equal(p.replacements.length, 0)
+})
+
+test('a newly mounted page restores the last submitted search from its URL', async () => {
+  const search = async () => ({ list: [], total: 80 })
+  const first = await page(search)
+  first.keyword.value = '买卖合同'
+  first.courtName.value = '北京'
+  await first.search()
+  await first.onPageChange(2)
+  first.keyword.value = '没有提交的草稿'
+  const next = await page(search, first.route.query)
+  await next.mounts[0]()
+  assert.equal(next.keyword.value, '买卖合同')
+  assert.equal(next.courtName.value, '北京')
+  assert.equal(next.page.value, 2)
+})
+
+test('external route changes restore the search without duplicate requests', async () => {
+  let calls = 0
+  const p = await page(async () => { calls++; return { list: [], total: 80 } })
+  p.keyword.value = '合同'
+  await p.search()
+  await p.watches[0]()
+  assert.equal(calls, 1)
+  p.route.query = { keyword: '交通事故', page: '2' }
+  await p.watches[0]()
+  assert.equal(calls, 2)
+  assert.equal(p.keyword.value, '交通事故')
+  assert.equal(p.page.value, 2)
+})
+
+test('restored pages beyond the current result count recover to the last page', async () => {
+  const requests = []
+  const p = await page(async params => { requests.push(params); return { list: [], total: 25 } },
+    { keyword: '合同', page: '5' })
+  await p.mounts[0]()
+  assert.equal(p.page.value, 2)
+  assert.equal(requests.length, 2)
+  assert.equal(requests[1].page, 2)
+  assert.equal(p.route.query.page, '2')
+})
+
+test('opening a reference carries a return link to the exact case search', async () => {
+  const p = await page(async () => ({ list: [], total: 0 }))
+  p.route.fullPath = '/cases?keyword=劳动合同&page=2'
+  p.openRef({ regulationId: 7, articleNo: '第十条' })
+  assert.equal(p.navigations[0].path, '/regulations')
+  assert.equal(p.navigations[0].query.fromCase, p.route.fullPath)
+  assert.equal(p.navigations[0].query.article, '第十条')
 })

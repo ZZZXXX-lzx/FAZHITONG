@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
 import * as regulation from '../pc-portal/src/utils/regulation.js'
+import * as searchQuery from '../pc-portal/src/utils/searchQuery.js'
 
 test('missing regulation status is never presented as effective', () => {
   for (const value of [undefined, null, '', '  ', 0, {}]) {
@@ -45,10 +46,13 @@ test('missing, unsupported or ambiguous article references require manual checki
   assert.equal(regulation.findReferencedArticle(articles, '第十条'), null)
 })
 
-async function page(getDetail, search = async () => ({ total: 0 })) {
+async function page(getDetail, search = async () => ({ total: 0 }), query = {}) {
   const file = await readFile(new URL('../pc-portal/src/views/c/regulations/RegulationLibrary.vue', import.meta.url), 'utf8')
   const source = file.match(/<script setup>([\s\S]*?)<\/script>/)[1]
   const scrolled = []
+  const route = { query }
+  const watches = []
+  const replacements = []
   const context = vm.createContext({ document: {
     getElementById: id => ({ scrollIntoView: () => scrolled.push(id) }),
   } })
@@ -56,18 +60,24 @@ async function page(getDetail, search = async () => ({ total: 0 })) {
     vue: {
       ref: value => ({ value }),
       computed: get => ({ get value() { return get() } }),
-      onMounted: () => {}, watch: () => {},
+      onMounted: () => {}, watch: (get, callback) => watches.push(callback),
       nextTick: callback => Promise.resolve().then(() => callback?.()),
     },
-    'vue-router': { useRoute: () => ({ query: {} }) },
+    'vue-router': {
+      useRoute: () => route,
+      useRouter: () => ({ replace: async value => { replacements.push(value); route.query = value.query } }),
+    },
     'element-plus': { ElMessage: { error: () => {} } },
     '@/utils/device': { isMobileDevice: () => false },
     '@/utils/regulation': regulation,
+    '@/utils/searchQuery': searchQuery,
+    '@/components/SavedSearches.vue': { default: {} },
     '@/api': { regulationApi: { getDetail, search } },
   }
   const module = new vm.SourceTextModule(`${source}\nexport {
     openDetail, openById, closeDetail, detail, allArticles, highlightedId,
-    activeIdx, detailLoading, detailError, referenceNotice, fetchCounts, stats, detailSource
+    activeIdx, detailLoading, detailError, referenceNotice, fetchCounts, stats, detailSource,
+    restoreSearchQuery, applySearch, applySavedSearch, onPageChange, keyword, lawType, page, activeTerms, load, list, total, loading, returnToCases
   }`, { context })
   await module.link(name => {
     const exports = mocks[name]
@@ -76,7 +86,7 @@ async function page(getDetail, search = async () => ({ total: 0 })) {
     }, { context })
   })
   await module.evaluate()
-  return { ...module.namespace, scrolled }
+  return { ...module.namespace, scrolled, route, replacements, watches }
 }
 
 function deferred() {
@@ -165,4 +175,70 @@ test('the selected regulation exposes only a usable source link', async () => {
   assert.equal(p.detailSource.value?.host, 'example.com')
   await p.openDetail({ id: 2 })
   assert.equal(p.detailSource.value, null)
+})
+
+test('regulation search restores its submitted query and paginates without draft input', async () => {
+  const requests = []
+  const p = await page(async () => null, async params => {
+    requests.push(params)
+    return { list: [], total: 36 }
+  }, { keyword: '劳动', lawType: '法律', page: '2', law: '7', article: '第十条' })
+  p.restoreSearchQuery()
+  await p.load(false)
+  assert.equal(p.keyword.value, '劳动')
+  assert.equal(p.lawType.value, '法律')
+  assert.equal(requests[0].page, 2)
+  p.keyword.value = '草稿'
+  await p.onPageChange(3)
+  assert.equal(requests[1].keyword, '劳动')
+  assert.equal(p.activeTerms.value[0], '劳动')
+  assert.equal(p.route.query.page, '3')
+  assert.equal(p.route.query.law, '7')
+  assert.equal(p.route.query.article, '第十条')
+  await p.applySearch()
+  assert.equal(requests[2].keyword, '草稿')
+  assert.equal(requests[2].page, 1)
+  assert.equal(p.route.query.page, undefined)
+})
+
+test('a late regulation search cannot replace a newer route search', async () => {
+  const old = deferred(), next = deferred()
+  let calls = 0
+  const p = await page(async () => null, () => ++calls === 1 ? old.promise : next.promise)
+  p.keyword.value = 'old'
+  const first = p.applySearch()
+  p.route.query = { keyword: 'new', page: '2' }
+  const second = p.watches.at(-1)()
+  next.resolve({ list: [{ id: 2 }], total: 30 })
+  await second
+  old.resolve({ list: [{ id: 1 }], total: 100 })
+  await first
+  assert.equal(p.list.value[0].id, 2)
+  assert.equal(p.keyword.value, 'new')
+  assert.equal(p.page.value, 2)
+  assert.equal(p.loading.value, false)
+})
+
+test('regulation searches preserve the validated return link to case results', async () => {
+  const back = '/cases?keyword=劳动合同&page=2'
+  const p = await page(async () => null, async () => ({ list: [], total: 18 }),
+    { law: '7', article: '第十条', fromCase: back })
+  assert.equal(p.returnToCases.value, back)
+  p.keyword.value = '民法典'
+  await p.applySearch()
+  assert.equal(p.route.query.fromCase, back)
+  assert.equal(p.route.query.law, '7')
+})
+
+test('reusing a saved regulation search replaces draft conditions and starts on page one', async () => {
+  const requests = []
+  const p = await page(async () => null, async params => { requests.push(params); return { list: [], total: 30 } })
+  p.keyword.value = '未提交的内容'
+  p.lawType.value = '法律'
+  p.page.value = 3
+  await p.applySavedSearch({ keyword: '合同', lawType: '司法解释' })
+  assert.equal(requests[0].keyword, '合同')
+  assert.equal(requests[0].lawType, '司法解释')
+  assert.equal(requests[0].page, 1)
+  assert.equal(p.route.query.keyword, '合同')
 })

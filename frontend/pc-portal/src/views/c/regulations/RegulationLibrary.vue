@@ -3,6 +3,7 @@
     <!-- Hero -->
     <section class="library-hero">
       <div class="hero-inner">
+        <el-button v-if="returnToCases" size="small" @click="router.push(returnToCases)">返回案例列表</el-button>
         <h1>法律法规库</h1>
         <p>检索已录入的法规与条文，支持案例关联定位</p>
         <div class="hero-search">
@@ -29,6 +30,7 @@
 
     <!-- 分类导航 + 结果 -->
     <section class="library-body">
+      <SavedSearches kind="regulations" :filters="appliedFilters" :fields="searchFields" @apply="applySavedSearch" />
       <div class="category-tabs">
         <span
           v-for="c in categoryTabs"
@@ -135,13 +137,18 @@
 
 <script setup>
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { regulationApi } from '@/api'
 import { isMobileDevice } from '@/utils/device'
 import { regulationStatus, regulationSource, findReferencedArticle } from '@/utils/regulation'
+import { readSearchState, searchQuery, caseSearchReturnPath } from '@/utils/searchQuery'
+import SavedSearches from '@/components/SavedSearches.vue'
 
 const route = useRoute()
+const router = useRouter()
+const returnToCases = computed(() => caseSearchReturnPath(route.query.fromCase))
+const searchFields = { keyword: null, lawType: ['法律', '行政法规', '司法解释', '部门规章', '地方性法规', '国际条约'] }
 const mobile = ref(isMobileDevice())
 
 const categoryTabs = [
@@ -161,10 +168,12 @@ const total = ref(0)
 const page = ref(1)
 const size = ref(9)
 const loading = ref(false)
+const appliedFilters = ref({})
+let searchVersion = 0
 
 /** 当前检索关键词集合（空格/顿号/逗号分隔），用于高亮与片段截取 */
 const activeTerms = computed(() =>
-  (keyword.value.trim() || '').split(/[\s,，、;；]+/).filter(Boolean)
+  (appliedFilters.value.keyword || '').split(/[\s,，、;；]+/).filter(Boolean)
 )
 
 const stats = ref([
@@ -194,36 +203,53 @@ function typeClass(t) {
 
 function onCategory(v) {
   lawType.value = v
-  page.value = 1
-  load()
+  return applySearch()
 }
 
 function applySearch() {
   page.value = 1
-  load()
+  appliedFilters.value = { keyword: keyword.value.trim() || undefined, lawType: lawType.value || undefined }
+  return load()
+}
+
+function applySavedSearch(filters) {
+  keyword.value = filters.keyword || ''
+  lawType.value = filters.lawType || ''
+  return applySearch()
 }
 
 function onPageChange(p) {
   page.value = p
-  load()
+  return load()
 }
 
-async function load() {
+async function load(syncUrl = true) {
+  const version = ++searchVersion
+  if (syncUrl) syncSearchQuery()
   loading.value = true
   try {
     const data = await regulationApi.search({
-      keyword: keyword.value.trim() || undefined,
-      lawType: lawType.value || undefined,
+      ...appliedFilters.value,
       page: page.value,
       size: size.value,
     })
+    if (version !== searchVersion) return
+    const lastPage = Math.max(1, Math.ceil((data.total || 0) / size.value))
+    if (page.value > lastPage) {
+      page.value = lastPage
+      if (data.total > 0) return load()
+      syncSearchQuery()
+    }
     // 后端已一次返回 articleCount 与命中条文片段，无需逐卡请求
     list.value = (data.list || []).map(d => ({ ...d, articleCount: d.articleCount || d.articles?.length || 0, matchArticles: d.matchArticles || [] }))
     total.value = data.total || 0
   } catch {
+    if (version !== searchVersion) return
+    list.value = []
+    total.value = 0
     ElMessage.error('加载法规失败，请稍后重试')
   } finally {
-    loading.value = false
+    if (version === searchVersion) loading.value = false
   }
 }
 
@@ -309,7 +335,7 @@ async function openDetail(law, articleNo = '') {
       if (hit) scrollToArticle(hit.id)
       else referenceNotice.value = '未能唯一定位所引条文，请在条文目录中核对'
     } else {
-      const k = keyword.value.trim()
+      const k = appliedFilters.value.keyword || ''
       const hit = k && allArticles.value.find(a => (a.content || '').includes(k))
       if (hit) scrollToArticle(hit.id)
     }
@@ -377,8 +403,36 @@ function openById(id, articleNo) {
   return openDetail({ id, title: '法规详情' }, articleNo)
 }
 
+function syncSearchQuery() {
+  const query = searchQuery(appliedFilters.value, page.value, searchFields)
+  const state = readSearchState(route.query, searchFields)
+  if (JSON.stringify(query) !== JSON.stringify(searchQuery(state.filters, state.page, searchFields))) {
+    // Keep a reference opened from a case while updating the list's search state.
+    if (route.query.law) query.law = route.query.law
+    if (route.query.article) query.article = route.query.article
+    if (returnToCases.value) query.fromCase = returnToCases.value
+    router.replace({ query }).catch(() => {})
+  }
+}
+
+function restoreSearchQuery() {
+  const state = readSearchState(route.query, searchFields)
+  const current = searchQuery(appliedFilters.value, page.value, searchFields)
+  if (JSON.stringify(current) === JSON.stringify(searchQuery(state.filters, state.page, searchFields))) return false
+  appliedFilters.value = state.filters
+  page.value = state.page
+  keyword.value = state.filters.keyword || ''
+  lawType.value = state.filters.lawType || ''
+  return true
+}
+
+watch(() => route.query, () => {
+  if (restoreSearchQuery()) return load(false)
+})
+
 onMounted(() => {
-  load()
+  restoreSearchQuery()
+  load(false)
   fetchCounts()
   const lawId = Number(route.query.law)
   if (lawId) {
