@@ -26,5 +26,6 @@ public class CaseGovernment {
     private LocalDateTime createTime;
     @TableField(exist = false)
     private Double score;
+    @TableField(exist = false)
+    private boolean retired;
 }
-

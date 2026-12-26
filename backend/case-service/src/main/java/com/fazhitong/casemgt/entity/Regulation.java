@@ -23,6 +23,8 @@ public class Regulation {
     private String keywords;
     private String sourceUrl;
     @TableField(exist = false)
+    private String editionLabel;
+    @TableField(exist = false)
     private List<RegulationArticle> articles;
     @TableField(exist = false)
     private Long articleCount;

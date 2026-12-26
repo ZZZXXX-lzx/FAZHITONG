@@ -1,0 +1,27 @@
+package com.fazhitong.casemgt.controller;
+
+import com.fazhitong.casemgt.service.LibraryUpdates;
+import com.fazhitong.common.dto.ApiResult;
+import com.fazhitong.common.security.Access;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
+
+@Access(Access.Level.ADMIN)
+@RestController
+@RequestMapping("/case/library")
+@RequiredArgsConstructor
+public class LibraryUpdatesController {
+    private final LibraryUpdates updates;
+
+    @GetMapping("/status")
+    public ApiResult<Map<String, Object>> status() {
+        return ApiResult.success(updates.status(true));
+    }
+
+    @PostMapping("/sync")
+    public ApiResult<Map<String, Object>> request() {
+        return ApiResult.success(updates.request());
+    }
+}

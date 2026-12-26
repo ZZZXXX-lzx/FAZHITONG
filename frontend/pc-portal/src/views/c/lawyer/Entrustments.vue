@@ -11,7 +11,11 @@
     </div>
     <section v-if="awaiting" class="fzt-panel">律师资料审核通过后可以接收委托。<router-link to="/lawyer/profile">查看律师资料</router-link></section>
     <section v-else class="fzt-panel" v-loading="loading">
-      <el-radio-group v-if="received" v-model="filter" @change="load(1)" size="small" aria-label="委托状态">
+      <div v-if="targetId !== undefined" class="fzt-heading">
+        <router-link to="/notifications">‹ 消息中心</router-link>
+        <router-link :to="received ? '/lawyer/entrustments' : '/entrustments'">查看全部委托</router-link>
+      </div>
+      <el-radio-group v-else-if="received" v-model="filter" @change="load(1)" size="small" aria-label="委托状态">
         <el-radio-button value="">全部</el-radio-button>
         <el-radio-button v-for="(name, id) in states" :key="id" :value="String(id)">{{ name }}</el-radio-button>
       </el-radio-group>
@@ -42,13 +46,16 @@
 </template>
 
 <script setup>
-import { ref, watch, onUnmounted } from 'vue'
+import { computed, ref, watch, onUnmounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { lawyerServiceApi, userApi } from '@/api'
 import { useUserStore } from '@/store/user'
 
 const props = defineProps({ received: Boolean })
 const user = useUserStore()
+const route = useRoute()
+const targetId = computed(() => route.query.record)
 const states = { 0: '待受理', 1: '已受理', 2: '办理中', 3: '已完成', 5: '已取消' }
 const colors = { 0: 'warning', 1: 'primary', 2: 'primary', 3: 'success', 5: 'info' }
 const serviceTypes = { CONSULT: '法律咨询', LITIGATE: '诉讼代理', REVIEW: '案件审查', DRAFT: '文书代拟', OTHER: '其他服务' }
@@ -79,6 +86,18 @@ async function load(target = page.value) {
       if (request !== generation) return
       awaiting.value = info?.status !== 1
       if (awaiting.value) return
+    }
+    if (targetId.value !== undefined) {
+      const id = targetId.value
+      if (typeof id !== 'string' || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) {
+        throw new Error('委托编号无效')
+      }
+      const row = await lawyerServiceApi.getById(id)
+      if (request !== generation) return
+      if ((props.received ? row.lawyerId : row.userId) !== user.userInfo.userId) throw new Error('委托不可用')
+      items.value = [row]
+      total.value = page.value = 1
+      return
     }
     const params = { page: target, size }
     const data = props.received
@@ -119,7 +138,7 @@ async function advance(item) {
     if (request === generation && error.response?.status === 409) await load()
   } finally { busy.value = null }
 }
-watch([() => props.received, () => user.token], () => {
+watch([() => props.received, () => user.token, targetId], () => {
   filter.value = ''
   awaiting.value = false
   items.value = []

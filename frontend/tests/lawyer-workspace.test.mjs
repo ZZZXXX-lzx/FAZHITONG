@@ -33,6 +33,7 @@ async function workspace(overrides = {}, manage = false, query = {}, confirm = a
   }]))
   const context = vm.createContext({})
   const mocks = {
+    '@/views/agenda/AgendaWeek.vue': { default: {} },
     './LawyerTasks.vue': { default: {} },
     './RecentDocuments.vue': { default: {} },
     vue: {

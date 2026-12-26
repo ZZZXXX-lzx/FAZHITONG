@@ -1,0 +1,46 @@
+package com.fazhitong.common.db;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import java.time.LocalDateTime;
+
+/** Fixed summaries only. Details stay with the owning service and require a fresh authorization check. */
+public enum BusinessNotice {
+    CONSULT_REPLIED("CONSULT", "律师已答复你的咨询", "查看问题和律师的答复。"),
+    ASSIGNED("RECEIVED", "收到新的委托", "请核对委托内容，再决定是否受理。"),
+    CANCELLED("RECEIVED", "委托人已取消委托", "这项委托已取消，无需受理。"),
+    ACCEPTED("ENTRUST", "律师已受理委托", "查看最新进度和律师留言。"),
+    STARTED("ENTRUST", "律师已开始办理", "可在委托详情查看办理进度。"),
+    FINISHED("ENTRUST", "律师已完成委托", "请核对委托的办理结果。"),
+    AID_APPROVED("AID", "法律援助申请已通过", "查看本次审核意见和指派情况。"),
+    AID_REJECTED("AID", "法律援助申请未通过", "请查阅本次审核意见。"),
+    FEEDBACK_REPLIED("FEEDBACK", "平台已回复你的反馈", "查看反馈原文和最新回复。"),
+    LAWYER_APPROVED("LAWYER", "律师资料审核通过", "查看本次审核记录。"),
+    LAWYER_REJECTED("LAWYER", "律师资料需补正", "查看驳回原因，修改资料后可再次提交。"),
+    COMPANY_APPROVED("ENTERPRISE", "企业资料审核通过", "查看本次审核记录。"),
+    COMPANY_REJECTED("ENTERPRISE", "企业资料需补正", "查看驳回原因，修改资料后可再次提交。");
+
+    public static final String PREFIX = "BIZ_";
+    private final String type;
+    private final String title;
+    private final String content;
+
+    BusinessNotice(String category, String title, String content) {
+        this.type = PREFIX + category;
+        this.title = title;
+        this.content = content;
+    }
+
+    /** Use the transaction that won the conditional state change. A rollback removes both writes. */
+    public void send(JdbcTemplate db, Long recipient, Long reference) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("业务通知必须与业务记录一起提交");
+        }
+        if (recipient == null || reference == null) throw new IllegalArgumentException("缺少消息接收人或业务编号");
+        db.update("""
+                INSERT INTO notification (user_id, title, content, type, ref_id, is_read, create_time)
+                VALUES (?, ?, ?, ?, ?, 0, ?)
+                """, recipient, title, content, type, reference, LocalDateTime.now());
+    }
+}

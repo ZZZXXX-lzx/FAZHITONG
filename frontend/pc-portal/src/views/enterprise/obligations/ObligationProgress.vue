@@ -4,6 +4,7 @@
     <header>
       <strong>{{ item.title }}</strong>
       <div>{{ item.contractTitle }} · {{ types[item.category] }} {{ yuan(item.amount) }} · {{ item.dueDate }} 到期</div>
+      <div v-if="item.assignee">跟进人 {{ item.assignee }}</div>
     </header>
     <template v-if="action">
       <el-form label-position="top" :disabled="busy">

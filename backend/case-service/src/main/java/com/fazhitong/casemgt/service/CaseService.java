@@ -8,9 +8,12 @@ import com.fazhitong.common.ai.AiClient;
 import com.fazhitong.common.dto.PageParam;
 import com.fazhitong.common.dto.PageResult;
 import com.fazhitong.casemgt.entity.CaseGovernment;
+import com.fazhitong.casemgt.util.ArticleNumber;
+import java.util.regex.Pattern;
 import com.fazhitong.casemgt.mapper.CaseGovernmentMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -31,18 +34,35 @@ public class CaseService {
                     + "不要输出多余文字，无法提炼的字段填空字符串。";
 
     private final CaseGovernmentMapper caseMapper;
+    private final JdbcTemplate db;
 
     public PageResult<CaseGovernment> search(String keyword, String causeName,
                                               String courtName, String caseYear,
                                               String lawArticle, String courtLevel,
-                                              PageParam pageParam) {
+                                              String sourceType, PageParam pageParam) {
         LambdaQueryWrapper<CaseGovernment> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(CaseGovernment::getStatus, 1);
+        if (sourceType != null && !sourceType.isBlank()) {
+            String pattern = switch (sourceType) {
+                case "guidance" -> "https://www.court.gov.cn/shenpan/xiangqing/%.html";
+                case "court" -> "https://www.court.gov.cn/zixun/xiangqing/%.html#case-%";
+                case "procuratorial" -> "https://www.spp.gov.cn/%.shtml#procuratorial-%";
+                case "spp" -> "https://www.spp.gov.cn/%.shtml#case-%";
+                default -> throw new BusinessException(400, "未知案例来源");
+            };
+            wrapper.apply("source LIKE {0}", pattern);
+        }
         // 多关键词（空格分隔）AND 召回：每个关键词需命中任一检索字段，关键词之间取交集
         List<String> terms = splitTerms(keyword);
+        if (keyword != null && keyword.contains("条") && ArticleNumber.query(keyword).number() != null) {
+            filterCitation(wrapper, keyword);
+            terms = List.of();
+        }
         for (String term : terms) {
             wrapper.and(w -> w
                     .like(CaseGovernment::getCauseName, term)
+                    .or().like(CaseGovernment::getCourtName, term)
+                    .or().like(CaseGovernment::getJudgmentBasis, term)
                     .or().like(CaseGovernment::getKeywords, term)
                     .or().like(CaseGovernment::getAbstractText, term)
                     .or().like(CaseGovernment::getFocusPoints, term)
@@ -54,14 +74,16 @@ public class CaseService {
         if (caseYear != null && !caseYear.isBlank()) wrapper.eq(CaseGovernment::getCaseYear, caseYear);
         // 法条筛选：匹配全文或判决依据
         if (lawArticle != null && !lawArticle.isBlank()) {
-            wrapper.and(w -> w
-                    .like(CaseGovernment::getJudgmentBasis, lawArticle)
-                    .or().like(CaseGovernment::getFullText, lawArticle));
+            filterCitation(wrapper, lawArticle);
         }
         // 法院层级筛选：按法院名称关键词匹配
         if (courtLevel != null && !courtLevel.isBlank()) {
             String prefix = levelPrefix(courtLevel);
-            if (prefix != null) {
+            if ("BASE".equalsIgnoreCase(courtLevel)) {
+                wrapper.apply("court_name REGEXP '(基层|区|县|旗|市)人民法院$|互联网法院$|铁路运输法院$'");
+            } else if ("INTERMEDIATE".equalsIgnoreCase(courtLevel)) {
+                wrapper.apply("court_name REGEXP '中级人民法院$|海事法院$|知识产权法院$'");
+            } else if (prefix != null) {
                 wrapper.like(CaseGovernment::getCourtName, prefix);
             }
         }
@@ -71,6 +93,7 @@ public class CaseService {
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
 
         List<CaseGovernment> records = page.getRecords();
+        markRetired(records);
 
         // Score results on current page for relevance ranking（多关键词，取各词命中次数之和）
         if (!terms.isEmpty()) {
@@ -82,6 +105,8 @@ public class CaseService {
                     count += countOccurrences(cg.getFocusPoints(), t);
                     count += countOccurrences(cg.getCauseName(), t);
                     count += countOccurrences(cg.getKeywords(), t);
+                    count += countOccurrences(cg.getCourtName(), t);
+                    count += countOccurrences(cg.getJudgmentBasis(), t);
                     count += countOccurrences(cg.getJudgmentResult(), t);
                 }
                 cg.setScore(count);
@@ -93,6 +118,24 @@ public class CaseService {
         }
 
         return PageResult.of(records, page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
+    }
+
+    private void filterCitation(LambdaQueryWrapper<CaseGovernment> wrapper, String input) {
+        if (input.length() > 256) throw new BusinessException("法条关键词最多 256 个字符");
+        ArticleNumber.Query query = ArticleNumber.query(input);
+        if (query.number() == null) {
+            wrapper.and(w -> w.like(CaseGovernment::getJudgmentBasis, input)
+                    .or().like(CaseGovernment::getFullText, input));
+            return;
+        }
+        // Match a citation in the same law segment, including lists such as 第7条、第10条.
+        String title = query.text().replaceFirst("^中华人民共和国", "");
+        String prefix = title.isBlank() ? "" : "(?:^|[《\\s，。；]|依照|根据)(?:中华人民共和国)?"
+                + Pattern.quote(title) + "[^《。；;\\n]{0,160}";
+        String pattern = prefix + "(?:" + String.join("|", query.number().variants()) + ")"
+                + (query.number().suffix() == 0 ? "(?!之)" : "(?![0-9一二三四五六七八九十])");
+        wrapper.and(w -> w.apply("REGEXP_LIKE(judgment_basis, {0})", pattern)
+                .or().apply("REGEXP_LIKE(full_text, {0})", pattern));
     }
 
     /** 空白分隔多关键词，剔除空白项 */
@@ -111,6 +154,14 @@ public class CaseService {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("total", caseMapper.selectCount(
                 new LambdaQueryWrapper<CaseGovernment>().eq(CaseGovernment::getStatus, 1)));
+        result.put("sourceCounts", db.queryForMap("""
+                SELECT COUNT(CASE WHEN source LIKE 'https://www.court.gov.cn/shenpan/xiangqing/%.html' THEN 1 END) AS guidance,
+                       COUNT(CASE WHEN source LIKE 'https://www.court.gov.cn/zixun/xiangqing/%.html#case-%' THEN 1 END) AS court,
+                       COUNT(CASE WHEN source LIKE 'https://www.spp.gov.cn/%.shtml#case-%' THEN 1 END) AS spp,
+                       COUNT(CASE WHEN source LIKE 'https://www.spp.gov.cn/%.shtml#procuratorial-%' THEN 1 END) AS procuratorial,
+                       COUNT(CASE WHEN source IN ('本地演示案例','SEED_REF') THEN 1 END) AS demo
+                FROM case_government WHERE status=1
+                """));
         result.put("causeTop", groupCount("cause_name", 8));
         result.put("courtTop", groupCount("court_name", 8));
         result.put("yearDist", groupCount("case_year", 8));
@@ -122,6 +173,7 @@ public class CaseService {
         QueryWrapper<CaseGovernment> qw = new QueryWrapper<CaseGovernment>()
                 .select(column + " as name", "count(*) as cnt")
                 .eq("status", 1)
+                .ne(column, "")
                 .groupBy(column)
                 .orderByDesc("cnt")
                 .orderByAsc(column)
@@ -140,11 +192,18 @@ public class CaseService {
         return out;
     }
 
+    private void markRetired(List<CaseGovernment> records) {
+        if (records.stream().noneMatch(c -> c.getSource() != null && c.getSource().contains("/shenpan/"))) return;
+        var retired = db.queryForList("SELECT source_url FROM library_sync_item WHERE state='retired'", String.class);
+        for (var row : records) row.setRetired(retired.contains(row.getSource()));
+    }
+
     public CaseGovernment getById(Long id) {
         CaseGovernment cg = caseMapper.selectById(id);
         if (cg == null || !Integer.valueOf(1).equals(cg.getStatus())) {
             throw new BusinessException(404, "案例不存在或已下架");
         }
+        markRetired(List.of(cg));
         return cg;
     }
 
@@ -165,8 +224,6 @@ public class CaseService {
         switch (courtLevel.toUpperCase()) {
             case "SUPREME": return "最高";
             case "HIGH": return "高级";
-            case "INTERMEDIATE": return "中级";
-            case "BASE": return "基层";
             default: return null;
         }
     }

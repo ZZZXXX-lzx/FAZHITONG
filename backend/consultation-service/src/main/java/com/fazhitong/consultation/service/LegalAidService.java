@@ -1,5 +1,7 @@
 package com.fazhitong.consultation.service;
 
+import com.fazhitong.common.db.BusinessNotice;
+import org.springframework.jdbc.core.JdbcTemplate;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fazhitong.consultation.mapper.LawyerInfoMapper;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +21,8 @@ import java.time.LocalDateTime;
 @Service
 @RequiredArgsConstructor
 public class LegalAidService {
+
+    private final JdbcTemplate db;
 
     private final LegalAidMapper legalAidMapper;
     private final LawyerInfoMapper lawyers;
@@ -101,6 +105,9 @@ public class LegalAidService {
                 .set(LegalAid::getAssignedLawyerId, assignedLawyerId)
                 .set(LegalAid::getReviewTime, LocalDateTime.now()));
         if (changed != 1) throw new BusinessException(409, "申请不存在或已审核，请刷新");
-        return legalAidMapper.selectById(id);
+        LegalAid result = legalAidMapper.selectById(id);
+        var notice = status == 1 ? BusinessNotice.AID_APPROVED : BusinessNotice.AID_REJECTED;
+        notice.send(db, result.getUserId(), id);
+        return result;
     }
 }

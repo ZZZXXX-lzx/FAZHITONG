@@ -42,6 +42,11 @@ public class FeedbackController {
         return ApiResult.success(feedbackService.myFeedbacks(userId, pageParam));
     }
 
+    @GetMapping("/my/{id}")
+    public ApiResult<Feedback> myDetail(@PathVariable Long id, @RequestAttribute("authenticatedUserId") Long userId) {
+        return ApiResult.success(feedbackService.myDetail(id, userId));
+    }
+
     /**
      * 管理员查看所有反馈（分页，可按状态筛选）
      */

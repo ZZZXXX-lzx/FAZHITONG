@@ -48,6 +48,7 @@ export default defineConfig(({ mode, command }) => {
       }),
     ],
     resolve: {
+      dedupe: ['vue'],
       alias: {
         '@': path.resolve(import.meta.dirname, 'src'),
       },

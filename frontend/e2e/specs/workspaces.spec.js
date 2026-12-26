@@ -1,32 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
-import { test, expect, button, checkWidth, loginAdmin, register } from '../fixtures.js'
+import { test, expect, button, checkWidth, create, day, loginAdmin, register, signedContract, snapshot } from '../fixtures.js'
 import { portal } from '../playwright.config.js'
-
-function day(offset = 0) {
-  return new Date(Date.now() + (8 + offset * 24) * 3600000).toISOString().slice(0, 10)
-}
-
-async function snapshot(page, name) {
-  if (process.env.FZT_TEST_SCREENSHOTS === '1') {
-    await expect(page.locator('.el-loading-mask:visible, .el-message:visible')).toHaveCount(0)
-    await page.mouse.move(1, 1)
-    await page.screenshot({ path: test.info().outputPath(name + '.png'), fullPage: name !== 'checklist' && !name.endsWith('-mobile'), animations: 'disabled' })
-  }
-}
-
-// Seed records through the local gateway, using only the session created in this test.
-async function create(page, path, data = {}, admin = false) {
-  const key = admin ? 'admin_token' : 'token'
-  const token = await page.evaluate(key => localStorage.getItem(key), key)
-  const response = await page.request.post(new URL('/api' + path, page.url()).href, {
-    headers: { Authorization: 'Bearer ' + token }, data,
-  })
-  expect(response.status()).toBe(200)
-  const body = await response.json()
-  expect(body.code).toBe(0)
-  return body.data
-}
 
 test('律师工作台待办关联指定案件，完成、恢复并预览最近文书', async ({ page }) => {
   await page.goto('/register')
@@ -361,13 +336,6 @@ test('案件工作台串联笔记、待办和文书，并保留案件筛选及�
   await page.getByRole('link', { name: '案件管理', exact: true }).click()
   await expect(page).toHaveURL('/lawyer/cases?status=IN_PROGRESS')
 })
-
-async function signedContract(page, data) {
-  const contract = await create(page, '/contract/enterprise', data)
-  const action = '/contract/enterprise/' + contract.id + '/transition?revision=1&action='
-  await create(page, action + 'SUBMIT')
-  return create(page, action + 'SIGN&signerName=' + encodeURIComponent('示例签署人'))
-}
 
 test('合同履约从签署条款建立节点，按企业筛选和定位，完成、重开与取消', async ({ page, context }) => {
   await page.goto('/register')

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from config import ROOT, environment
 from database import Database
+from research_sync import enabled as library_sync_enabled
 
 BACKEND = ROOT / "backend"
 RUNTIME = ROOT / ".runtime"
@@ -70,6 +71,17 @@ def cleanup(processes):
             process.wait()
 
 
+def start_library_worker(env):
+    worker_env = {key: value for key, value in env.items()
+                  if key.startswith(("DB_", "LIBRARY_SYNC_"))
+                  or key in ("PATH", "HOME", "SYSTEMROOT", "SystemRoot", "TMPDIR", "MYSQL_BIN",
+                             "SSL_CERT_FILE", "SSL_CERT_DIR", "LANG", "TZ", "PYTHONUTF8")}
+    with (RUNTIME / "library-sync.log").open("a", encoding="utf-8") as log:
+        return subprocess.Popen(
+            [sys.executable, "-Bu", str(ROOT / "scripts/research_sync.py"), "worker"],
+            cwd=ROOT, env=worker_env, stdout=log, stderr=subprocess.STDOUT)
+
+
 def run(web, preview=False):
     env = environment()
     if len(env.get("JWT_SECRET", "").strip().encode()) < 32 or not env.get("DB_PASSWORD"):
@@ -85,6 +97,7 @@ def run(web, preview=False):
     RUNTIME.mkdir(mode=0o700, exist_ok=True)
     STOP.unlink(missing_ok=True)
     processes = {}
+    worker, retry_at = None, 0.0
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         for name, port, cmd, cwd in apps:
@@ -111,10 +124,22 @@ def run(web, preview=False):
                     print("按 Ctrl+C 停止本次启动的进程", flush=True)
                 elif time.monotonic() > deadline:
                     raise SystemExit(f"等待端口 {sorted(waiting)} 超时，请查看 .runtime 下的日志")
+            if not waiting and library_sync_enabled(env):
+                # A transient publisher/worker failure must never take down the user-facing services.
+                if worker is not None and worker.poll() is not None:
+                    worker, retry_at = None, time.monotonic() + 60
+                if worker is None and time.monotonic() >= retry_at:
+                    try:
+                        worker = start_library_worker(env)
+                    except OSError:
+                        print("资料更新进程启动失败，一分钟后重试", flush=True)
+                        retry_at = time.monotonic() + 60
             time.sleep(0.5)
     except KeyboardInterrupt:
         pass
     finally:
+        if worker is not None:
+            processes["library-sync"] = worker
         cleanup(processes)
         STOP.unlink(missing_ok=True)
 

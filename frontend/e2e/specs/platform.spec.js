@@ -156,7 +156,7 @@ test('后台新增、编辑和上架模板，前台填写、下载并查看记�
   await expect(page.getByText('暂无匹配模板')).toBeVisible()
 })
 
-test('管理员录入与清空法规来源，用户端展示来源域名和未核验提示', async ({ page, context }) => {
+test('管理员录入与清空法规来源，用户端展示来源域名和版本核对提示', async ({ page, context }) => {
   const title = '测试法规' + account()
   const link = 'https://example.org/rules/' + account()
   const manager = await context.newPage()
@@ -174,14 +174,14 @@ test('管理员录入与清空法规来源，用户端展示来源域名和未�
   await page.getByRole('heading', { name: title }).click()
   const source = page.getByRole('link', { name: /查看来源原文.*example\.org/ })
   await expect(source).toHaveAttribute('href', link)
-  await expect(page.getByText(/尚未自动核验真实性/)).toBeVisible()
+  await expect(page.getByText(/请对照原文核实版本、效力及适用时间/)).toBeVisible()
   await button(row, '编辑').click()
   await dialog.getByLabel('原文链接').clear()
   await button(dialog, '确定').click()
   await expect(dialog).toBeHidden()
   await page.goto('/regulations?keyword=' + encodeURIComponent(title))
   await page.getByRole('heading', { name: title }).click()
-  await expect(page.getByText(/当前记录未提供可用的原文链接/)).toBeVisible()
+  await expect(page.getByText(/此记录未附来源链接，使用前请核对官方原文和效力状态/)).toBeVisible()
   await expect(source).toHaveCount(0)
 })
 
@@ -215,7 +215,7 @@ test('小屏文书起草显示实际来源，修改后可保存、预览及删�
 test('移动端可展开筛选，登录后保存条件并在刷新后重新使用', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/cases')
-  const keyword = page.getByPlaceholder('搜索关键词', { exact: false })
+  const keyword = page.getByRole('textbox', { name: '案例关键词', exact: true })
   await expect(keyword).toBeInViewport()
   await keyword.fill('买卖合同')
   await button(page, '更多筛选').click()

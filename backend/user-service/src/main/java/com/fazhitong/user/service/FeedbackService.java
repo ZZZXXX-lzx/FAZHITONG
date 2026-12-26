@@ -1,5 +1,8 @@
 package com.fazhitong.user.service;
 
+import com.fazhitong.common.db.BusinessNotice;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fazhitong.common.dto.PageParam;
@@ -18,6 +21,8 @@ import java.time.LocalDateTime;
 @Service
 @RequiredArgsConstructor
 public class FeedbackService {
+
+    private final JdbcTemplate db;
 
     private final FeedbackMapper feedbackMapper;
 
@@ -68,6 +73,14 @@ public class FeedbackService {
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
     }
 
+    public Feedback myDetail(Long id, Long userId) {
+        Feedback feedback = feedbackMapper.selectOne(new LambdaQueryWrapper<Feedback>()
+                .eq(Feedback::getUserId, userId).eq(Feedback::getId, id));
+        if (feedback == null) throw new BusinessException(404, "反馈不存在或已移除");
+        feedback.setContact(null);
+        return feedback;
+    }
+
     /**
      * 管理员查看所有反馈（分页，可按状态筛选）
      *
@@ -93,6 +106,7 @@ public class FeedbackService {
      * @param reply  回复内容
      * @return 更新后的反馈
      */
+    @Transactional
     public Feedback reply(Long id, String reply) {
         if (id == null) {
             throw new BusinessException("反馈ID不能为空");
@@ -100,14 +114,19 @@ public class FeedbackService {
         if (reply == null || reply.isBlank() || reply.length() > 15000) {
             throw new BusinessException("回复内容须为 1 至 15000 个字符");
         }
-        Feedback feedback = feedbackMapper.selectById(id);
+        Feedback feedback = feedbackMapper.selectOne(new LambdaQueryWrapper<Feedback>()
+                .eq(Feedback::getId, id).last("FOR UPDATE"));
         if (feedback == null) {
             throw new BusinessException("反馈不存在");
         }
-        feedback.setReply(reply);
+        if (Integer.valueOf(1).equals(feedback.getStatus()) && reply.strip().equals(feedback.getReply())) {
+            return feedback;
+        }
+        feedback.setReply(reply.strip());
         feedback.setStatus(1);
         feedback.setReplyTime(LocalDateTime.now());
         feedbackMapper.updateById(feedback);
+        if (feedback.getUserId() != null) BusinessNotice.FEEDBACK_REPLIED.send(db, feedback.getUserId(), id);
         return feedback;
     }
 }

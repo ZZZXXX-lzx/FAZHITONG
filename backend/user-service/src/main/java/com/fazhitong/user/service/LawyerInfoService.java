@@ -19,6 +19,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class LawyerInfoService {
 
+    private final ProfileReviews reviews;
     private final LawyerInfoMapper lawyerInfoMapper;
 
     public LawyerInfo getByUserId(Long userId) {
@@ -35,7 +36,7 @@ public class LawyerInfoService {
             info.setRevision(1);
             lawyerInfoMapper.insert(info);
         } else {
-            if (info.getRevision() != null && !info.getRevision().equals(existing.getRevision())) {
+            if (info.getRevision() == null || !info.getRevision().equals(existing.getRevision())) {
                 throw new BusinessException(409, "资料已变更，请刷新页面后再提交");
             }
             info.setId(existing.getId());
@@ -49,16 +50,20 @@ public class LawyerInfoService {
     }
 
     @Transactional
-    public LawyerInfo audit(Long id, int status, Integer revision) {
+    public LawyerInfo audit(Long id, int status, Integer revision, ProfileReviews.Input input) {
         if (status != 1 && status != -1) throw new BusinessException("请选择通过或驳回");
         LawyerInfo info = lawyerInfoMapper.selectById(id);
         if (info == null) throw new BusinessException(404, "律师资料不存在");
+        if (revision == null || !revision.equals(info.getRevision())) {
+            throw new BusinessException(409, "请核对当前资料版本后再审核");
+        }
         int changed = lawyerInfoMapper.update(null, new LambdaUpdateWrapper<LawyerInfo>()
                 .eq(LawyerInfo::getId, id)
                 .eq(LawyerInfo::getStatus, 0)
-                .eq(LawyerInfo::getRevision, revision == null ? info.getRevision() : revision)
+                .eq(LawyerInfo::getRevision, revision)
                 .set(LawyerInfo::getStatus, status));
         if (changed != 1) throw new BusinessException(409, "资料已变更或已审核，请刷新后核对");
+        reviews.record(ProfileReviews.Kind.LAWYER, id, info.getUserId(), revision, status, input);
         return lawyerInfoMapper.selectById(id);
     }
 

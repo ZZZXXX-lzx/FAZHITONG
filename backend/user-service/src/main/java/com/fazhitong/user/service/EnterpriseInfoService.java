@@ -19,6 +19,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class EnterpriseInfoService {
 
+    private final ProfileReviews reviews;
     private final EnterpriseInfoMapper enterpriseInfoMapper;
 
     public EnterpriseInfo getByUserId(Long userId) {
@@ -35,7 +36,7 @@ public class EnterpriseInfoService {
             info.setRevision(1);
             enterpriseInfoMapper.insert(info);
         } else {
-            if (info.getRevision() != null && !info.getRevision().equals(existing.getRevision())) {
+            if (info.getRevision() == null || !info.getRevision().equals(existing.getRevision())) {
                 throw new BusinessException(409, "资料已变更，请刷新页面后再提交");
             }
             info.setId(existing.getId());
@@ -49,16 +50,20 @@ public class EnterpriseInfoService {
     }
 
     @Transactional
-    public EnterpriseInfo audit(Long id, int status, Integer revision) {
+    public EnterpriseInfo audit(Long id, int status, Integer revision, ProfileReviews.Input input) {
         if (status != 1 && status != -1) throw new BusinessException("请选择通过或驳回");
         EnterpriseInfo info = enterpriseInfoMapper.selectById(id);
         if (info == null) throw new BusinessException(404, "企业资料不存在");
+        if (revision == null || !revision.equals(info.getRevision())) {
+            throw new BusinessException(409, "请核对当前资料版本后再审核");
+        }
         int changed = enterpriseInfoMapper.update(null, new LambdaUpdateWrapper<EnterpriseInfo>()
                 .eq(EnterpriseInfo::getId, id)
                 .eq(EnterpriseInfo::getStatus, 0)
-                .eq(EnterpriseInfo::getRevision, revision == null ? info.getRevision() : revision)
+                .eq(EnterpriseInfo::getRevision, revision)
                 .set(EnterpriseInfo::getStatus, status));
         if (changed != 1) throw new BusinessException(409, "资料已变更或已审核，请刷新后核对");
+        reviews.record(ProfileReviews.Kind.ENTERPRISE, id, info.getUserId(), revision, status, input);
         return enterpriseInfoMapper.selectById(id);
     }
 

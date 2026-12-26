@@ -4,19 +4,23 @@ import re
 import subprocess
 
 from config import ROOT, environment
+from research_data import import_library
 
 DOCS = ROOT / "docs"
 SCHEMA = (
+    "phase15-library-sync",
     "init-database", "phase1-compliance", "phase2-contract", "phase4-lawyer",
     "phase5-investment", "phase6-legal-review", "phase7-team", "phase7-system-config",
     "phase8-operation-log", "seed-regulations", "seed-regulation-articles", "phase10-platform",
-    "phase11-workspaces", "phase12-matters", "phase13-research",
+    "phase11-workspaces", "phase12-matters", "phase13-research", "phase14-agenda", "phase16-inbox",
 )
 TENANT_TABLES = (
     "enterprise_contract", "ip_record", "investment_record", "legal_review",
     "compliance_answer", "compliance_report", "contract_record",
 )
 LOOKUP_INDEXES = (
+    ("notification", "idx_inbox_owner", "user_id,is_read,create_time,id"),
+    ("agenda_event", "idx_agenda_owner", "user_id,owner_role,event_date,start_time,id"),
     ("lawyer_task", "idx_task_case", "case_id,lawyer_id,done,due_date,id"),
     ("document_record", "idx_document_recent", "user_id,create_time,id"),
     ("enterprise_contract", "idx_contract_due", "enterprise_id,status,expire_date"),
@@ -71,18 +75,20 @@ class Database:
                      "COLLATE utf8mb4_unicode_ci", server=True)
         self.execute(script("init-database"))
         self.migrate()
-        seeds = ["seed-templates", "seed-templates-2", "seed-regulations", "seed-regulation-articles"]
+        seeds = ["seed-templates", "seed-templates-2"]
         if demo:
             seeds.append("seed-data")
         for name in seeds:
             print("导入", name)
             self.execute(script(name))
+        import_library(self)
 
-    def has_unique_user(self, table):
+    def has_unique_key(self, table, keys="user_id"):
         count = self.execute(
             "SELECT COUNT(*) FROM (SELECT index_name FROM information_schema.statistics "
             f"WHERE table_schema=DATABASE() AND table_name='{table}' AND non_unique=0 "
-            "GROUP BY index_name HAVING COUNT(*)=1 AND MAX(column_name)='user_id') AS idx")
+            "GROUP BY index_name HAVING COUNT(*)=COUNT(column_name) AND COUNT(sub_part)=0 "
+            f"AND GROUP_CONCAT(column_name ORDER BY seq_in_index)='{keys}') AS idx")
         return count != "0"
 
     def missing_lookup_indexes(self):
@@ -119,7 +125,7 @@ class Database:
 
         # MySQL DDL commits implicitly. Refuse ambiguous identities before the first write.
         for table in ("enterprise_info", "enterprise_workspace"):
-            if (table, "user_id") in before and not self.has_unique_user(table):
+            if (table, "user_id") in before and not self.has_unique_key(table):
                 duplicates = self.execute(f"SELECT COUNT(*) FROM (SELECT user_id FROM {table} "
                                           "GROUP BY user_id HAVING COUNT(*)>1) AS duplicated")
                 if duplicates != "0":
@@ -133,6 +139,8 @@ class Database:
                 raise SystemExit("未识别到表定义 " + name)
             self.execute("\n".join(definitions))
 
+        if self.short_case_source():
+            self.execute("ALTER TABLE case_government MODIFY COLUMN source VARCHAR(512) NULL")
         columns = self.columns()
         additions = [
             ("case_government", "judgment_basis", "TEXT NULL"),
@@ -153,7 +161,7 @@ class Database:
                 self.execute(f"ALTER TABLE `{table}` ADD COLUMN `{column}` {ddl}")
 
         for table in ("enterprise_info", "enterprise_workspace"):
-            if not self.has_unique_user(table):
+            if not self.has_unique_key(table):
                 self.execute(f"ALTER TABLE {table} ADD UNIQUE KEY uk_enterprise_user (user_id)")
 
         for table, name, keys in list(self.missing_lookup_indexes()):
@@ -173,7 +181,15 @@ class Database:
         self.execute(script("phase9-regulation-source"))
         self.check()
 
+    def short_case_source(self):
+        return self.execute(
+            "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() "
+            "AND table_name='case_government' AND column_name='source' "
+            "AND character_maximum_length<512") == "1"
+
     def check(self):
+        if self.short_case_source():
+            raise SystemExit("案例来源字段长度不足，请先执行 migrate")
         columns = self.columns()
         tables = {row[0] for row in columns}
         expected = {table for name in SCHEMA for table in
@@ -195,6 +211,11 @@ class Database:
                          ("saved_search", "name"), ("saved_search", "filters"),
                          ("saved_search", "create_time"), ("saved_search", "id"), ("lawyer_task", "id")})
         for table, names in {
+            "notification": "id user_id title content type ref_id is_read create_time",
+            "profile_review": "id applicant_id kind profile_id revision decision remark reviewed_at",
+            "agenda_snooze": "user_id owner_role source_kind source_id source_revision item_date remind_on",
+            "agenda_event": ("id user_id owner_role title event_date start_time end_time location note "
+                             "case_id contract_id revision create_time update_time"),
             "lawyer_case_activity": "id lawyer_id case_id kind content revision create_time edit_time",
             "lawyer_case_document": "case_id record_id create_time",
             "research_entry": ("id user_id kind target_id saved_title source_stamp folder note revision "
@@ -205,15 +226,23 @@ class Database:
                                     "revision create_time update_time"),
             "contract_obligation_event": ("id obligation_id revision actor_id action title category assignee "
                                           "due_date remind_days amount clause description completed_on note create_time"),
+            "library_sync_job": ("feed state last_attempt last_success next_check requested_at lease_until "
+                                 "lease_token added articles reviewed failures message"),
+            "library_sync_item": "source_url feed title state checked_at",
+            "library_sync_heartbeat": "id last_seen interval_hours",
         }.items():
             required.update((table, column) for column in names.split())
         if required - columns:
             raise SystemExit("缺少字段 " + ", ".join(".".join(item) for item in sorted(required - columns)))
+        for table, keys in (("profile_review", "kind,profile_id,revision"),
+                            ("agenda_snooze", "user_id,owner_role,source_kind,source_id")):
+            if not self.has_unique_key(table, keys):
+                raise SystemExit(f"{table} 缺少唯一索引 ({keys})，请核对 phase16-inbox.sql 并保留原有记录")
         missing = [table + "." + name for table, name, _ in self.missing_lookup_indexes()]
         if missing:
             raise SystemExit("请先执行 migrate 补充索引 " + ", ".join(missing))
         for table in ("enterprise_info", "enterprise_workspace"):
-            if not self.has_unique_user(table):
+            if not self.has_unique_key(table):
                 raise SystemExit(f"{table}.user_id 缺少唯一索引，请先执行 migrate")
         maximum, next_id = self.workspace_bounds()
         if next_id <= maximum:
@@ -223,7 +252,7 @@ class Database:
 
 def main():
     parser = argparse.ArgumentParser(description="法智通 MySQL 安装与升级")
-    parser.add_argument("action", choices=["init", "migrate", "check"])
+    parser.add_argument("action", choices=["init", "migrate", "check", "library"])
     parser.add_argument("--demo", action="store_true", help="仅 init 可选，导入演示案例和律师")
     args = parser.parse_args()
     db = Database(environment())
@@ -233,6 +262,9 @@ def main():
         parser.error("--demo 只适用于空库 init")
     elif args.action == "migrate":
         db.migrate()
+    elif args.action == "library":
+        db.check()
+        import_library(db)
     else:
         db.check()
 

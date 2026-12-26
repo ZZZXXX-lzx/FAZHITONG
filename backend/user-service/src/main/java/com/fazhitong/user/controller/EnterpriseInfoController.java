@@ -1,6 +1,7 @@
 package com.fazhitong.user.controller;
 
 import com.fazhitong.user.service.OperationLogService;
+import com.fazhitong.user.service.ProfileReviews;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.transaction.annotation.Transactional;
 import jakarta.validation.Valid;
@@ -44,8 +45,9 @@ public class EnterpriseInfoController {
     @PostMapping("/audit/{id}")
     public ApiResult<EnterpriseInfo> audit(@PathVariable Long id, @RequestParam int status,
                                      @RequestParam(required = false) Integer revision,
+                                     @RequestBody(required = false) ProfileReviews.Input input,
                                      @RequestAttribute("currentUser") CurrentUser user, HttpServletRequest request) {
-        EnterpriseInfo audited = enterpriseInfoService.audit(id, status, revision);
+        EnterpriseInfo audited = enterpriseInfoService.audit(id, status, revision, input);
         logs.log(user.id(), user.username(), (status == 1 ? "通过" : "驳回") + "企业资料 #" + id
                 + " V" + audited.getRevision(), OperationLogService.clientIp(request), "成功");
         return ApiResult.success(audited);

@@ -1,76 +1,76 @@
 <template>
   <div class="regulation-library">
-    <!-- Hero -->
     <section class="library-hero">
       <div class="hero-inner">
-        <el-button v-if="returnToCases" size="small" @click="router.push(returnToCases)">返回案例列表</el-button>
-        <h1>法律法规库</h1>
-        <p>检索已录入的法规与条文，支持案例关联定位</p>
+        <div class="hero-intro">
+          <el-button v-if="returnToCases" size="small" @click="router.push(returnToCases)">返回案例列表</el-button>
+          <h1>法律法规库</h1>
+          <p>按法规名称、条号或正文检索，点击条文可直接阅读。</p>
+          <LibraryFreshness group="laws" />
+        </div>
         <div class="hero-search">
-          <el-input
-            v-model="keyword"
-            size="large"
-            placeholder="输入关键词，如：试用期、LPR、损害赔偿…"
-            clearable
-            @keyup.enter="applySearch"
-          >
+          <el-input v-model="keyword" size="large" aria-label="检索法律法规"
+            placeholder="输入法规名称或条号，如 民法典第577条"
+            clearable @clear="applySearch" @keyup.enter="applySearch">
             <template #append>
               <el-button type="primary" @click="applySearch">检索</el-button>
             </template>
           </el-input>
-        </div>
-        <div class="hero-stats">
-          <div v-for="s in stats" :key="s.label" class="stat-item">
-            <span class="stat-num">{{ s.count ?? '—' }}</span>
-            <span class="stat-label">{{ s.label }}</span>
+          <div class="quick-laws">
+            <button type="button" v-for="name in suggestedLaws" :key="name"
+              @click="applySavedSearch({ keyword: name })">{{ name }}</button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- 分类导航 + 结果 -->
     <section class="library-body">
       <SavedSearches kind="regulations" :filters="appliedFilters" :fields="searchFields" @apply="applySavedSearch" />
-      <div class="category-tabs">
-        <span
-          v-for="c in categoryTabs"
-          :key="c.value"
-          class="cat-tab"
-          :class="{ active: lawType === c.value }"
-          @click="onCategory(c.value)"
-        >
-          {{ c.label }}
-        </span>
+      <div class="category-tabs" role="group" aria-label="法规分类">
+        <button type="button" v-for="(c, i) in categoryTabs" :key="c.value" class="cat-tab"
+          :class="{ active: lawType === c.value }" :aria-pressed="lawType === c.value" @click="onCategory(c.value)">
+          {{ c.label }} <span>{{ (i ? stats[i - 1]?.count : libraryTotal) ?? '—' }}</span>
+        </button>
+      </div>
+      <div v-if="appliedFilters.keyword || appliedFilters.lawType" class="result-info" role="status">
+        <span>{{ [appliedFilters.lawType, appliedFilters.keyword].filter(Boolean).join(' · ') }}</span>
+        <span v-if="!loadError">{{ loading ? '检索中…' : '找到 ' + total + ' 份资料' }}</span>
+        <el-button link type="primary" @click="applySavedSearch({})">清除筛选</el-button>
       </div>
 
       <div v-loading="loading" class="result-area">
-        <el-empty v-if="!loading && list.length === 0" description="暂无相关法规，换个关键词试试" />
+        <el-empty v-if="loadError" description="法规加载失败，请检查连接后重试">
+          <el-button type="primary" plain @click="retryList">重新加载</el-button>
+        </el-empty>
+        <el-empty v-else-if="!loading && list.length === 0"
+          :description="appliedFilters.keyword || appliedFilters.lawType ? '没有找到匹配的法规，请调整检索条件' : '暂未收录法规，请联系管理员导入资料'" />
         <div class="law-grid" v-else>
-          <div v-for="law in list" :key="law.id" class="law-card" @click="openDetail(law)">
+          <article v-for="law in list" :key="law.id" class="law-card" @click="openDetail(law)">
             <div class="law-card-top">
               <span class="law-type" :class="'t-' + typeClass(law.lawType)">{{ law.lawType || '类型未标注' }}</span>
-              <el-tag size="small" :type="regulationStatus(law.status).type">{{ regulationStatus(law.status).text }}</el-tag>
+              <el-tag size="small" :type="edition(law).type">{{ edition(law).text }}</el-tag>
             </div>
-            <h3 class="law-title">{{ law.title }}</h3>
+            <h3 class="law-title"><button type="button" :title="law.title">{{ law.title }}</button></h3>
             <p class="law-desc">{{ law.content || '暂无简介' }}</p>
             <div v-if="law.matchArticles && law.matchArticles.length" class="hit-block">
-              <div v-for="(m, i) in law.matchArticles" :key="'m' + i" class="hit-item">
+              <button v-for="(m, i) in law.matchArticles" :key="'m' + i" type="button" class="hit-item"
+                @click.stop="openDetail(law, m.articleNo)" :aria-label="'阅读' + law.title + m.articleNo">
                 <span class="hit-no">{{ m.articleNo }}</span>
                 <span class="hit-text" v-html="snippetMark(m.content)"></span>
-              </div>
+              </button>
             </div>
             <div class="law-meta">
               <span>{{ law.issuingAuthority || '—' }}</span>
               <span>{{ law.publishDate || '—' }}</span>
-              <span class="law-articles">{{ law.articleCount || 0 }} 条条文</span>
+              <span class="law-articles">{{ law.articleCount ? law.articleCount + ' 条' : law.status === '条约索引' ? '条约索引' : '正文' }}</span>
             </div>
-          </div>
+          </article>
         </div>
 
         <el-pagination
           v-if="total > size"
           background
-          layout="prev, pager, next, total"
+          :layout="mobile ? 'prev, pager, next' : 'prev, pager, next, total'" :pager-count="mobile ? 5 : 7"
           :total="total"
           :page-size="size"
           :current-page="page"
@@ -81,34 +81,37 @@
     </section>
 
     <!-- 法规详情：目录式条文浏览 -->
-    <el-dialog v-model="detailOpen" :title="detail?.title" :width="mobile ? '94%' : '860px'" top="5vh" destroy-on-close @close="closeDetail">
+    <el-dialog v-model="detailOpen" :title="detail?.title" :width="mobile ? '94%' : '860px'" top="4vh" destroy-on-close @close="closeDetail">
       <template v-if="detail">
         <div class="detail-meta">
           <el-button v-if="detail.id" type="primary" plain size="small" @click="research.open('REGULATION', detail.id, detail.title)">保存法规或批注</el-button>
           <el-tag size="small" :type="'primary'">{{ detail.lawType || '类型未标注' }}</el-tag>
-          <span>发布机关：{{ detail.issuingAuthority || '未标注' }}</span>
-          <span>发布 {{ detail.publishDate || '—' }}</span>
-          <span>施行 {{ detail.effectiveDate || '—' }}</span>
-          <el-tag size="small" :type="regulationStatus(detail.status).type">已录入状态：{{ regulationStatus(detail.status).text }}</el-tag>
+          <span>{{ detail.issuingAuthority || '机关未标注' }}</span>
+          <span>{{ detail.status === '条约索引' ? '通过' : '发布' }} {{ detail.publishDate || '—' }}</span>
+          <span>{{ detail.status === '条约索引' ? '对我国生效' : detail.lawType === '国际条约' ? '国际生效' : '施行' }} {{ detail.effectiveDate || '—' }}</span>
+          <el-tag size="small" :type="edition(detail).type">{{ edition(detail).text }}</el-tag>
         </div>
         <div class="source-note">
           <template v-if="detailSource">
             <a :href="detailSource.href" target="_blank" rel="noopener noreferrer">查看来源原文（{{ detailSource.host }}）</a>
-            <p>链接由管理员录入，尚未自动核验真实性及版本；请结合原文核对效力状态。</p>
+            <p v-if="detail.status === '条约索引'">本条收录外交部条约目录信息。点击上方链接，在官方页面选择“中文本”预览原件。</p>
+            <p v-else-if="detail.editionLabel === '历史版本'">此版本已有后续施行版本，引用前请核对案涉日期与官方原文。</p>
+            <p v-else-if="detail.editionLabel === '尚未施行'">此版本的施行日期尚未到，请核对适用时间。</p>
+            <p v-else>收录文本仅供检索。请对照原文核实版本、效力及适用时间。</p>
           </template>
-          <template v-else>当前记录未提供可用的原文链接；发布机关和效力状态为已录入信息，使用前请核对官方原文。</template>
+          <template v-else>此记录未附来源链接，使用前请核对官方原文和效力状态。</template>
         </div>
         <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" show-icon />
         <el-alert v-if="referenceNotice" :title="referenceNotice" type="warning" :closable="false" show-icon />
-        <p v-if="detail.content" class="detail-summary">{{ detail.content }}</p>
+        <p v-if="detail.content && !detailLoading && !detail.content.startsWith('第一条')" class="detail-summary">{{ detail.content }}</p>
 
-        <div class="article-toolbar">
-          <span class="toolbar-title">条文目录</span>
-          <el-input v-model="articleKeyword" placeholder="在本法规内搜索条文" clearable size="small" style="width: 220px" />
+        <div v-if="allArticles.length || detailLoading" class="article-toolbar">
+          <span class="toolbar-title">条文目录 <small v-if="!detailLoading">{{ filteredArticles.length }} 条</small></span>
+          <el-input v-model="articleKeyword" placeholder="条号或正文，如 577" aria-label="在本法规内搜索条文" clearable size="small" />
         </div>
 
         <div v-if="detailLoading" class="article-tip">条文加载中…</div>
-        <div v-else-if="!detailError && filteredArticles.length === 0" class="article-tip">{{ allArticles.length ? '未找到匹配条文，请调整关键词' : '暂未录入全文条文' }}</div>
+        <div v-else-if="!detailError && filteredArticles.length === 0 && (allArticles.length || !detail.content)" class="article-tip">{{ allArticles.length ? '未找到匹配条文，请调整关键词' : '暂未录入全文条文' }}</div>
         <div v-else class="article-jump">
           <button
             v-for="(a, i) in filteredArticles"
@@ -123,8 +126,8 @@
           <div v-for="a in filteredArticles" :id="'art-' + a.id" :key="a.id" :class="highlightClass(a)">
             <div class="article-no">
               {{ a.articleNo }}
-              <el-button v-if="a.id" link type="primary" size="small" :aria-label="'保存条文 ' + a.articleNo"
-                @click="research.open('ARTICLE', a.id, detail.title + ' · ' + a.articleNo)">保存条文</el-button>
+              <button v-if="a.id" type="button" class="article-save" :aria-label="'保存条文 ' + a.articleNo"
+                @click="research.open('ARTICLE', a.id, detail.title + ' · ' + a.articleNo)">保存条文</button>
             </div>
             <div class="article-body" v-html="highlightText(a.content)"></div>
           </div>
@@ -133,7 +136,7 @@
         <div v-if="filteredArticles.length" class="article-nav">
           <button class="nav-btn" :disabled="activeIdx <= 0" @click="goArticle(activeIdx - 1)">‹ 上一条</button>
           <span class="nav-pos">{{ activeIdx >= 0 ? activeIdx + 1 : '–' }} / {{ filteredArticles.length }}</span>
-          <button class="nav-btn" :disabled="activeIdx < 0 || activeIdx >= filteredArticles.length - 1" @click="goArticle(activeIdx + 1)">下一条 ›</button>
+          <button class="nav-btn" :disabled="activeIdx >= filteredArticles.length - 1" @click="goArticle(activeIdx + 1)">{{ activeIdx < 0 ? '从首条开始' : '下一条' }} ›</button>
         </div>
       </template>
     </el-dialog>
@@ -144,12 +147,12 @@
 <script setup>
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
 import { regulationApi } from '@/api'
 import { highlight } from '@/utils/highlight'
 import { useMobile } from '@/utils/device'
 import { regulationStatus, regulationSource, findReferencedArticle } from '@/utils/regulation'
 import { readSearchState, searchQuery, caseSearchReturnPath } from '@/utils/searchQuery'
+import LibraryFreshness from '@/components/LibraryFreshness.vue'
 import SavedSearches from '@/components/SavedSearches.vue'
 import ResearchEditor from '@/views/c/research/ResearchEditor.vue'
 
@@ -178,6 +181,8 @@ const total = ref(0)
 const page = ref(1)
 const size = ref(9)
 const loading = ref(false)
+const loadError = ref(false)
+const suggestedLaws = ['民法典', '公司法', '劳动合同法', '工伤保险条例', '民法典第577条']
 const appliedFilters = ref({})
 let searchVersion = 0
 
@@ -186,22 +191,22 @@ const activeTerms = computed(() =>
   (appliedFilters.value.keyword || '').split(/[\s,，、;；]+/).filter(Boolean)
 )
 
-const stats = ref([
-  { label: '法律', count: null },
-  { label: '行政法规', count: null },
-  { label: '司法解释', count: null },
-  { label: '部门规章', count: null },
-  { label: '地方性法规', count: null },
-])
-const statTypes = ['法律', '行政法规', '司法解释', '部门规章', '地方性法规']
+const stats = ref(searchFields.lawType.map(label => ({ label, count: null })))
+const libraryTotal = computed(() => stats.value.every(s => s.count !== null)
+  ? stats.value.reduce((n, s) => n + s.count, 0) : null)
 
 async function fetchCounts() {
-  for (let i = 0; i < statTypes.length; i++) {
+  await Promise.all(stats.value.map(async item => {
     try {
-      const r = await regulationApi.search({ lawType: statTypes[i], page: 1, size: 1 })
-      stats.value[i].count = Number.isFinite(r.total) && r.total >= 0 ? r.total : null
-    } catch { /* ignore */ }
-  }
+      const r = await regulationApi.search({ lawType: item.label, page: 1, size: 1 })
+      item.count = Number.isFinite(r.total) && r.total >= 0 ? r.total : null
+    } catch { item.count = null }
+  }))
+}
+
+function retryList() {
+  fetchCounts()
+  return load()
 }
 
 function typeClass(t) {
@@ -237,6 +242,7 @@ async function load(syncUrl = true) {
   const version = ++searchVersion
   if (syncUrl) syncSearchQuery()
   loading.value = true
+  loadError.value = false
   try {
     const data = await regulationApi.search({
       ...appliedFilters.value,
@@ -257,7 +263,7 @@ async function load(syncUrl = true) {
     if (version !== searchVersion) return
     list.value = []
     total.value = 0
-    ElMessage.error('加载法规失败，请稍后重试')
+    loadError.value = true
   } finally {
     if (version === searchVersion) loading.value = false
   }
@@ -280,12 +286,16 @@ function snippetMark(content) {
 }
 
 function highlightText(content) {
-  return highlight(content, activeTerms.value)
+  return highlight(content, articleKeyword.value.trim() ? [articleKeyword.value.trim()] : activeTerms.value)
 }
 
 // ---------- 详情 ----------
 const detailOpen = ref(false)
 const detail = ref(null)
+function edition(law) {
+  if (law.editionLabel) return { text: law.editionLabel, type: 'warning' }
+  return regulationStatus(law.status)
+}
 const detailSource = computed(() => regulationSource(detail.value?.sourceUrl))
 const allArticles = ref([])
 const articleKeyword = ref('')
@@ -297,6 +307,8 @@ let detailVersion = 0
 const filteredArticles = computed(() => {
   const k = articleKeyword.value.trim()
   if (!k) return allArticles.value
+  const exact = findReferencedArticle(allArticles.value, k)
+  if (exact) return [exact]
   return allArticles.value.filter(a => (a.articleNo || '').includes(k) || (a.content || '').includes(k))
 })
 
@@ -326,8 +338,13 @@ async function openDetail(law, articleNo = '') {
       else referenceNotice.value = '未能唯一定位所引条文，请在条文目录中核对'
     } else {
       const k = appliedFilters.value.keyword || ''
-      const hit = k && allArticles.value.find(a => (a.content || '').includes(k))
-      if (hit) scrollToArticle(hit.id)
+      // A name search opens at the start. A numbered search jumps to the matched provision.
+      if (k && !data.title?.includes(k.replace(/^《|》$/g, ''))) {
+        const firstNo = law.matchArticles?.[0]?.articleNo
+        const hit = firstNo ? findReferencedArticle(allArticles.value, firstNo)
+          : allArticles.value.find(a => (a.content || '').includes(k))
+        if (hit) scrollToArticle(hit.id)
+      }
     }
   } catch {
     if (version !== detailVersion) return
@@ -379,13 +396,18 @@ function scrollToArticle(id) {
   nextTick(() => {
     if (version !== detailVersion) return
     const el = document.getElementById('art-' + id)
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (el?.parentElement) el.parentElement.scrollTop = el.offsetTop
+    el?.scrollIntoView({ block: 'nearest' })
+    const chip = document.querySelector?.('.article-jump .jump-chip.active')
+    if (chip?.parentElement) chip.parentElement.scrollTop = chip.offsetTop - 6
   })
 }
 
 // 在本法规内搜索过滤条文后，按高亮 id 重算当前翻页位置
 watch(filteredArticles, () => {
-  if (highlightedId.value) syncActive()
+  if (articleKeyword.value.trim() && filteredArticles.value.length === 1) {
+    scrollToArticle(filteredArticles.value[0].id)
+  } else if (highlightedId.value) syncActive()
 })
 
 /** 由案例模块跳转而来：按 id 打开法规详情并定位到指定条文 */
@@ -433,51 +455,61 @@ onMounted(() => {
 
 <style scoped>
 .regulation-library { min-height: calc(100vh - 64px); }
-.library-hero { background: linear-gradient(135deg, var(--deep) 0%, var(--green) 60%, #3b7dff 100%); color: #fff; padding: 56px 20px 44px; }
-.hero-inner { max-width: 1000px; margin: 0 auto; text-align: center; }
-.hero-inner h1 { font-size: 34px; margin: 0 0 8px; }
-.hero-inner p { opacity: .9; margin: 0 0 28px; font-size: 15px; }
-.hero-search { max-width: 560px; margin: 0 auto; }
-.hero-search :deep(.el-input__wrapper) { border-radius: 24px 0 0 24px; }
-.hero-search :deep(.el-input-group__append) { border-radius: 0 24px 24px 0; }
-.hero-stats { display: flex; justify-content: center; gap: 40px; margin-top: 34px; flex-wrap: wrap; }
-.stat-num { display: block; font-size: 26px; font-weight: 700; }
-.stat-label { display: block; opacity: .85; font-size: 13px; margin-top: 4px; }
-
-.library-body { max-width: 1200px; margin: 0 auto; padding: 28px 20px; }
-.category-tabs { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
-.cat-tab { padding: 8px 18px; border-radius: 20px; background: #fff; border: 1px solid #e4e7ed; color: #555; cursor: pointer; font-size: 14px; transition: all .2s; }
+.library-hero { background: linear-gradient(112deg, var(--deep), #076e60); color: #fff; }
+.hero-inner { max-width: 1200px; margin: 0 auto; display: grid; gap: 28px; grid-template-columns: 4fr 6fr; align-items: center; padding: 36px 20px; }
+.hero-inner h1 { font-size: 30px; line-height: 1.3; margin: 0 0 8px; }
+.hero-intro > button { margin-bottom: 12px; }
+.hero-inner p { opacity: .93; margin: 0; font-size: 14px; }
+.hero-search { min-width: 0; }
+.hero-search :deep(.el-input__wrapper) { border-radius: 8px 0 0 8px; }
+.hero-search :deep(.el-input-group__append) { color: var(--green); background: #edf7f4; font-weight: 600; border-radius: 0 8px 8px 0; }
+.quick-laws { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 18px; margin-top: 10px; }
+.quick-laws button { background: none; border: 0; color: #ecfffa; padding: 2px 0; font-size: 13px; cursor: pointer; }
+.quick-laws button:hover { text-decoration: underline; }
+.library-body { max-width: 1200px; margin: 0 auto; padding: 8px 20px 32px; }
+.category-tabs { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+.cat-tab { padding: 8px 14px; border-radius: 18px; background: #fff; border: 1px solid #d8e4e0; color: #445753; cursor: pointer; font-size: 14px; transition: all .2s; }
+.cat-tab span { margin-left: 4px; font-size: 12px; opacity: .88; font-variant-numeric: tabular-nums; }
+.result-info { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; color: #526864; margin-bottom: 14px; font-size: 14px; overflow-wrap: anywhere; }
+.result-info span:first-child { font-weight: 600; color: var(--deep); }
 .cat-tab:hover { border-color: var(--green); color: var(--green); }
 .cat-tab.active { background: var(--green); border-color: var(--green); color: #fff; }
 
 .result-area { min-height: 300px; }
-.law-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
-.law-card { background: #fff; border: 1px solid #eef0f4; border-radius: 12px; padding: 18px; cursor: pointer; transition: all .2s; display: flex; flex-direction: column; }
-.law-card:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(26,86,219,.12); border-color: #c5dfd7; }
+.law-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.law-card { min-width: 0; overflow-wrap: anywhere; background: #fff; border: 1px solid #eef0f4; border-radius: 12px; padding: 18px; cursor: pointer; transition: all .2s; display: flex; flex-direction: column; }
+.law-card:hover, .law-card:focus-within { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(26,86,219,.12); border-color: #c5dfd7; }
 .law-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .law-type { font-size: 12px; padding: 3px 10px; border-radius: 12px; }
 .t-falu { background: #e1f2ed; color: var(--green); }
 .t-xingzheng { background: #e0f4f1; color: #0d8a7c; }
 .t-jieshi { background: #f1e9fe; color: #7c3aed; }
 .t-guizhang { background: #fdf1dd; color: #b45309; }
+.law-title button, .hit-item, .article-save { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 0; text-align: left; }
 .law-title { font-size: 16px; margin: 0 0 8px; color: var(--deep); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.law-desc { font-size: 13px; color: #888; margin: 0 0 14px; line-height: 1.6; height: 42px; overflow: hidden; }
+.law-desc { font-size: 13px; color: #586b68; margin: 0 0 14px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.6; height: 42px; overflow: hidden; }
 .hit-block { background: #fff8e9; border: 1px solid #f3dfae; border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; }
-.hit-item { display: flex; gap: 8px; font-size: 12.5px; color: #7a5c1e; line-height: 1.6; }
+.hit-item:hover { text-decoration: underline; }
+.hit-item { width: 100%; display: flex; gap: 8px; font-size: 12.5px; color: #7a5c1e; line-height: 1.6; }
 .hit-item + .hit-item { margin-top: 6px; }
 .hit-no { flex: none; font-weight: 700; color: #b45309; }
-.hit-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hit-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .hit-text :deep(mark.kw), .article-body :deep(mark.kw) { background: #ffe08a; color: #c2410c; padding: 0 1px; border-radius: 2px; font-weight: 600; }
-.law-meta { margin-top: auto; display: flex; justify-content: space-between; color: #999; font-size: 12px; border-top: 1px dashed #eef0f4; padding-top: 10px; }
+.law-meta { margin-top: auto; display: flex; gap: 8px; align-items: flex-end; justify-content: space-between; color: #647573; font-size: 12px; border-top: 1px dashed #eef0f4; padding-top: 10px; }
+.law-meta span:not(:first-child) { flex: none; }
 .law-articles { color: var(--green); font-weight: 600; }
 
 .detail-meta { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; color: #666; font-size: 13px; margin-bottom: 10px; }
-.detail-summary { background: var(--paper); border-left: 3px solid var(--green); padding: 12px 14px; border-radius: 6px; color: #444; line-height: 1.7; }
+.detail-summary { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--paper); border-left: 3px solid var(--green); padding: 12px 14px; border-radius: 6px; color: #444; line-height: 1.7; }
+.source-note a { font-weight: 600; color: var(--green); text-decoration: underline; }
+.source-note p { display: inline; margin: 0 0 0 8px; }
 .source-note { padding: 10px 14px; background: #f6f7fb; color: #606266; font-size: 13px; line-height: 1.7; border-radius: 6px; }
+.article-toolbar .el-input { width: min(230px, 56%); }
+.toolbar-title small { font-weight: 400; }
 .article-toolbar { display: flex; justify-content: space-between; align-items: center; margin: 16px 0 10px; }
 .toolbar-title { font-weight: 700; color: var(--deep); }
 .article-tip { color: #999; padding: 20px; text-align: center; }
-.article-jump { display: flex; flex-wrap: wrap; gap: 6px; max-height: 96px; overflow: auto; padding: 8px; background: #f6f7fb; border-radius: 8px; margin-bottom: 12px; }
+.article-jump { position: relative; display: flex; flex-wrap: wrap; gap: 6px; max-height: 96px; overflow: auto; padding: 8px; background: #f6f7fb; border-radius: 8px; margin-bottom: 12px; }
 .jump-chip { font-size: 12px; padding: 3px 8px; border: 1px solid #dbe2f3; border-radius: 12px; background: #fff; color: var(--green); cursor: pointer; }
 .jump-chip:hover { background: var(--green); color: #fff; }
 .jump-chip.active, .jump-chip.active:hover { background: #f5a623; border-color: #f5a623; color: #fff; font-weight: 700; }
@@ -486,14 +518,40 @@ onMounted(() => {
 .nav-btn:hover:not(:disabled) { background: var(--green); color: #fff; }
 .nav-btn:disabled { opacity: .4; cursor: not-allowed; }
 .nav-pos { font-weight: 700; color: var(--deep); font-size: 14px; }
-.article-list { max-height: 48vh; overflow-y: auto; border-top: 1px solid #eee; }
+.article-list { position: relative; max-height: clamp(200px, 100vh - 446px, 55vh); overscroll-behavior: contain; overflow-y: auto; border-top: 1px solid #eee; }
 .article-item { display: flex; gap: 14px; padding: 12px 2px; border-bottom: 1px solid #f0f0f0; }
 .article-item.highlight { background: #fff8e9; border-radius: 8px; padding: 12px 8px; box-shadow: inset 3px 0 0 #f5a623; }
 .article-item.highlight .article-body { color: #4a3a10; }
-.article-no .el-button { display: block; margin-top: 5px; }
-.article-no { flex: none; font-weight: 700; color: var(--green); width: 90px; }
-.article-body { line-height: 1.8; color: #333; white-space: pre-wrap; }
+.article-no .article-save { display: block; margin-top: 6px; font-size: 12px; color: var(--green); font-weight: 400; }
+.article-save:hover { text-decoration: underline; }
+.article-no { flex: none; font-weight: 700; color: var(--green); width: 142px; }
+.article-body { overflow-wrap: anywhere; min-width: 0; line-height: 1.8; color: #333; white-space: pre-wrap; }
 
-@media (max-width: 900px) { .law-grid { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 560px) { .law-grid { grid-template-columns: 1fr; } .hero-inner h1 { font-size: 26px; } }
+@media (max-width: 900px) {
+  .law-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero-inner { gap: 16px; grid-template-columns: 1fr; padding: 24px 20px; }
+}
+@media (max-width: 560px) {
+  .law-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .hero-inner h1 { font-size: 25px; }
+  .hero-inner, .library-body { padding-left: 14px; padding-right: 14px; }
+  .hero-inner p { font-size: 13px; }
+  .quick-laws { gap: 4px 11px; }
+  .quick-laws button { font-size: 12px; }
+  .hero-search :deep(.el-input__inner) { font-size: 13px; }
+  .category-tabs { gap: 6px; }
+  .hero-inner { gap: 12px; padding-top: 18px; padding-bottom: 16px; }
+  .cat-tab { padding: 7px 9px; font-size: 13px; }
+  .cat-tab span { margin-left: 1px; }
+  .article-item { display: block; padding: 12px 6px; }
+  .article-no { display: flex; align-items: center; justify-content: space-between; width: auto; margin-bottom: 6px; }
+  .article-no .article-save { margin: 0; padding: 4px; }
+  .article-jump { max-height: 78px; }
+  .detail-meta { gap: 6px 10px; font-size: 12px; }
+  .source-note { padding: 8px; font-size: 12px; }
+  .article-list { max-height: 40vh; }
+  .article-nav { gap: 4px; }
+  .nav-btn { white-space: nowrap; padding: 6px 9px; }
+  .nav-pos { font-size: 12px; }
+}
 </style>

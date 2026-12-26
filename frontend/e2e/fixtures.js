@@ -43,4 +43,36 @@ async function checkWidth(page) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
 }
 
-export { test, expect, account, button, checkWidth, loginAdmin, register }
+function day(offset = 0) {
+  return new Date(Date.now() + (8 + offset * 24) * 3600000).toISOString().slice(0, 10)
+}
+
+async function snapshot(page, name) {
+  if (process.env.FZT_TEST_SCREENSHOTS === '1') {
+    await expect(page.locator('.el-loading-mask:visible, .el-message:visible')).toHaveCount(0)
+    await page.mouse.move(1, 1)
+    await page.screenshot({ path: test.info().outputPath(name + '.png'), fullPage: !['checklist', 'agenda-editor', 'agenda-export', 'agenda-overlap'].includes(name) && !name.endsWith('-mobile'), animations: 'disabled' })
+  }
+}
+
+// Seed records through the local gateway, using only the session created in this test.
+async function create(page, path, data = {}, admin = false) {
+  const key = admin ? 'admin_token' : 'token'
+  const token = await page.evaluate(key => localStorage.getItem(key), key)
+  const response = await page.request.post(new URL('/api' + path, page.url()).href, {
+    headers: { Authorization: 'Bearer ' + token }, data,
+  })
+  expect(response.status()).toBe(200)
+  const body = await response.json()
+  expect(body.code).toBe(0)
+  return body.data
+}
+
+async function signedContract(page, data) {
+  const contract = await create(page, '/contract/enterprise', data)
+  const action = '/contract/enterprise/' + contract.id + '/transition?revision=1&action='
+  await create(page, action + 'SUBMIT')
+  return create(page, action + 'SIGN&signerName=' + encodeURIComponent('示例签署人'))
+}
+
+export { test, expect, account, button, checkWidth, create, day, loginAdmin, register, signedContract, snapshot }

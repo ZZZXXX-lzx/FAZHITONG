@@ -20,6 +20,7 @@
         </div>
         <div class="fzt-actions">
           <el-button :icon="Refresh" circle aria-label="刷新案件" :loading="loading" @click="refresh" />
+          <el-button :icon="Calendar" @click="$router.push({ name: 'Agenda', query: { caseId: String(caseId) } })">本案日程</el-button>
           <el-button :icon="EditPen" @click="$router.push({ path: '/lawyer/cases', query: { caseId: String(caseId) } })">管理案件</el-button>
         </div>
       </div>

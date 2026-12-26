@@ -21,6 +21,7 @@ export const commonServices = [
   { icon: Document, color: '#1a56db', bg: '#e8effc', title: '文书生成', desc: '按模板填写或起草，导出 Word 文档', path: '/documents', perm: 'DOCUMENT' },
   { icon: ChatDotRound, color: '#0d9488', bg: '#e0f4f1', title: '法律咨询', desc: '在线提问，查看智能答复或律师回复', path: '/consultation', perm: 'CONSULTATION' },
   { icon: Search, color: '#2563eb', bg: '#e6edfe', title: '案例检索', desc: '按案由、法院与关键词检索案例', path: '/cases', perm: 'CASE_SEARCH' },
+  { icon: Calendar, color: '#087564', bg: '#e4f3ee', title: '我的日程', desc: '安排会面、查看期限和导出日历', path: '/agenda', roles: ['USER', 'LAWYER', 'ENTERPRISE'] },
   { icon: Folder, color: '#09685b', bg: '#e6f3ed', title: '研究资料夹', desc: '归集案例、法规和条文批注', path: '/research', roles: ['USER', 'LAWYER', 'ENTERPRISE'] },
   { icon: Notebook, color: '#1a56db', bg: '#e8effc', title: '法律法规库', desc: '按名称、条文与效力层级查询', path: '/regulations', perm: 'REGULATION' },
   { icon: DocumentChecked, color: '#b45309', bg: '#fbf0dd', title: '合同模板', desc: '查找交易、租赁与用工合同范本', path: '/templates', perm: 'CONTRACT' },

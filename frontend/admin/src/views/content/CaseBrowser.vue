@@ -1,8 +1,9 @@
 <template>
+  <LibraryUpdates @updated="load()" />
   <form class="fzt-actions" @submit.prevent="search">
     <el-input v-model.trim="keyword" placeholder="搜索案例" aria-label="搜索案例" :prefix-icon="Search" maxlength="256" clearable @clear="search" />
     <el-input v-model.trim="court" placeholder="法院名称" aria-label="法院名称" maxlength="128" clearable @clear="search" />
-    <el-date-picker v-model="year" type="year" value-format="YYYY" placeholder="裁判年份" aria-label="裁判年份" @change="search" />
+    <el-date-picker v-model="year" type="year" value-format="YYYY" placeholder="裁判或发布年份" aria-label="裁判或发布年份" @change="search" />
     <el-button type="primary" native-type="submit">查询</el-button>
     <el-button @click="reset">重置</el-button>
   </form>
@@ -10,10 +11,19 @@
     案例加载失败 <el-button link type="primary" @click="load()">重试</el-button>
   </el-alert>
   <el-table :data="rows" v-loading="loading" row-key="id" empty-text="暂无符合条件的案例">
-    <el-table-column prop="causeName" label="案由" min-width="160" />
-    <el-table-column prop="courtName" label="法院" min-width="165" />
+    <el-table-column label="案例名称与主题" min-width="230">
+      <template #default="{ row }">{{ titleOf(row) }}</template>
+    </el-table-column>
+    <el-table-column label="法院或发布机关" min-width="145">
+      <template #default="{ row }">{{ row.courtName || publisher(row) }}</template>
+    </el-table-column>
     <el-table-column prop="caseYear" label="年份" width="80" />
-    <el-table-column prop="source" label="来源" min-width="120" show-overflow-tooltip />
+    <el-table-column label="来源" min-width="120">
+      <template #default="{ row }">
+        <a v-if="linkOf(row)" :href="linkOf(row)" target="_blank" rel="noopener noreferrer">{{ publisher(row) }} ↗</a>
+        <span v-else>{{ row.source }}</span>
+      </template>
+    </el-table-column>
     <el-table-column label="操作" width="86">
       <template #default="{ row }">
         <el-button link type="primary" @click="open(row)">详情</el-button>
@@ -25,8 +35,11 @@
 
   <el-dialog v-model="dialog" title="案例详情" width="700px" destroy-on-close>
     <template v-if="selected">
-      <h3>{{ selected.causeName }}</h3>
-      <p class="fzt-sub">{{ selected.courtName }} · {{ selected.caseYear || '年份不详' }} · {{ selected.source || '来源不详' }}</p>
+      <h3>{{ titleOf(selected) }}</h3>
+      <p class="fzt-sub">{{ selected.courtName || publisher(selected) }} · {{ selected.caseYear || '年份不详' }}
+        <a v-if="linkOf(selected)" :href="linkOf(selected)" target="_blank" rel="noopener noreferrer">发布原文 ↗</a>
+        <span v-if="selected.retired"> · 不再参照</span>
+      </p>
       <div class="content">
         <template v-for="[key, title] in fields" :key="key">
           <section v-if="selected[key]">
@@ -40,11 +53,21 @@
 </template>
 
 <script setup>
+import LibraryUpdates from './LibraryUpdates.vue'
 import { ref } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 import { caseApi } from '@/api'
 import { usePagedList } from '@/utils/usePagedList'
 
+function linkOf(row) {
+  return /^https:\/\/www\.(court|spp)\.gov\.cn\/[\w/]+\.s?html(?:#(?:case|procuratorial)-[a-f0-9]{32})?$/.test(row.source) ? row.source.split('#')[0] : ''
+}
+function publisher(row) {
+  return linkOf(row) ? row.source.includes('www.spp.') ? '最高人民检察院' : '最高人民法院' : '—'
+}
+function titleOf(row) {
+  return linkOf(row) ? row.abstractText?.split('\n')[0] || row.causeName : row.causeName
+}
 const keyword = ref('')
 const year = ref('')
 const court = ref('')
@@ -54,8 +77,8 @@ const { rows, page, total, size, failed, loading, search, load } = usePagedList(
 const dialog = ref(false)
 const selected = ref(null)
 const fields = [
-  ['abstractText', '摘要'], ['focusPoints', '争议焦点'], ['judgmentBasis', '判决依据'],
-  ['judgmentResult', '裁判结果'], ['fullText', '案例全文'],
+  ['abstractText', '摘要'], ['focusPoints', '案例要点'], ['judgmentBasis', '相关法条'],
+  ['judgmentResult', '案件办理与结果'], ['fullText', '案例全文'],
 ]
 
 function reset() {

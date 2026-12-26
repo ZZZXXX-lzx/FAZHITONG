@@ -67,17 +67,21 @@ def setup_lawyer(admin, name):
     return account
 
 
+def isolated_admin():
+    if ENV.get("FZT_TEST_MODE") != "isolated":
+        raise RuntimeError("请在独立测试库上启动本地服务并设置 FZT_TEST_MODE=isolated")
+    if any(ENV.get(key) for key in ("AI_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY")):
+        raise RuntimeError("集成测试要求关闭外部模型")
+    password = ENV.get("FZT_TEST_ADMIN_PASSWORD") or ENV.get("ADMIN_INITIAL_PASSWORD")
+    if not password:
+        raise RuntimeError("请设置隔离环境的 FZT_TEST_ADMIN_PASSWORD")
+    return call("/auth/login", body={"account": "admin", "password": password})
+
+
 class Platform(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        if ENV.get("FZT_TEST_MODE") != "isolated":
-            raise RuntimeError("请在独立测试库上启动本地服务并设置 FZT_TEST_MODE=isolated")
-        if any(ENV.get(key) for key in ("AI_API_KEY", "DEEPSEEK_API_KEY", "OPENAI_API_KEY")):
-            raise RuntimeError("集成测试要求关闭外部模型")
-        password = ENV.get("FZT_TEST_ADMIN_PASSWORD") or ENV.get("ADMIN_INITIAL_PASSWORD")
-        if not password:
-            raise RuntimeError("请设置隔离环境的 FZT_TEST_ADMIN_PASSWORD")
-        cls.admin = call("/auth/login", body={"account": "admin", "password": password})
+        cls.admin = isolated_admin()
         cls.user = register("USER", "person")
         cls.other = register("USER", "other")
         cls.org = register("ENTERPRISE", "org")
@@ -807,6 +811,190 @@ class Platform(unittest.TestCase):
         self.assertEqual(call(f"/consultation/case/{cid}/workspace/activities", owner, kind="TASK")["total"], 2)
         call(f"{base}/{saved['list'][1]['id']}/done", owner, method="PUT", revision=1, done=True)
         self.assertEqual(call(path, owner, sample)["created"], 1)
+
+    def test_personal_agenda(self):
+        owner, other = register("USER", "sched"), register("USER", "sched2")
+        url = "/user/agenda"
+        events = url + "/events"
+        month = "2028-02"
+        payload = {"date": "2028-02-29", "title": "  会面，核对个人资料  ", "location": "私密地址",
+                   "note": "不导出备注", "startTime": "09:30", "endTime": "10:15"}
+        call(url, expected=401)
+        for params in ({"month": "2028-13"}, {"month": "0999-12"}, {"view": "DAY"},
+                       {"month": month, "day": "2028-03-01", "view": "DAY"},
+                       {"kind": "TASK"}, {"view": "unknown"}, {"keyword": "甲" * 101}):
+            call(url, owner, expected=400, **params)
+        for invalid in ({"date": "2027-02-29"}, {"startTime": None}, {"title": " "}, {"endTime": "09:00"},
+                        {"startTime": "9:00"}, {"location": "甲" * 161}, {"note": "甲" * 1001}):
+            call(events, owner, {**payload, **invalid}, expected=400)
+        call(events, owner, {**payload, "caseId": 1}, expected=403)
+        call(events, owner, {**payload, "contractId": 1}, expected=403)
+        event = call(events, owner, payload)
+        path = events + "/" + str(event)
+        call(path, other, payload, method="PUT", revision=1, expected=409)
+        call(path, other, method="DELETE", revision=1, expected=409)
+        self.assertEqual(call(url, other, month=month, userId=owner["userId"])["records"]["total"], 0)
+        call(url + "/export", other, {"month": month}, expected=400)
+        call(events, owner, {**payload, "startTime": "10:14"}, expected=422)
+        call(events, owner, {**payload, "startTime": "10:14"}, allowOverlap="true")
+        call(events, owner, {**payload, "startTime": "10:15", "endTime": "11:30"})
+        call(events, owner, {"title": "月底核对", "date": "2028-02-29"})
+        call(events, owner, {"title": "次月", "date": "2028-03-01"})
+        result = call(url, owner, month=month, size=2, page=2)
+        self.assertEqual(result["records"]["total"], 4)
+        self.assertEqual([r["startTime"] for r in result["records"]["list"]], ["10:14", "10:15"])
+        self.assertEqual(result["days"], [{"date": "2028-02-29", "kind": "EVENT", "count": 4}])
+        self.assertEqual(call(url, owner, month=month, keyword="%")["records"]["total"], 0)
+        found = call(url + "/search", owner, {"month": month, "keyword": "私密地址"}, size=1, page=2)
+        self.assertEqual((found["records"]["total"], found["records"]["page"]), (3, 2))
+        self.assertEqual(call(url + "/search", other, {"month": month, "keyword": "私密地址",
+                                                     "userId": owner["userId"]})["records"]["total"], 0)
+        export = call(url + "/export", owner, {"month": month, "page": 2, "size": 1})
+        self.assertEqual(export["count"], 4)
+        self.assertEqual(export["calendar"].count("BEGIN:VEVENT"), 4)
+        self.assertIn("DTSTART:20280229T013000Z", export["calendar"])
+        self.assertIn("DTEND;VALUE=DATE:20280301", export["calendar"])
+        self.assertNotIn("个人资料", export["calendar"])
+        named = call(url + "/export", owner, {"month": month, "keyword": "会面"}, includeTitles="true")
+        self.assertEqual(named["count"], 3)
+        self.assertIn("个人资料", named["calendar"])
+        for secret in ("私密地址", "不导出备注"):
+            self.assertNotIn(secret, named["calendar"])
+        moved = {**payload, "date": "2028-03-03"}
+        call(path, owner, moved, method="PUT", revision=1)
+        call(path, owner, payload, method="PUT", revision=1, expected=409)
+        call(path, owner, revision=1, method="DELETE", expected=409)
+        self.assertEqual(call(url, owner, month=month)["records"]["total"], 3)
+        call(path, owner, revision=2, method="DELETE")
+        self.assertEqual(call(url, owner, month="2028-03")["records"]["total"], 1)
+
+    def test_agenda_week(self):
+        user, other = register("LAWYER", "week"), register("USER", "week2")
+        url = "/user/agenda/week"
+        call(url, expected=401)
+        today = business_date()
+        dates = [(today + timedelta(days=i)).isoformat() for i in range(8)]
+        for day in (dates[0], dates[6], dates[7]):
+            call("/user/agenda/events", user, {"title": "会议", "note": "内部资料", "date": day})
+        task = call("/consultation/tasks", user, {"title": "到期", "dueDate": dates[0]})
+        call("/consultation/tasks", user, {"title": "无日期"})
+        counts = [2, 0, 0, 0, 0, 0, 1]
+        self.assertEqual(call(url, user), [{"date": day, "count": n} for day, n in zip(dates, counts)])
+        self.assertEqual(sum(row["count"] for row in call(url, other, userId=user["userId"])), 0)
+        call(f"/consultation/tasks/{task}/done", user, method="PUT", revision=1, done=True)
+        self.assertEqual(call(url, user)[0]["count"], 1)
+
+    def test_agenda_reschedule(self):
+        owner = register("USER", "reschedule")
+        other = register("USER", "elsewhere")
+        url = "/user/agenda/events"
+        slot = {"date": "2028-05-05", "title": "会议", "startTime": "09:30", "endTime": "10:30"}
+        event = call(url, owner, slot)
+        call(url, other, slot)
+        call(url, owner, {**slot, "startTime": "10:00", "endTime": "11:00"}, allowOverlap=True)
+        # The user explicitly allowed this overlap. A note-only edit must not warn again.
+        path = url + "/" + str(event)
+        call(path, owner, {**slot, "note": "已确认"}, method="PUT", revision=1)
+        call(path, owner, {**slot, "startTime": "09:45"}, method="PUT", revision=2, expected=422)
+        call(path, owner, {**slot, "startTime": "11:00", "endTime": "12:00"}, method="PUT", revision=2)
+        call(url, owner, {**slot, "startTime": "09:00", "endTime": "10:00"})
+        call(url, other, {**slot, "startTime": "11:00", "endTime": "12:00"})
+        exported = call("/user/agenda/export", owner, {"month": "2028-05"}, includeTitles=True)
+        self.assertEqual(exported["count"], 3)
+        self.assertNotIn("已确认", exported["calendar"])
+
+    def test_agenda_concurrency(self):
+        owner = register("USER", "meet")
+        url = "/user/agenda"
+        event = {"date": business_date().isoformat(), "title": "计划", "startTime": "09:00", "endTime": "11:00"}
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda i: call(url + "/events", owner, {**event, "title": "会面" + str(i)},
+                                                   expected=(200, 422)), range(2)))
+        self.assertIn(422, results)
+        self.assertEqual(call(url, owner, view="WEEK")["records"]["total"], 1)
+        row = call(url, owner, view="WEEK")["records"]["list"][0]
+        with ThreadPoolExecutor(2) as pool:
+            results = list(pool.map(lambda i: call(url + "/events/" + str(row["id"]), owner,
+                                                   {**event, "title": str(i)}, method="PUT",
+                                                   revision=1, expected=(200, 409)), range(2)))
+        self.assertIn(409, results)
+        self.assertEqual(call(url, owner, view="WEEK")["records"]["list"][0]["revision"], 2)
+
+    def test_lawyer_agenda(self):
+        owner = register("LAWYER", "workday")
+        url = "/user/agenda"
+        tasks = "/consultation/tasks"
+        case_id = call("/consultation/case", owner, {"caseName": "租赁合同纠纷"})["id"]
+        today = business_date()
+        event = {"date": today.isoformat(), "title": "庭前会议", "caseId": case_id}
+        call(url + "/events", self.lawyer, event, expected=404)
+        call(url + "/events", owner, event)
+        call(url, self.lawyer, caseId=case_id, expected=404)
+        call(url + "/export", self.lawyer, {"caseId": case_id}, expected=404)
+        ids = {}
+        for i in (-5, 0, 6, 7, None):
+            due = (today + timedelta(days=i)).isoformat() if i is not None else None
+            ids[i] = call(tasks, owner, {"caseId": case_id, "title": "任务" + str(i), "dueDate": due})
+        call(tasks, owner, {"title": "独立任务", "dueDate": today.isoformat()})
+        view = call(url, owner, caseId=case_id, view="WEEK", size=1)
+        self.assertEqual(view["linkedTitle"], "租赁合同纠纷")
+        self.assertEqual((view["counts"]["week"], view["counts"]["overdue"], view["counts"]["undated"]), (3, 1, 1))
+        self.assertEqual(view["records"]["total"], 3)
+        self.assertEqual(call(url, owner, keyword="租赁", view="WEEK")["records"]["total"], 3)
+        self.assertEqual(call(url, owner, view="DAY", day=today.isoformat())["records"]["total"], 3)
+        self.assertEqual(call(url, owner, view="UNDATED")["records"]["list"][0]["id"], ids[None])
+        self.assertEqual(call(url, owner, view="OVERDUE")["records"]["list"][0]["id"], ids[-5])
+        call(url + "/export", owner, {"view": "UNDATED"}, expected=400)
+        exported = call(url + "/export", owner, {"kind": "TASK", "view": "WEEK", "caseId": case_id},
+                        includeTitles="true")
+        self.assertEqual(exported["count"], 2)
+        self.assertNotIn("租赁", exported["calendar"])
+        call(tasks + "/" + str(ids[-5]) + "/done", owner, method="PUT", done="true", revision=1)
+        self.assertEqual(call(url, owner, view="OVERDUE")["records"]["total"], 0)
+        call("/consultation/case/" + str(case_id), owner, method="DELETE")
+        detached = call(url, owner, kind="EVENT")["records"]["list"][0]
+        self.assertIsNone(detached.get("caseId"))
+        self.assertIsNone(detached.get("linkedTitle"))
+
+    def test_enterprise_agenda(self):
+        owner = register("ENTERPRISE", "cycles")
+        url, base = "/user/agenda", "/contract/enterprise"
+        today = business_date()
+        now = today.isoformat()
+        expired = (today - timedelta(days=1)).isoformat()
+        contract = call(base, owner, {"title": "运维合同", "contractNo": "WX-02", "content": "服务安排", "expireDate": now})
+        cid = contract["id"]
+        call(base, owner, {"title": "草稿", "expireDate": now})
+        transition = f"{base}/{cid}/transition"
+        call(transition, owner, method="POST", revision=1, action="SUBMIT")
+        self.assertEqual(call(url, owner, kind="CONTRACT")["records"]["total"], 1)
+        call(transition, owner, method="POST", revision=1, action="SIGN", signerName=TAG)
+        for status in ("GRANTED", "PENDING"):
+            call("/contract/ip", owner, {"name": "商标", "ipType": "TRADEMARK", "status": status,
+                                         "expireDate": now + "T23:59:59"})
+        obligation = {"title": "验收", "category": "ACCEPT", "dueDate": expired, "remindDays": 7, "assignee": "王工"}
+        oid = call(base + "/obligations", owner, obligation, contractId=cid, contractRevision=1)
+        call(base + "/obligations", owner, {**obligation, "dueDate": now}, contractId=cid, contractRevision=1)
+        event = {"date": now, "title": "审阅会议", "contractId": cid}
+        call(url + "/events", self.org2, event, expected=404)
+        call(url + "/events", owner, event)
+        call(url, self.org2, contractId=cid, expected=404)
+        self.assertEqual(call(url, self.org2, keyword="运维合同")["records"]["total"], 0)
+        view = call(url, owner, view="DAY", day=now)
+        self.assertEqual({r["kind"] for r in view["records"]["list"]}, {"OBLIGATION", "IP", "EVENT", "CONTRACT"})
+        self.assertEqual(view["counts"]["week"], 4)
+        self.assertEqual(call(url + "/week", owner)[0], {"date": now, "count": 4})
+        self.assertEqual(next(r for r in view["records"]["list"] if r["kind"] == "OBLIGATION")["assignee"], "王工")
+        self.assertEqual(view["counts"]["overdue"], 1)
+        self.assertEqual(call(url, owner, view="WEEK", contractId=cid)["records"]["total"], 3)
+        self.assertEqual(call(url, owner, view="WEEK", keyword="王工")["records"]["total"], 1)
+        self.assertEqual(call(url, owner, view="WEEK", keyword="WX-02")["records"]["total"], 2)
+        call(transition, owner, method="POST", action="ARCHIVE", revision=1)
+        self.assertEqual(call(url, owner, view="WEEK")["records"]["total"], 3)
+        call(base + f"/obligations/{oid}/transition", owner,
+             {"action": "CANCEL", "note": "另行安排"}, revision=1)
+        self.assertEqual(call(url, owner, view="OVERDUE")["records"]["total"], 0)
+        self.assertEqual(call(url + "/export", owner, {"view": "WEEK", "contractId": cid})["count"], 2)
 
     def test_payment(self):
         base = "/payment"

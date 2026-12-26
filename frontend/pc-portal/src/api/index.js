@@ -5,6 +5,11 @@ export const authApi = {
   register: (data) => request.post('/auth/register', data),
 }
 
+export const profileReviewApi = {
+  list: (kind, params) => request.get('/user/profile-reviews/' + kind, { params }),
+  detail: (kind, id) => request.get('/user/profile-reviews/' + kind + '/' + id),
+}
+
 export const userApi = {
   getById: (id) => request.get(`/user/${id}`),
   list: (params) => request.get('/user/list', { params }),
@@ -18,6 +23,20 @@ export const userApi = {
   roles: () => request.get('/user/roles'),
   perms: () => request.get('/user/role/perms'),
   systemConfig: () => request.get('/user/system-config'),
+}
+
+const agenda = '/user/agenda'
+export const agendaApi = {
+  week: () => request.get(agenda + '/week'),
+  reminders: params => request.get(agenda + '/reminders', { params }),
+  snooze: data => request.post(agenda + '/reminders/snooze', data),
+  list: ({ page, size, ...filters }) => filters.keyword
+    ? request.post(agenda + '/search', filters, { params: { page, size } })
+    : request.get(agenda, { params: { ...filters, page, size } }),
+  create: (data, allowOverlap) => request.post(agenda + '/events', data, { params: { allowOverlap } }),
+  edit: ({ id, revision }, data, allowOverlap) => request.put(agenda + '/events/' + id, data, { params: { revision, allowOverlap } }),
+  remove: ({ id, revision }) => request.delete(agenda + '/events/' + id, { params: { revision } }),
+  export: (filters, includeTitles) => request.post(agenda + '/export', filters, { params: { includeTitles } }),
 }
 
 export const savedSearchApi = {
@@ -185,9 +204,9 @@ export const knowledgeApi = {
 }
 export const notificationApi = {
   list: (params) => request.get('/user/notification/list', { params }),
-  unreadCount: (userId) => request.get('/user/notification/unread-count', { params: { userId } }),
-  read: (id) => request.post(`/user/notification/read/${id}`),
-  readAll: (userId) => request.post('/user/notification/read-all', null, { params: { userId } }),
+  overview: () => request.get('/user/notification/overview', { quiet: true }),
+  mark: (ids, read) => request.post('/user/notification/mark', { ids, read }),
+  remove: id => request.delete('/user/notification/' + id),
 }
 export const reviewApi = {
   create: (data) => request.post('/user/review', data),
@@ -203,6 +222,7 @@ export const favoriteApi = {
   count: (params) => request.get('/user/favorite/count', { params }),
 }
 export const feedbackApi = {
+  detail: id => request.get('/user/feedback/my/' + id),
   submit: (data) => request.post('/user/feedback', data),
   my: (params) => request.get('/user/feedback/my', { params }),
 }

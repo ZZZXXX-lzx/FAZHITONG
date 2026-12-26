@@ -1,6 +1,7 @@
 <template>
   <div class="ip-manage">
-    <router-link to="/enterprise">‹ 企业工作台</router-link>
+    <router-link v-if="route.query.from === 'agenda'" :to="backToAgenda(route.query)">‹ 我的日程</router-link>
+    <router-link v-else to="/enterprise">‹ 企业工作台</router-link>
     <div class="page-header">
       <h2>知识产权管理</h2>
       <p>商标 · 专利 · 著作权台账管理</p>
@@ -90,6 +91,7 @@
 
 <script setup>
 import { computed, ref, reactive, watch } from 'vue'
+import { backToAgenda } from '@/utils/agenda'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useLedger, ledgerDate } from '../useLedger'

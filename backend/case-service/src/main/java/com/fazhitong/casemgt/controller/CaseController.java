@@ -6,6 +6,7 @@ import com.fazhitong.common.dto.PageParam;
 import com.fazhitong.common.dto.PageResult;
 import com.fazhitong.casemgt.entity.CaseGovernment;
 import com.fazhitong.casemgt.service.CaseService;
+import com.fazhitong.casemgt.service.LibraryUpdates;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -18,10 +19,13 @@ import java.util.Map;
 public class CaseController {
 
     private final CaseService caseService;
+    private final LibraryUpdates updates;
 
     @GetMapping("/stats")
     public ApiResult<Map<String, Object>> stats() {
-        return ApiResult.success(caseService.stats());
+        var stats = caseService.stats();
+        stats.put("library", updates.status(false));
+        return ApiResult.success(stats);
     }
 
     @GetMapping("/search")
@@ -32,9 +36,10 @@ public class CaseController {
             @RequestParam(required = false) String caseYear,
             @RequestParam(required = false) String lawArticle,
             @RequestParam(required = false) String courtLevel,
+            @RequestParam(required = false) String sourceType,
             PageParam pageParam) {
         return ApiResult.success(
-                caseService.search(keyword, causeName, courtName, caseYear, lawArticle, courtLevel, pageParam));
+                caseService.search(keyword, causeName, courtName, caseYear, lawArticle, courtLevel, sourceType, pageParam));
     }
 
     @Access(Access.Level.AUTHENTICATED)

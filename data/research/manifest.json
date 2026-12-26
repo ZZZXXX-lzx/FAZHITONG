@@ -1,0 +1,16 @@
+{
+  "snapshot": "2026-12-26",
+  "articles": 62556,
+  "cases": {
+    "count": 5714,
+    "sha256": "aaf1da95a66afa8f7e460d22ca59d530d6a64833a3447ef69c0caaa9a69a127e"
+  },
+  "regulations": {
+    "count": 1442,
+    "sha256": "a2505f4d1e422949add2f210d30a2f1de46473de07376db008ea8a747244839a"
+  },
+  "catalog": {
+    "count": 2485,
+    "sha256": "fb93f61da37e46027db36780ca6112a828b10d2f58935d328c4592e6f2e8f7a0"
+  }
+}

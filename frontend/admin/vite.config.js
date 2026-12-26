@@ -16,6 +16,7 @@ export default defineConfig(({ mode, command }) => {
       Components({ dts: false, resolvers: [ElementPlusResolver({ importStyle: command === 'serve' ? false : 'css' })] }),
     ],
     resolve: {
+      dedupe: ['vue'],
       alias: {
         '@': path.resolve(import.meta.dirname, 'src'),
       },

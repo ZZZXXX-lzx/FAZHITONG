@@ -1,225 +1,72 @@
 <template>
-  <div class="notification-page">
-    <div class="page-header">
-      <h2>消息中心</h2>
-      <p>查看您的通知消息，及时了解平台动态</p>
-      <div class="header-actions">
-        <el-button type="primary" @click="readAll" :disabled="unreadCount === 0">
-          全部已读
-        </el-button>
+  <div v-if="user.token && user.userInfo?.userId" :key="user.token" class="inbox">
+    <div class="fzt-heading">
+      <div>
+        <h1>消息中心</h1>
+        <p v-if="!app.inboxReady">查看业务进展和近期安排</p>
+        <p v-else>{{ app.unread }} 条未读消息<span aria-hidden="true"> · </span>今天及已逾期的事项共 {{ app.due }} 项</p>
+      </div>
+      <div class="fzt-actions">
+        <router-link class="el-button" to="/agenda"><el-icon><Calendar /></el-icon>我的日程</router-link>
+        <el-button :icon="Refresh" :loading="panel?.loading" @click="refresh">刷新</el-button>
       </div>
     </div>
-
-    <div class="notification-list" v-loading="loading">
-      <el-card
-        v-for="item in notifications"
-        :key="item.id"
-        class="notification-card"
-        :class="{ unread: item.isRead === 0 }"
-        shadow="hover"
-        @click="markRead(item)"
-      >
-        <div class="notification-row">
-          <div class="notification-type">
-            <el-tag :type="typeColor(item.type)" size="small">
-              {{ typeLabel(item.type) }}
-            </el-tag>
-          </div>
-          <div class="notification-content">
-            <div class="notification-title">
-              {{ item.title }}
-              <el-badge v-if="item.isRead === 0" is-dot class="unread-dot" />
-            </div>
-            <div class="notification-text">{{ item.content }}</div>
-            <div class="notification-time">{{ formatTime(item.createTime) }}</div>
-          </div>
-        </div>
-      </el-card>
-
-      <el-empty v-if="!loading && notifications.length === 0" description="暂无消息" />
-    </div>
-
-    <el-pagination
-      v-if="total > 0"
-      background
-      layout="prev, pager, next"
-      :total="total"
-      :page-size="size"
-      :current-page="page"
-      @current-change="onPageChange"
-      style="margin-top: 20px; text-align: center"
-    />
+    <nav aria-label="消息与提醒">
+      <router-link to="/notifications" :aria-current-value="!state.reminders ? 'page' : 'false'" :class="{ active: !state.reminders }">
+        <el-icon><Message /></el-icon>站内消息
+        <b v-if="app.inboxReady && app.unread">{{ app.unread > 99 ? '99+' : app.unread }}</b>
+      </router-link>
+      <router-link to="/notifications?tab=reminders" :aria-current-value="state.reminders ? 'page' : 'false'" :class="{ active: state.reminders }">
+        <el-icon><AlarmClock /></el-icon>日程提醒
+        <i v-if="app.inboxReady && app.due" title="有今天或逾期的事项"></i>
+      </router-link>
+    </nav>
+    <ReminderList v-if="state.reminders" ref="panel" :state="state" :role="user.userType" @move="move" />
+    <NoticeList v-else ref="panel" :state="state" :role="user.userType" @move="move" />
   </div>
 </template>
 
 <script setup>
-import { toRef } from 'vue'
-import { useAppStore } from '@/store/app'
-import { ref, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
-import { notificationApi } from '@/api'
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { AlarmClock, Calendar, Message, Refresh } from '@element-plus/icons-vue'
 import { useUserStore } from '@/store/user'
+import { useAppStore } from '@/store/app'
+import { inboxState, inboxQuery } from '@/utils/inbox'
+import NoticeList from './NoticeList.vue'
+import ReminderList from './ReminderList.vue'
 
-const userStore = useUserStore()
+const user = useUserStore(), app = useAppStore()
+const route = useRoute(), router = useRouter()
+const state = computed(() => inboxState(route.query, user.userType))
+const panel = ref(null)
 
-const notifications = ref([])
-const total = ref(0)
-const page = ref(1)
-const size = ref(20)
-const loading = ref(false)
-const unreadCount = toRef(useAppStore(), 'unread')
-
-const typeMap = {
-  SYSTEM: { label: '系统', color: '' },
-  ORDER: { label: '订单', color: 'success' },
-  CONSULT: { label: '咨询', color: 'warning' },
-  LAWYER: { label: '律师', color: 'primary' },
-  OTHER: { label: '其他', color: 'info' },
+function refresh() {
+  panel.value?.load()
 }
 
-function typeLabel(type) {
-  return typeMap[type]?.label || '消息'
+function move(patch, page = 1) {
+  const query = inboxQuery({ ...state.value, ...patch }, page)
+  if (router.resolve({ query }).fullPath === route.fullPath) return refresh()
+  router.replace({ query })
 }
-
-function typeColor(type) {
-  return typeMap[type]?.color || 'info'
-}
-
-async function fetchNotifications() {
-  loading.value = true
-  try {
-    const res = await notificationApi.list({
-      userId: userStore.userInfo.userId,
-      page: page.value,
-      size: size.value,
-    })
-    notifications.value = res.list || []
-    total.value = res.total || 0
-  } catch {
-    notifications.value = []
-    total.value = 0
-  } finally {
-    loading.value = false
-  }
-}
-
-async function fetchUnreadCount() {
-  try {
-    const count = await notificationApi.unreadCount(userStore.userInfo.userId)
-    unreadCount.value = count || 0
-  } catch {
-    unreadCount.value = 0
-  }
-}
-
-async function markRead(item) {
-  if (item.isRead === 1) return
-  try {
-    await notificationApi.read(item.id)
-    item.isRead = 1
-    unreadCount.value = Math.max(0, unreadCount.value - 1)
-  } catch {
-    ElMessage.error('标记已读失败')
-  }
-}
-
-async function readAll() {
-  try {
-    await notificationApi.readAll(userStore.userInfo.userId)
-    notifications.value.forEach(n => { n.isRead = 1 })
-    unreadCount.value = 0
-    ElMessage.success('已全部标记为已读')
-  } catch {
-    ElMessage.error('操作失败')
-  }
-}
-
-function onPageChange(p) {
-  page.value = p
-  fetchNotifications()
-}
-
-function formatTime(time) {
-  if (!time) return ''
-  if (typeof time === 'string') return time.replace('T', ' ').substring(0, 19)
-  return String(time)
-}
-
-onMounted(() => {
-  fetchNotifications()
-  fetchUnreadCount()
-})
 </script>
 
 <style scoped>
-.notification-page {
-  max-width: 900px;
-  margin: 0 auto;
-  padding: 32px 20px;
-}
-.page-header {
-  margin-bottom: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.page-header h2 {
-  font-size: 24px;
-  margin-bottom: 8px;
-}
-.page-header p {
-  color: #666;
-}
-.header-actions {
-  margin-left: auto;
-}
-.notification-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.notification-card {
-  cursor: pointer;
-  transition: all 0.2s;
-}
-.notification-card.unread {
-  border-left: 3px solid var(--green);
-}
-.notification-row {
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-}
-.notification-type {
-  flex-shrink: 0;
-  padding-top: 2px;
-}
-.notification-content {
-  flex: 1;
-  min-width: 0;
-}
-.notification-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: #1a1a2e;
-  margin-bottom: 6px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.unread-dot {
-  margin-left: 4px;
-}
-.notification-text {
-  font-size: 14px;
-  color: #666;
-  line-height: 1.6;
-  margin-bottom: 8px;
-}
-.notification-time {
-  font-size: 12px;
-  color: #999;
+.inbox { width: min(1040px, calc(100% - 48px)); margin: 30px auto 64px; }
+.fzt-actions a { gap: 6px; color: var(--green); }
+nav { border-bottom: 1px solid var(--line); display: flex; gap: 28px; margin-bottom: 20px; }
+nav a { display: flex; align-items: center; gap: 8px; padding: 10px 3px 13px; position: relative; font-size: 16px; font-weight: 520; color: #516764; }
+nav .el-icon { font-size: 19px; }
+nav a.active { color: var(--green); font-weight: 650; }
+nav a.active::after { content: ''; position: absolute; bottom: -1px; inset-inline: 0; height: 3px; background: var(--green); border-radius: 3px; }
+nav b { font-size: 12px; background: var(--green); color: white; border-radius: 12px; padding: 0 7px; }
+nav i:not(.el-icon) { background: #b47212; width: 7px; height: 7px; border-radius: 50%; }
+@media (max-width: 700px) {
+  .inbox { width: calc(100% - 28px); margin-top: 18px; }
+  nav { gap: 12px; justify-content: space-around; margin-bottom: 14px; }
+  nav a { font-size: 15px; gap: 5px; }
+  .fzt-heading { margin-bottom: 10px; gap: 12px; }
+  .fzt-heading p { font-size: 13px; }
 }
 </style>

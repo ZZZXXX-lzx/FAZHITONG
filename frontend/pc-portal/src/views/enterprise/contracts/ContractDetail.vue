@@ -1,6 +1,7 @@
 <template>
   <div class="detail">
     <router-link v-if="route.query.from === 'obligations'" class="return" :to="returnToBoard(route.query)">‹ 合同履约清单</router-link>
+    <router-link v-else-if="route.query.from === 'agenda'" class="return" :to="backToAgenda(route.query)">‹ 我的日程</router-link>
     <router-link v-else class="return" :to="{ path: '/enterprise/contracts', query: route.query }">‹ 合同管理</router-link>
     <el-skeleton v-if="loading" :rows="9" animated />
     <div v-else-if="!contract" class="fzt-panel">暂时无法打开合同 <el-button link type="primary" @click="load">重新加载</el-button></div>
@@ -12,6 +13,7 @@
         </div>
         <div class="fzt-actions">
           <el-tag :type="statusColor[contract.status]" size="large">{{ statuses[contract.status] }}</el-tag>
+          <el-button @click="$router.push({ name: 'Agenda', query: { contractId: String(contract.id) } })">合同日程</el-button>
           <template v-if="isCurrent && !reading && !readFailed">
             <el-button v-if="contract.status === 'DRAFT'" type="primary" :icon="EditPen" @click="edit">{{ revision ? '修订正文' : '录入正文' }}</el-button>
             <el-button v-for="action in available" :key="action" :type="actions[action].type" :disabled="busy || (action === 'SUBMIT' && !revision)"
@@ -109,6 +111,7 @@
 
 <script setup>
 import { computed, nextTick, ref, watch, onUnmounted } from 'vue'
+import { backToAgenda } from '@/utils/agenda'
 import { useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { EditPen } from '@element-plus/icons-vue'

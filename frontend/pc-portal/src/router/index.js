@@ -10,6 +10,7 @@ const routes = [
     children: [
       { path: '', name: 'Home', component: () => import('@/views/c/home/HomePage.vue'), meta: { title: '首页' } },
       { path: 'services', name: 'MobileServices', component: () => import('@/views/c/mobile/MobileServices.vue'), meta: { title: '全部服务' } },
+      { path: 'agenda', name: 'Agenda', component: () => import('@/views/agenda/AgendaPage.vue'), meta: { title: '我的日程', requiresAuth: true } },
       { path: 'research', name: 'ResearchLibrary', component: () => import('@/views/c/research/ResearchLibrary.vue'), meta: { title: '研究资料夹', requiresAuth: true } },
       { path: 'mine', name: 'Mine', component: () => import('@/views/c/mobile/MinePage.vue'), meta: { title: '我的' } },
       { path: 'documents', name: 'Documents', component: () => import('@/views/c/documents/DocumentList.vue'), meta: { title: '文书生成' } },

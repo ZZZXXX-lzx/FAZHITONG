@@ -32,7 +32,14 @@
           <el-descriptions-item label="资料版本">V{{ selected.revision }} · {{ statuses[selected.status] }}</el-descriptions-item>
           <el-descriptions-item v-for="[key, label] in fields" :key="key" :label="label">{{ selected[key] ?? '—' }}</el-descriptions-item>
         </el-descriptions>
-        <p v-if="selected.status === 0">请核实申请资料后再作出审核决定。驳回后申请人可以修改资料并再次提交。</p>
+        <ProfileReviews v-if="dialog" :kind="enterprise ? 'ENTERPRISE' : 'LAWYER'"
+          :profile-id="selected.id" :revision="selected.revision" :status="selected.status" />
+        <template v-if="selected.status === 0">
+          <label for="decision-note">审核意见 <span>驳回时必填</span></label>
+          <el-input id="decision-note" v-model="remark" type="textarea" :rows="3" maxlength="512"
+            :disabled="saving" show-word-limit placeholder="请指出需补正的字段或下一步操作" />
+          <p>意见会随本版资料保留，申请人可见。请勿填写内部讨论或其他人的个人信息。</p>
+        </template>
       </template>
       <template #footer>
         <el-button @click="dialog = false" :disabled="saving">关闭</el-button>
@@ -47,6 +54,7 @@
 
 <script setup>
 import { ref } from 'vue'
+import ProfileReviews from '../../../../shared/ProfileReviews.vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { userApi, enterpriseApi, lawyerApi } from '@/api'
@@ -74,12 +82,14 @@ const dialog = ref(false)
 const selected = ref(null)
 const nickname = ref('')
 const saving = ref(false)
+const remark = ref('')
 
 function applyFilter() {
   router.replace({ query: filter.value === '' ? {} : { status: filter.value } })
   search()
 }
 async function open(row) {
+  remark.value = ''
   selected.value = row
   dialog.value = true
   nickname.value = ''
@@ -90,14 +100,21 @@ async function open(row) {
 }
 async function audit(status) {
   if (saving.value || selected.value?.status !== 0) return
+  const note = remark.value.trim()
+  if (status === -1 && !note) {
+    ElMessage.warning('请说明需要补正的资料')
+    document.getElementById('decision-note')?.focus()
+    return
+  }
   const item = selected.value
   const decision = status === 1 ? '通过' : '驳回'
   saving.value = true
   try {
     await ElMessageBox.confirm('确认' + decision + '账号 #' + item.userId + ' 提交的第 ' + item.revision + ' 版资料？',
       '确认审核结论', { confirmButtonText: '确认' + decision, cancelButtonText: '再核对', type: 'warning' })
-    await api.audit(item.id, status, item.revision)
-    ElMessage.success('审核结果已保存')
+    if (!dialog.value || selected.value !== item) return
+    await api.audit(item.id, status, item.revision, note)
+    ElMessage.success('审核结果已保存，已通知申请人')
     dialog.value = false
     await load()
   } catch (error) {
@@ -108,6 +125,9 @@ async function audit(status) {
 
 <style scoped>
 .el-radio-group { margin-bottom: 18px; }
+label { display: block; font-weight: 600; margin: 14px 0 6px; }
+label span { font-size: 12px; color: var(--gold); padding-left: 6px; font-weight: 400; }
+:deep(.el-descriptions__content) { white-space: pre-wrap; }
 p { margin-top: 14px; line-height: 1.7; color: var(--muted); }
 @media(max-width: 480px) { .el-radio-group :deep(.el-radio-button__inner) { padding-inline: 11px; } }
 </style>

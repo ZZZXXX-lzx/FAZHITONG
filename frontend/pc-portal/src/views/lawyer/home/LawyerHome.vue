@@ -2,7 +2,10 @@
   <div class="lawyer-home">
     <div class="fzt-heading">
       <div><h1>律师工作台</h1><p>跟进待办、文书、咨询与案件</p></div>
-      <el-button :loading="overviewLoading || consultLoading || panelsLoading" aria-label="刷新工作台" @click="refreshPanels">刷新</el-button>
+      <div class="fzt-actions">
+        <router-link class="el-button el-button--primary" to="/agenda">我的日程</router-link>
+        <el-button :loading="overviewLoading || consultLoading || panelsLoading" aria-label="刷新工作台" @click="refreshPanels">刷新</el-button>
+      </div>
     </div>
     <el-alert v-if="overviewError" :title="overviewError" type="warning" :closable="false" show-icon />
     <div class="stat-grid" v-loading="overviewLoading">
@@ -11,8 +14,9 @@
         <strong>{{ item.value ?? '—' }}</strong>
       </router-link>
     </div>
+    <AgendaWeek v-if="lawyerId" :key="'week:' + scope" ref="week" />
     <div v-if="lawyerId" :key="scope" class="work-row">
-      <LawyerTasks ref="taskPanel" />
+      <LawyerTasks ref="taskPanel" @changed="week?.load()" />
       <RecentDocuments ref="docPanel" />
     </div>
     <el-row :gutter="24">
@@ -114,11 +118,13 @@
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import { consultationApi, userApi } from '@/api'
+import AgendaWeek from '@/views/agenda/AgendaWeek.vue'
 import { useUserStore } from '@/store/user'
 import LawyerTasks from './LawyerTasks.vue'
 import RecentDocuments from './RecentDocuments.vue'
 
 const userStore = useUserStore()
+const week = ref(null)
 const taskPanel = ref(null), docPanel = ref(null), panelsLoading = ref(false)
 const needsApproval = ref(false)
 const consultTab = ref('pending')
@@ -222,7 +228,7 @@ function refresh() { return Promise.allSettled([loadOverview(), loadConsultation
 async function refreshPanels() {
   if (panelsLoading.value) return
   panelsLoading.value = true
-  await Promise.allSettled([refresh(), taskPanel.value?.load(), docPanel.value?.load()])
+  await Promise.allSettled([refresh(), week.value?.load(), taskPanel.value?.load(), docPanel.value?.load()])
   panelsLoading.value = false
 }
 

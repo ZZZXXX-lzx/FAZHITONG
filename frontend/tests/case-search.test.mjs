@@ -27,6 +27,7 @@ async function page(searchApi, query = {}, detail = {}) {
       useRouter: () => ({ push: value => navigations.push(value), replace: async value => { replacements.push(value); route.query = value.query } }),
     },
     '@/utils/searchQuery': searchQuery,
+    '@/components/LibraryFreshness.vue': { default: {} },
     '@/components/SavedSearches.vue': { default: {} },
     '@/views/c/research/ResearchEditor.vue': { default: {} },
     '@/utils/highlight': highlight,
@@ -37,7 +38,9 @@ async function page(searchApi, query = {}, detail = {}) {
   const module = new vm.SourceTextModule(`${source}\nexport {
     search, onPageChange, clearAllFilters, removeFilter, applyExample,
     keyword, causeName, courtName, caseYear, courtLevel, lawArticle,
-    page, loading, cases, total, activeFilters, terms, restoreSearchQuery, loadResults, openRef, showDetail, currentCase, analyze, suggestion, lawRefs
+    page, loading, cases, total, activeFilters, terms, restoreSearchQuery, loadResults, openRef, showDetail, currentCase, analyze, suggestion, lawRefs,
+    sourceKind, sourceType, selectSource, caseYearText, publisher,
+    courtSource, isDemo, caseTitle, caseFacts, loadError, retryList
   }`, { context })
   await module.link(name => {
     const exports = mocks[name]
@@ -223,4 +226,82 @@ test('case detail and AI responses cannot overwrite another case or its recorded
   assert.equal(pageState.suggestion.value.basis, '模型建议')
   assert.equal(pageState.currentCase.value.judgmentBasis, '3')
   assert.equal(pageState.lawRefs.value[0].lawTitle, '3')
+})
+
+test('only official guidance links use the title and facts from a published case', async () => {
+  const p = await page(async () => ({}))
+  const row = {
+    source: 'https://www.court.gov.cn/shenpan/xiangqing/450721.html',
+    causeName: '确认劳动关系纠纷',
+    abstractText: '指导性案例237号：示例标题\n第一段\n第二段',
+  }
+  assert.equal(p.courtSource(row), row.source)
+  assert.equal(p.caseTitle(row), '指导性案例237号：示例标题')
+  assert.equal(p.caseFacts(row), '第一段\n第二段')
+  assert.equal(p.isDemo(row), false)
+  for (const source of ['https://www.court.gov.cn.example.com/shenpan/xiangqing/1.html', '本地演示案例', 'SEED_REF', null]) {
+    assert.equal(p.courtSource({ source }), null)
+    assert.equal(p.caseTitle({ ...row, source }), row.causeName)
+  }
+  assert.equal(p.isDemo({ source: '本地演示案例' }), true)
+  assert.equal(p.isDemo({ source: 'SEED_REF' }), true)
+})
+
+test('retrying a failed case list preserves the submitted keyword and clears the error', async () => {
+  const calls = []
+  const p = await page(async ({ keyword }) => {
+    calls.push(keyword)
+    if (calls.length === 1) throw new Error('offline')
+    return { list: [{ id: 237 }], total: 1 }
+  })
+  p.keyword.value = '指导案例237号'
+  await p.search()
+  assert.equal(p.loadError.value, true)
+  p.keyword.value = '尚未提交'
+  await p.retryList()
+  assert.deepEqual(calls, ['指导案例237号', '指导案例237号'])
+  assert.equal(p.cases.value[0].id, 237)
+  assert.equal(p.loadError.value, false)
+})
+
+test('official batch references use the publisher URL without the internal identity', async () => {
+  const p = await page()
+  const base = 'https://www.spp.gov.cn/spp/zgjdxal/202612/t20261201_1234.shtml'
+  const code = '1a'.repeat(16)
+  for (const [prefix, kind] of [['case', 'spp'], ['procuratorial', 'procuratorial']]) {
+    const item = { source: base + '#' + prefix + '-' + code, caseYear: '2026' }
+    assert.equal(p.sourceKind(item), kind)
+    assert.equal(p.courtSource(item), base)
+    assert.equal(p.publisher(item), '最高人民检察院')
+    assert.equal(p.caseYearText(item), '2026 年发布')
+  }
+  const court = 'https://www.court.gov.cn/zixun/xiangqing/12345.html#case-' + code
+  assert.equal(p.sourceKind({ source: court }), 'court')
+  assert.equal(p.publisher({ source: court }), '最高人民法院')
+  for (const source of [base, base + '#case-ab', court + '?x', court.replace('gov.cn', 'gov.cn.evil.example'),
+    base.replace('gov.cn', 'gov.cn@evil.example') + '#case-' + code]) {
+    assert.equal(p.courtSource({ source }), null)
+    assert.equal(p.sourceKind({ source }), '')
+  }
+})
+
+test('publisher filters round trip through the search URL, pagination and removal', async () => {
+  const calls = []
+  const p = await page(async params => { calls.push(params); return { list: [], total: 60 } },
+    { sourceType: 'court', keyword: '仲裁' })
+  p.restoreSearchQuery()
+  assert.equal(p.sourceType.value, 'court')
+  await p.selectSource('procuratorial')
+  assert.equal(calls.at(-1).sourceType, 'procuratorial')
+  assert.equal(p.route.query.sourceType, 'procuratorial')
+  assert.equal(p.activeFilters.value.find(f => f.field === 'sourceType').value, '最高检指导性案例')
+  await p.onPageChange(2)
+  assert.equal(calls.at(-1).sourceType, 'procuratorial')
+  await p.removeFilter('sourceType')
+  assert.equal(calls.at(-1).sourceType, undefined)
+  assert.equal(p.route.query.sourceType, undefined)
+  assert.equal(calls.at(-1).keyword, '仲裁')
+  p.route.query = { sourceType: 'unknown' }
+  p.restoreSearchQuery()
+  assert.equal(p.sourceType.value, '')
 })

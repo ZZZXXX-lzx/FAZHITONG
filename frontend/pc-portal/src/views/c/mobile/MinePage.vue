@@ -17,8 +17,14 @@
       </template>
     </div>
 
+    <AgendaWeek v-if="userStore.isLoggedIn" :key="userStore.token" />
     <div class="mine-menu">
       <div class="mine-group-title">常用功能</div>
+      <router-link to="/agenda" class="mine-cell">
+        <el-icon class="mc-icon"><Calendar /></el-icon>
+        <span class="mc-label">我的日程</span>
+        <el-icon class="mc-arrow"><ArrowRight /></el-icon>
+      </router-link>
       <router-link to="/research" class="mine-cell">
         <el-icon class="mc-icon"><Folder /></el-icon>
         <span class="mc-label">研究资料夹</span>
@@ -29,11 +35,12 @@
         <span class="mc-label">我的委托</span>
         <el-icon class="mc-arrow"><ArrowRight /></el-icon>
       </router-link>
-      <div class="mine-cell" @click="$router.push('/notifications')">
-        <el-icon class="mc-icon" style="color:#64748b"><Bell /></el-icon>
+      <router-link class="mine-cell" to="/notifications">
+        <el-icon class="mc-icon"><Bell /></el-icon>
         <span class="mc-label">消息中心</span>
+        <span v-if="app.inboxReady && app.unread" class="fzt-sub">{{ app.unread }} 条未读</span>
         <el-icon class="mc-arrow"><ArrowRight /></el-icon>
-      </div>
+      </router-link>
       <div class="mine-cell" @click="$router.push('/feedback')">
         <el-icon class="mc-icon" style="color:#0e9f6e"><EditPen /></el-icon>
         <span class="mc-label">意见反馈</span>
@@ -69,13 +76,16 @@
 </template>
 
 <script setup>
+import { useAppStore } from '@/store/app'
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
+import AgendaWeek from '@/views/agenda/AgendaWeek.vue'
 import { useUserStore } from '@/store/user'
-import { Bell, EditPen, ArrowRight, Folder, OfficeBuilding } from '@element-plus/icons-vue'
+import { Bell, Calendar, EditPen, ArrowRight, Folder, OfficeBuilding } from '@element-plus/icons-vue'
 
 const router = useRouter()
 const userStore = useUserStore()
+const app = useAppStore()
 
 const typeLabel = computed(() => {
   const t = userStore.userType

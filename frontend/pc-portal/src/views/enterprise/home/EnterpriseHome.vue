@@ -2,7 +2,10 @@
   <div class="workspace">
     <div class="fzt-heading">
       <div><h1>企业工作台</h1><p>管理合同、合规与企业法律事务</p></div>
-      <el-button :icon="Refresh" :loading="loading || deadlines?.loading || plans?.loading" @click="refresh">刷新</el-button>
+      <div class="fzt-actions">
+        <router-link class="el-button el-button--primary" to="/agenda">我的日程</router-link>
+        <el-button :icon="Refresh" :loading="loading || deadlines?.loading || plans?.loading" @click="refresh">刷新</el-button>
+      </div>
     </div>
     <section class="stats" v-loading="loading">
       <router-link v-for="[key, label, to] in stats" :key="key" :to="to">
@@ -10,6 +13,7 @@
       </router-link>
     </section>
 
+    <AgendaWeek v-if="user.token" :key="'week:' + user.token" ref="week" />
     <ObligationSummary ref="plans" :key="user.token + user.userInfo.userId" />
     <EnterpriseDeadlines ref="deadlines" :key="user.token" />
     <div class="columns">
@@ -27,7 +31,7 @@
           <router-link to="/lawyers">找律师</router-link>
         </div>
       </section>
-      <section class="fzt-panel">
+      <section class="fzt-panel" id="company-profile">
         <div class="fzt-heading"><h2>企业资料</h2>
           <el-tag v-if="profile" :type="profile.status === 1 ? 'success' : profile.status === -1 ? 'danger' : 'warning'">
             {{ profile.status === 1 ? '已认证' : profile.status === -1 ? '已驳回' : '待审核' }}
@@ -39,6 +43,8 @@
           <div v-for="[key, name] in fields.slice(1)" :key="key"><small>{{ name }}</small>{{ profile[key] || '—' }}</div>
         </div>
         <div v-else-if="!loading" class="fzt-sub">尚未提交企业资料。填写名称与统一社会信用代码后，可提交平台审核。</div>
+        <ProfileReviews v-if="profile && !profileFailed" kind="ENTERPRISE"
+          :profile-id="profile.id" :revision="profile.revision" :status="profile.status" />
         <el-button v-if="!loading && !profileFailed" type="primary" plain @click="open">{{ profile ? '修改企业资料' : '完善企业资料' }}</el-button>
       </section>
     </div>
@@ -55,18 +61,20 @@
 </template>
 
 <script setup>
+import ProfileReviews from '../../../../../shared/ProfileReviews.vue'
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import { useBusinessDay } from '@/composables/useBusinessDay'
 import { enterpriseServices } from '@/config/services'
+import AgendaWeek from '@/views/agenda/AgendaWeek.vue'
 import { useUserStore } from '@/store/user'
 import { contractApi, userApi } from '@/api'
 import ObligationSummary from '../obligations/ObligationSummary.vue'
 import EnterpriseDeadlines from './EnterpriseDeadlines.vue'
 
 const user = useUserStore()
-const deadlines = ref(null), plans = ref(null)
+const week = ref(null), deadlines = ref(null), plans = ref(null)
 const loading = ref(false)
 const saving = ref(false)
 const editing = ref(false)
@@ -85,7 +93,7 @@ const fields = [
 ]
 
 function refresh() {
-  return Promise.allSettled([load(), deadlines.value?.load(), plans.value?.load()])
+  return Promise.allSettled([load(), week.value?.load(), deadlines.value?.load(), plans.value?.load()])
 }
 async function load() {
   if (loading.value) return
@@ -112,7 +120,10 @@ async function submit() {
   finally { saving.value = false }
 }
 useBusinessDay(() => { deadlines.value?.load(); plans.value?.load() })
-onMounted(load)
+onMounted(async () => {
+  await load()
+  if (window.location.hash === '#company-profile') document.getElementById('company-profile')?.scrollIntoView()
+})
 </script>
 
 <style scoped>

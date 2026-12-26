@@ -1,8 +1,8 @@
 package com.fazhitong.casemgt.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fazhitong.common.db.JdbcPages;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fazhitong.common.exception.BusinessException;
 import com.fazhitong.casemgt.entity.Regulation;
@@ -11,6 +11,7 @@ import com.fazhitong.casemgt.mapper.RegulationArticleMapper;
 import com.fazhitong.casemgt.mapper.RegulationMapper;
 import com.fazhitong.casemgt.dto.RegulationImportRow;
 import com.fazhitong.casemgt.dto.ImportResult;
+import com.fazhitong.casemgt.util.ArticleNumber;
 import com.fazhitong.casemgt.util.RegulationSourceUrl;
 import com.fazhitong.common.dto.PageParam;
 import com.fazhitong.common.dto.PageResult;
@@ -21,12 +22,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class RegulationService {
 
+    private final NamedParameterJdbcTemplate db;
     private final RegulationMapper regulationMapper;
     private final RegulationArticleMapper articleMapper;
 
@@ -36,113 +37,34 @@ public class RegulationService {
      * 返回时填充该法规的条文总数（articleCount）与命中的条文片段（matchArticles，最多3条）。
      */
     public PageResult<Regulation> search(String keyword, String lawType, PageParam pageParam) {
-        List<String> terms = splitTerms(keyword);
-
-        // 1) 逐关键词求命中法规 id，多关键词取交集（AND）
-        Set<Long> hitIds = null;
-        for (String term : terms) {
-            Set<Long> forTerm = matchRegulationIds(term);
-            hitIds = (hitIds == null) ? forTerm : intersect(hitIds, forTerm);
+        if (keyword != null && keyword.length() > 256) throw new BusinessException("查询关键词最多 256 个字符");
+        RegulationSearch search = RegulationSearch.of(keyword, lawType);
+        var page = JdbcPages.select(db, Regulation.class, pageParam, """
+                r.*, (SELECT COUNT(*) FROM regulation_article a WHERE a.regulation_id=r.id) AS article_count
+                """, search.scope(), search.order(), search.params());
+        List<Regulation> records = page.getList();
+        labelEditions(records);
+        if (!records.isEmpty() && (!search.terms().isEmpty() || !search.numbers().isEmpty())) {
+            List<Long> ids = records.stream().map(Regulation::getId).toList();
+            var hits = matchArticles(ids, search.terms(), search.numbers());
+            for (Regulation r : records) r.setMatchArticles(hits.getOrDefault(r.getId(), List.of()));
         }
-
-        // 2) 分页查询
-        QueryWrapper<Regulation> qw = new QueryWrapper<>();
-        if (hitIds != null) {
-            if (hitIds.isEmpty()) {
-                return PageResult.of(Collections.emptyList(), 0L, pageParam.getPage(), pageParam.getSize());
-            }
-            qw.in("id", hitIds);
-        }
-        if (lawType != null && !lawType.isBlank()) {
-            qw.eq("law_type", lawType);
-        }
-        qw.orderByDesc("publish_date").orderByDesc("id");
-        long total = regulationMapper.selectCount(qw);
-        Page<Regulation> page = regulationMapper.selectPage(
-                new Page<>(pageParam.getPage(), pageParam.getSize()), qw);
-        List<Regulation> records = page.getRecords();
-
-        if (!records.isEmpty()) {
-            List<Long> ids = records.stream().map(Regulation::getId).collect(Collectors.toList());
-            Map<Long, Long> countMap = new HashMap<>();
-            // 用 selectMaps 取聚合
-            for (Map<String, Object> row : articleMapper.selectMaps(new QueryWrapper<RegulationArticle>()
-                    .select("regulation_id", "count(*) as cnt")
-                    .in("regulation_id", ids)
-                    .groupBy("regulation_id"))) {
-                Object rid = row.get("regulation_id");
-                Object c = row.get("cnt");
-                if (rid != null) {
-                    countMap.put(((Number) rid).longValue(), c == null ? 0L : ((Number) c).longValue());
-                }
-            }
-            for (Regulation r : records) {
-                r.setArticleCount(countMap.getOrDefault(r.getId(), 0L));
-            }
-            // 命中条文片段
-            if (!terms.isEmpty()) {
-                Map<Long, List<RegulationArticle>> hits = matchArticles(ids, terms);
-                for (Regulation r : records) {
-                    r.setMatchArticles(hits.getOrDefault(r.getId(), Collections.emptyList()));
-                }
-            }
-        }
-
-        return PageResult.of(records, total, (int) page.getCurrent(), (int) page.getSize());
+        return page;
     }
 
-    /** 空白分词 */
-    private List<String> splitTerms(String keyword) {
-        if (keyword == null || keyword.isBlank()) {
-            return Collections.emptyList();
-        }
-        return Arrays.stream(keyword.trim().split("[\\s,，、;；]+"))
-                .filter(t -> !t.isBlank())
-                .map(this::escapeLike)
-                .collect(Collectors.toList());
-    }
-
-    /** 转义 LIKE 通配符 */
-    private String escapeLike(String s) {
-        return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
-    }
-
-    /** 单个关键词命中的法规 id：标题/关键词/摘要，或任意条文正文 */
-    private Set<Long> matchRegulationIds(String term) {
-        Set<Long> ids = new HashSet<>();
-        for (Regulation r : regulationMapper.selectList(new LambdaQueryWrapper<Regulation>()
-                .select(Regulation::getId)
-                .like(Regulation::getTitle, term)
-                .or().like(Regulation::getKeywords, term)
-                .or().like(Regulation::getContent, term))) {
-            ids.add(r.getId());
-        }
-        for (RegulationArticle a : articleMapper.selectList(new LambdaQueryWrapper<RegulationArticle>()
-                .select(RegulationArticle::getRegulationId)
-                .like(RegulationArticle::getContent, term))) {
-            if (a.getRegulationId() != null) {
-                ids.add(a.getRegulationId());
-            }
-        }
-        return ids;
-    }
-
-    /** 某法规命中的条文片段（命中任一关键词，最多3条） */
-    private Map<Long, List<RegulationArticle>> matchArticles(List<Long> regulationIds, List<String> terms) {
+    /** A numbered search must show the requested article, not other provisions citing it. */
+    private Map<Long, List<RegulationArticle>> matchArticles(List<Long> regulationIds, List<String> terms,
+                                                              List<String> numbers) {
         Map<Long, List<RegulationArticle>> result = new HashMap<>();
         LambdaQueryWrapper<RegulationArticle> aw = new LambdaQueryWrapper<>();
         aw.in(RegulationArticle::getRegulationId, regulationIds);
-        aw.and(w -> {
-            boolean first = true;
-            for (String t : terms) {
-                if (first) {
-                    w.like(RegulationArticle::getContent, t);
-                    first = false;
-                } else {
-                    w.or().like(RegulationArticle::getContent, t);
-                }
-            }
-        });
+        if (!numbers.isEmpty()) {
+            aw.in(RegulationArticle::getArticleNo, numbers);
+        } else {
+            aw.and(w -> {
+                for (String term : terms) w.or().apply("LOCATE({0}, content) > 0", term);
+            });
+        }
         // 只取号与正文，浅列；按法规分组后截取前3
         for (RegulationArticle a : articleMapper.selectList(aw
                 .select(RegulationArticle::getRegulationId, RegulationArticle::getArticleNo, RegulationArticle::getContent)
@@ -153,19 +75,50 @@ public class RegulationService {
         return result;
     }
 
-    private Set<Long> intersect(Set<Long> a, Set<Long> b) {
-        Set<Long> out = new HashSet<>(a);
-        out.retainAll(b);
-        return out;
+    // Never rewrite the saved legal status or bookmarked text when another edition is published.
+    private void labelEditions(List<Regulation> rows) {
+        if (rows.isEmpty()) return;
+        var byId = rows.stream().collect(java.util.stream.Collectors.toMap(Regulation::getId, r -> r));
+        db.query("""
+                SELECT r.id,
+                   CASE
+                     WHEN r.effective_date > DATE_FORMAT(DATE_ADD(UTC_TIMESTAMP(),INTERVAL 8 HOUR),'%Y-%m-%d')
+                       THEN '尚未施行'
+                     WHEN r.source_url LIKE 'https://flk.npc.gov.cn/detail?id=%' AND EXISTS (
+                       SELECT 1 FROM regulation n WHERE n.title=r.title AND n.publish_date>r.publish_date
+                       AND n.source_url LIKE 'https://flk.npc.gov.cn/detail?id=%'
+                       AND n.effective_date<>'' AND n.effective_date<=DATE_FORMAT(DATE_ADD(UTC_TIMESTAMP(),INTERVAL 8 HOUR),'%Y-%m-%d')
+                     ) THEN '历史版本'
+                     WHEN EXISTS (SELECT 1 FROM library_sync_item s
+                         WHERE s.source_url=r.source_url AND s.state='changed') THEN '效力已变更'
+                   END AS edition_label
+                FROM regulation r WHERE r.id IN (:ids)
+                """, Map.of("ids", byId.keySet()), (org.springframework.jdbc.core.RowCallbackHandler)
+                rs -> byId.get(rs.getLong("id")).setEditionLabel(rs.getString("edition_label")));
+    }
+
+    private Regulation findStatute(String name) {
+        // Avoid mapping a historical title such as 合同法 to 劳动合同法, or picking an arbitrary edition.
+        String title = name.strip().replace('〈', '《').replace('〉', '》');
+        List<Regulation> matches = regulationMapper.selectList(new LambdaQueryWrapper<Regulation>()
+                .select(Regulation::getId, Regulation::getTitle, Regulation::getStatus)
+                .in(Regulation::getTitle, title, "中华人民共和国" + title));
+        labelEditions(matches);
+        var eligible = matches.stream().filter(r -> r.getEditionLabel() == null)
+                .filter(r -> r.getStatus() == null || !r.getStatus().matches(".*(失效|废止|历史版本|尚未施行).*"))
+                .toList();
+        return eligible.size() == 1 ? eligible.get(0) : null;
     }
 
     public Regulation getById(Long id) {
-        return regulationMapper.selectById(id);
+        Regulation result = regulationMapper.selectById(id);
+        if (result != null) labelEditions(List.of(result));
+        return result;
     }
 
     /** 法规详情（含全部条文） */
     public Regulation getDetail(Long id) {
-        Regulation regulation = regulationMapper.selectById(id);
+        Regulation regulation = getById(id);
         if (regulation != null) {
             regulation.setArticles(listArticles(id));
         }
@@ -173,18 +126,19 @@ public class RegulationService {
     }
 
     public List<RegulationArticle> listArticles(Long regulationId) {
-        return articleMapper.selectList(
+        List<RegulationArticle> articles = articleMapper.selectList(
                 new LambdaQueryWrapper<RegulationArticle>()
                         .eq(RegulationArticle::getRegulationId, regulationId)
                         .orderByAsc(RegulationArticle::getId));
+        // Upgraded articles retain bookmarked IDs, which are independent of their legal order.
+        articles.sort(Comparator.comparingInt(a -> ArticleNumber.order(a.getArticleNo())));
+        return articles;
     }
 
     // ---------- 法条引用解析（案例判决依据 → 法规库条文联动） ----------
 
-    private static final Pattern LAW_REF = Pattern.compile("《([^》]+)》");
-    private static final Pattern ART_REF =
-            Pattern.compile("第[0-9〇零一二三四五六七八九十百千]{1,12}条(?:之[一二三四五六七八九十]+)?");
-    private static final Pattern ART_TAIL = Pattern.compile("第[一二三四五六七八九十]+(?:款|项|目)$");
+    private static final Pattern LAW_REF = Pattern.compile("《((?:[^《》]|《[^《》]*》)+)》");
+    private static final Pattern ART_REF = ArticleNumber.REFERENCE;
 
     /**
      * 解析一段"判决依据/法条引用"文本，返回可跳转的条文列表。
@@ -199,7 +153,7 @@ public class RegulationService {
         Matcher lm = LAW_REF.matcher(quote);
         String prevLaw = null;
         int prevEnd = 0;
-        while (lm.find()) {
+        while (out.size() < 40 && lm.find()) {
             if (prevLaw != null) {
                 resolveSegment(out, prevLaw, quote.substring(prevEnd, lm.start()));
             }
@@ -218,18 +172,10 @@ public class RegulationService {
 
     private void resolveSegment(List<Map<String, Object>> out, String lawName, String seg) {
         if (seg == null) return;
-        Regulation reg = regulationMapper.selectOne(
-                new LambdaQueryWrapper<Regulation>().eq(Regulation::getTitle, lawName)
-                        .last("limit 1"));
-        if (reg == null) {
-            // 标题不完全一致时退化为 LIKE 兜底
-            reg = regulationMapper.selectOne(
-                    new LambdaQueryWrapper<Regulation>().like(Regulation::getTitle, lawName)
-                            .last("limit 1"));
-        }
+        Regulation reg = findStatute(lawName);
         Matcher am = ART_REF.matcher(seg);
         Set<String> seen = new LinkedHashSet<>();
-        while (am.find()) {
+        while (out.size() < 40 && am.find()) {
             String no = am.group();
             if (!seen.add(no)) continue;
             addRef(out, lawName, reg, no);
@@ -237,17 +183,18 @@ public class RegulationService {
     }
 
     private void addRef(List<Map<String, Object>> out, String lawName, Regulation reg, String no) {
-        String clean = ART_TAIL.matcher(no).replaceFirst("");
+        ArticleNumber number = ArticleNumber.query(no).number();
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("lawTitle", lawName);
         item.put("articleNo", no);
         if (reg != null) {
             item.put("regulationId", reg.getId());
-            RegulationArticle art = articleMapper.selectOne(
+            List<RegulationArticle> matches = articleMapper.selectList(
                     new LambdaQueryWrapper<RegulationArticle>()
                             .eq(RegulationArticle::getRegulationId, reg.getId())
-                            .eq(RegulationArticle::getArticleNo, clean)
-                            .last("limit 1"));
+                            .in(RegulationArticle::getArticleNo, number == null ? List.of(no) : number.variants())
+                            .last("LIMIT 2"));
+            RegulationArticle art = matches.size() == 1 ? matches.get(0) : null;
             if (art != null) {
                 item.put("matched", true);
                 item.put("content", art.getContent());
@@ -264,6 +211,7 @@ public class RegulationService {
     private void resolveWithoutBook(List<Map<String, Object>> out, String quote) {
         String[] lines = quote.split("[；;，,、\n]+");
         for (String seg : lines) {
+            if (out.size() >= 40) break;
             String trimmed = seg.trim();
             if (trimmed.isEmpty()) continue;
             // 找"第X条"前的名称片段
@@ -272,13 +220,10 @@ public class RegulationService {
             String namePart = trimmed.substring(0, am0.start()).trim();
             if (namePart.length() < 2 || namePart.length() > 40) continue;
             namePart = namePart.replaceAll("^依据|根据|依照|按照", "").trim();
-            Regulation reg = regulationMapper.selectOne(
-                    new LambdaQueryWrapper<Regulation>()
-                            .like(Regulation::getTitle, namePart)
-                            .or().like(Regulation::getKeywords, namePart)
-                            .last("limit 1"));
+            Regulation reg = findStatute(namePart);
             if (reg == null) continue;
             for (String no : extractArticleNos(trimmed, namePart.length())) {
+                if (out.size() >= 40) break;
                 addRef(out, reg.getTitle(), reg, no);
             }
         }
@@ -498,7 +443,7 @@ public class RegulationService {
         return a;
     }
 
-    private static final Pattern ARTICLE_HEAD = Pattern.compile("^(第[一二三四五六七八九十百零0-9〇]+条(?:之[一二三四五六七八九十]+)?)(?=[\\s\u3000。，、：:；;．.~～-]|$)");
+    private static final Pattern ARTICLE_HEAD = Pattern.compile("^(第[一二三四五六七八九十百千零0-9〇]+条(?:之[一二三四五六七八九十]+)?)(?=[\\s\u3000。，、：:；;．.~～-]|$)");
 
     /** 全文文本切条：仅当一行以"第X条"开头时视为新条文，避免正文中"第X条"引用被误切 */
     private List<RegulationArticle> splitArticles(String text) {

@@ -73,6 +73,7 @@ async function page(getDetail, search = async () => ({ total: 0 }), query = {}) 
     '@/utils/device': { useMobile: () => ({ value: false }) },
     '@/utils/regulation': regulation,
     '@/utils/searchQuery': searchQuery,
+    '@/components/LibraryFreshness.vue': { default: {} },
     '@/components/SavedSearches.vue': { default: {} },
     '@/views/c/research/ResearchEditor.vue': { default: {} },
     '@/api': { regulationApi: { getDetail, search } },
@@ -80,7 +81,8 @@ async function page(getDetail, search = async () => ({ total: 0 }), query = {}) 
   const module = new vm.SourceTextModule(`${source}\nexport {
     openDetail, openById, closeDetail, detail, allArticles, highlightedId,
     activeIdx, detailLoading, detailError, referenceNotice, fetchCounts, stats, detailSource,
-    restoreSearchQuery, applySearch, applySavedSearch, onPageChange, keyword, lawType, page, activeTerms, load, list, total, loading, returnToCases
+    restoreSearchQuery, applySearch, applySavedSearch, onPageChange, keyword, lawType, page, activeTerms, load, list, total, loading, returnToCases,
+    articleKeyword, filteredArticles, loadError, retryList
   }`, { context })
   await module.link(name => {
     const exports = mocks[name]
@@ -244,4 +246,48 @@ test('reusing a saved regulation search replaces draft conditions and starts on 
   assert.equal(requests[0].lawType, '司法解释')
   assert.equal(requests[0].page, 1)
   assert.equal(p.route.query.keyword, '合同')
+})
+
+test('numbered queries open the matching article and distinguish inserted articles in the directory', async () => {
+  const articles = [
+    { id: 7, articleNo: '第七条', content: '条文内容' },
+    { id: 8, articleNo: '第七条之一', content: '插入条文' },
+    { id: 9, articleNo: '第八条', content: '第七条的引用' },
+  ]
+  const law = { id: 13, title: '示例法', matchArticles: [articles[1]] }
+  const p = await page(async () => ({ ...law, articles }))
+  p.keyword.value = '示例法第7条之1'
+  await p.applySearch()
+  await p.openDetail(law)
+  assert.equal(p.highlightedId.value, 8)
+  assert.equal(p.activeIdx.value, 1)
+  for (const [value, id] of [['７', 7], ['第七条', 7], ['7条之1', 8], ['引用', 9]]) {
+    p.articleKeyword.value = value
+    assert.equal(p.filteredArticles.value.length, 1)
+    assert.equal(p.filteredArticles.value[0].id, id)
+  }
+  p.keyword.value = '《示例法》'
+  await p.applySearch()
+  await p.openDetail(law)
+  assert.equal(p.highlightedId.value, null)
+  assert.equal(p.filteredArticles.value.length, 3)
+})
+
+test('a failed regulation search is retriable and distinct from a valid empty result', async () => {
+  const calls = []
+  const p = await page(async () => ({}), async ({ keyword }) => {
+    if (keyword) {
+      calls.push(keyword)
+      if (calls.length === 1) throw new Error('offline')
+    }
+    return { list: [], total: 0 }
+  })
+  p.keyword.value = '民法典第577条'
+  await p.applySearch()
+  assert.equal(p.loadError.value, true)
+  p.keyword.value = '尚未提交'
+  await p.retryList()
+  assert.deepEqual(calls, ['民法典第577条', '民法典第577条'])
+  assert.equal(p.loadError.value, false)
+  assert.equal(p.total.value, 0)
 })

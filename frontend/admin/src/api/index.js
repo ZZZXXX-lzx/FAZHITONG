@@ -1,5 +1,10 @@
 import request from './request'
 
+export const profileReviewApi = {
+  list: (kind, params) => request.get('/user/profile-reviews/' + kind, { params }),
+  detail: (kind, id) => request.get('/user/profile-reviews/' + kind + '/' + id),
+}
+
 export const userApi = {
   list: (params) => request.get('/user/list', { params }),
   getById: (id) => request.get(`/user/${id}`),
@@ -25,14 +30,14 @@ export const lawyerApi = {
   list: (params) => request.get('/user/lawyer/list', { params }),
   getByUserId: (userId) => request.get(`/user/lawyer/info/${userId}`),
   submit: (data) => request.post('/user/lawyer/submit', data),
-  audit: (id, status, revision) => request.post(`/user/lawyer/audit/${id}`, null, { params: { status, revision } }),
+  audit: (id, status, revision, remark) => request.post(`/user/lawyer/audit/${id}`, { remark }, { params: { status, revision } }),
 }
 
 export const enterpriseApi = {
   list: (params) => request.get('/user/enterprise/list', { params }),
   getByUserId: (userId) => request.get(`/user/enterprise/info/${userId}`),
   submit: (data) => request.post('/user/enterprise/submit', data),
-  audit: (id, status, revision) => request.post(`/user/enterprise/audit/${id}`, null, { params: { status, revision } }),
+  audit: (id, status, revision, remark) => request.post(`/user/enterprise/audit/${id}`, { remark }, { params: { status, revision } }),
 }
 
 export const documentApi = {
@@ -50,6 +55,11 @@ export const consultationApi = {
   getById: (id) => request.get(`/consultation/${id}`),
   pending: (params) => request.get('/consultation/pending', { params }),
   answer: (id, _lawyerId, answer) => request.post(`/consultation/${id}/answer`, { answer }),
+}
+
+export const libraryApi = {
+  status: () => request.get('/case/library/status'),
+  sync: () => request.post('/case/library/sync'),
 }
 
 export const caseApi = {

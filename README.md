@@ -2,9 +2,13 @@
 
 法智通为个人、律师和企业提供法规与案例检索、咨询、文书起草、客户及案件管理、合同审查和合规台账。管理端负责用户与资质审核、内容维护、反馈处理和运营统计。
 
-当前版本为 **1.0.2**。本版在[工作台与检索升级](docs/upgrade-next.md)基础上新增案件工作台、办案清单、合同履约、研究资料夹和法规缺项检查。运行前，请按[1.0.2 升级与回退说明](docs/upgrade-matters.md)迁移并校验数据库，同时更新管理端和服务端。
+**[法智通 v1.0.3](docs/upgrade-1.0.3.md)**　[案例检索和法律法规](docs/research-library.md)支持自动更新，内置 5,714 个公开案例和 1,442 份法规等资料。
 
-[1.0.1 历史升级记录](docs/upgrade-1.0.1.md) · [部署说明](fazhitong-docs/09-deployment.html) · [产品路线](docs/product-upgrade-roadmap.md)
+[消息中心与审核补正](docs/upgrade-1.0.3.md)已接入[统一日程](docs/upgrade-agenda.md)。点门户右上角铃铛，可查看业务答复、跟进委托、定位单条待办或履约、延后未来事项的提醒。律师与企业可按资料版本核对审核意见，修改后重新提交。
+
+从 [v1.0.2](https://github.com/ZZZXXX-lzx/FAZHITONG/tree/v1.0.2) 升级请先在备份副本中迁移数据库、检查结构并导入资料，再同步更新门户、后台与服务端。当前标准库有 56 张表，包含日程、资料更新、审核记录与个人提醒设置。
+
+[1.0.2 案件、履约与研究资料](docs/upgrade-matters.md) · [工作台与检索升级](docs/upgrade-next.md) · [1.0.1 历史升级记录](docs/upgrade-1.0.1.md) · [部署说明](fazhitong-docs/09-deployment.html) · [产品路线](docs/product-upgrade-roadmap.md)
 
 ## 本地启动
 
@@ -25,6 +29,8 @@ python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 
 ### 2. 准备数据库
 
+**案例与法规**随新库初始化导入 5,714 个公开案例、1,442 份法规等资料和 62,556 条编号正文。此功能在原版或日程版的基础上另增 3 张同步表。通过 `scripts/dev.py` 启动服务后，默认每 12 小时检查 9 个官方栏目。管理员可在“法规管理”或“内容管理”的案例页立即检查。收录范围、结构迁移、数据保护和独立部署见[资料库说明](docs/research-library.md)。
+
 **新库**运行以下命令。脚本遇到非空库会停止。若要额外导入模拟律师和案例，在初始化命令末尾加 `--demo`。
 
 ```sh
@@ -32,11 +38,12 @@ python3 scripts/database.py init
 python3 scripts/database.py check
 ```
 
-**已有 1.0、1.0.1 或上一轮工作台数据库**请先停写、备份并在副本验证，再运行以下命令。不要逐个重放历史 SQL。旧版曾共用企业编号，迁移不会把归属不明的记录分给新账号。请阅读[历史资料处理](docs/upgrade-1.0.1.md#历史资料处理)。
+**已有 1.0、1.0.1、1.0.2 或中间开发版本的数据库**请先停写、备份并在副本验证，再运行以下命令。不要逐个重放历史 SQL。旧版曾共用企业编号，迁移不会把归属不明的记录分给新账号。请阅读[历史资料处理](docs/upgrade-1.0.1.md#历史资料处理)。
 
 ```sh
 python3 scripts/database.py migrate
 python3 scripts/database.py check
+python3 scripts/database.py library
 ```
 
 ### 3. 安装前端依赖并运行
@@ -77,15 +84,16 @@ npm --prefix frontend/pc-portal test
 npm --prefix electron-app test
 ```
 
-前端测试覆盖门户与后台。下列集成和浏览器用例会创建账号、模板、合同等数据，并临时修改平台展示名称。**仅在独立、可丢弃的测试库执行**。先关闭外部模型，启动测试服务及两个站点，再在测试终端通过环境变量提供 `FZT_TEST_ADMIN_PASSWORD`。浏览器使用本机 Chrome。若另行安装了 Playwright Chromium，可设置 `PLAYWRIGHT_CHANNEL=chromium`。调整了端口时请在测试终端导出相应的 `PC_PORTAL_PORT`、`ADMIN_PORT`、`GATEWAY_PORT`。
+前端测试覆盖门户与后台。下列集成和浏览器用例会创建账号、模板、合同等数据，并临时修改平台展示名称。**仅在独立、可丢弃的测试库执行**。先关闭外部模型，设置 `LIBRARY_SYNC_ENABLED=false` 停用测试期间的联网更新，启动测试服务及两个站点，再在测试终端通过环境变量提供 `FZT_TEST_ADMIN_PASSWORD`。浏览器使用本机 Chrome。若另行安装了 Playwright Chromium，可设置 `PLAYWRIGHT_CHANNEL=chromium`。调整了端口时请在测试终端导出相应的 `PC_PORTAL_PORT`、`ADMIN_PORT`、`GATEWAY_PORT`。
 
 ```sh
 npm --prefix frontend/e2e ci --ignore-scripts
 FZT_TEST_MODE=isolated python3 scripts/integration_test.py
+FZT_TEST_MODE=isolated python3 scripts/inbox_test.py
 FZT_TEST_MODE=isolated npm --prefix frontend/e2e test
 ```
 
-PowerShell 可先运行 `$env:FZT_TEST_MODE = "isolated"`，然后单独执行上述两个测试命令。
+PowerShell 可先运行 `$env:FZT_TEST_MODE = "isolated"`，然后分别执行上述三条测试命令。
 
 ## 项目结构
 

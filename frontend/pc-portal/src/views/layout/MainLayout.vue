@@ -12,8 +12,8 @@
         </nav>
         <div v-if="user.isLoggedIn" class="account">
           <router-link v-if="workspace" :to="workspace.path" class="workspace">{{ workspace.title }}</router-link>
-          <router-link to="/notifications" aria-label="消息中心" class="alerts">
-            <el-badge :value="app.unread" :hidden="!app.unread" :max="99">
+          <router-link :to="inboxLink" aria-label="消息中心" :title="inboxTitle" class="alerts">
+            <el-badge :value="app.unread" :hidden="!app.inboxReady || !(app.unread || app.due)" :is-dot="!app.unread" :type="app.unread ? 'danger' : 'warning'" :max="99">
               <el-icon :size="21"><Bell /></el-icon>
             </el-badge>
           </router-link>
@@ -26,6 +26,7 @@
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item command="/mine">个人中心</el-dropdown-item>
+                <el-dropdown-item command="/agenda">我的日程</el-dropdown-item>
                 <el-dropdown-item command="/research">研究资料夹</el-dropdown-item>
                 <el-dropdown-item v-if="workspace" :command="workspace.path">{{ workspace.title }}</el-dropdown-item>
                 <el-dropdown-item command="/feedback">意见反馈</el-dropdown-item>
@@ -64,7 +65,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/store/user'
 import { useAppStore } from '@/store/app'
 import { Bell, ArrowDown, House, ChatDotRound, Grid, User } from '@element-plus/icons-vue'
-import { notificationApi } from '@/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -93,15 +93,26 @@ function openItem(key) {
   } else router.push(key)
 }
 
-watch(() => user.token, async (token, previous, onCleanup) => {
-  app.unread = 0
+const inboxLink = computed(() => app.inboxReady && !app.unread && app.due
+  ? { name: 'Notifications', query: { tab: 'reminders' } } : '/notifications')
+const inboxTitle = computed(() => app.inboxReady
+  ? '未读消息 ' + app.unread + ' 条，今日及逾期提醒 ' + app.due + ' 项'
+  : '消息中心')
+
+watch(() => user.token, (token, previous, onCleanup) => {
+  app.resetInbox()
   if (!token || !user.userInfo.userId) return
-  let current = true
-  onCleanup(() => { current = false })
-  try {
-    const unread = await notificationApi.unreadCount(user.userInfo.userId)
-    if (current) app.unread = unread || 0
-  } catch { /* Keep navigation available while the inbox is offline. */ }
+  const refresh = () => { if (!document.hidden && user.token === token) app.refreshInbox() }
+  const timer = window.setInterval(refresh, 60000)
+  document.addEventListener('visibilitychange', refresh)
+  window.addEventListener('pageshow', refresh)
+  onCleanup(() => {
+    clearInterval(timer)
+    document.removeEventListener('visibilitychange', refresh)
+    window.removeEventListener('pageshow', refresh)
+    app.resetInbox()
+  })
+  refresh()
 }, { immediate: true })
 </script>
 

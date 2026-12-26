@@ -10,6 +10,7 @@
         <el-button type="primary" @click="openRegDialog(null)">新增法规</el-button>
       </div>
     </div>
+    <LibraryUpdates @updated="fetchList" />
     <div class="quality" aria-label="法规录入情况">
       <button v-for="[code, label, key] in issues" :key="code" type="button" :aria-pressed="issue === code"
         @click="selectIssue(code)">
@@ -210,6 +211,7 @@
 </template>
 
 <script setup>
+import LibraryUpdates from './LibraryUpdates.vue'
 import { UploadFilled } from '@element-plus/icons-vue'
 import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -234,7 +236,7 @@ function typeTag(t) {
 
 const issues = [
   ['ALL', '全部法规', 'total'], ['SOURCE', '缺原文链接', 'missingSource'], ['STATUS', '缺效力状态', 'missingStatus'],
-  ['AUTHORITY', '缺制定机关', 'missingAuthority'], ['ARTICLES', '尚无条文', 'noArticles'],
+  ['AUTHORITY', '缺制定机关', 'missingAuthority'], ['ARTICLES', '未分条记录', 'noArticles'],
 ]
 const issue = ref('ALL'), counts = ref(null), failed = ref(false)
 let requestId = 0, typing, drawerRequest = 0

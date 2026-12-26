@@ -1,5 +1,8 @@
 package com.fazhitong.consultation.service;
 
+import com.fazhitong.common.db.BusinessNotice;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import com.fazhitong.common.security.CurrentUser;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import java.util.Set;
@@ -19,6 +22,8 @@ import java.time.LocalDateTime;
 @Service
 @RequiredArgsConstructor
 public class ConsultationService {
+
+    private final JdbcTemplate db;
 
     private static final String LEGAL_SYSTEM_PROMPT =
             "你是一位专业的中国法律顾问。请用简洁、通俗的中文回答用户的法律问题，"
@@ -87,6 +92,7 @@ public class ConsultationService {
         return false;
     }
 
+    @Transactional
     public Consultation answer(Long id, Long lawyerId, String answer) {
         if (answer == null || answer.isBlank() || answer.length() > 10000) {
             throw new BusinessException("回复内容须为 1 到 10000 字");
@@ -103,7 +109,9 @@ public class ConsultationService {
                 .set(Consultation::getStatus, 1)
                 .set(Consultation::getAnswerTime, LocalDateTime.now()));
         if (changed != 1) throw new BusinessException(409, "咨询已被回复或不在待回复队列，请刷新");
-        return consultationMapper.selectById(id);
+        Consultation result = consultationMapper.selectById(id);
+        BusinessNotice.CONSULT_REPLIED.send(db, result.getUserId(), id);
+        return result;
     }
 
     public PageResult<Consultation> listByUser(Long userId, PageParam pageParam) {

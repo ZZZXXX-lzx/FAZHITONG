@@ -51,13 +51,14 @@ const busy = ref(false), loading = ref(false), failed = ref(false)
 const localItem = computed(() => props.localItems.find(item => item.id === selected.value))
 const clean = filters => readSearchState(filters || {}, props.fields).filters
 const canSave = computed(() => Object.keys(clean(props.filters)).length > 0)
-const labels = { keyword: '关键词', causeName: '案由', courtName: '法院', courtLevel: '法院层级', lawArticle: '法条', caseYear: '年份', lawType: '法规类型' }
+const sources = { guidance: '最高法指导性案例', court: '最高法典型案例', procuratorial: '最高检指导性案例', spp: '最高检典型案例' }
+const labels = { sourceType: '来源', keyword: '关键词', causeName: '案由', courtName: '法院', courtLevel: '法院层级', lawArticle: '法条', caseYear: '年份', lawType: '法规类型' }
 const levels = { BASE: '基层', INTERMEDIATE: '中级', HIGH: '高级', SUPREME: '最高' }
 let active = true, sequence = 0
 
 function describe(filters) {
   return Object.entries(clean(filters)).map(([field, value]) =>
-    labels[field] + ' ' + (field === 'courtLevel' ? levels[value] : value)).join(' · ')
+    labels[field] + ' ' + (field === 'courtLevel' ? levels[value] : field === 'sourceType' ? sources[value] : value)).join(' · ')
 }
 
 function toggle() {

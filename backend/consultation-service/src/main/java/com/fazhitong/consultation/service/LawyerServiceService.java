@@ -1,5 +1,8 @@
 package com.fazhitong.consultation.service;
 
+import com.fazhitong.common.db.BusinessNotice;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import com.fazhitong.common.security.CurrentUser;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -23,6 +26,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class LawyerServiceService {
 
+    private final JdbcTemplate db;
+
     private final LawyerServiceMapper lawyerServiceMapper;
     private final LawyerServicePriceMapper lawyerServicePriceMapper;
     private final LawyerInfoMapper lawyerInfoMapper;
@@ -30,6 +35,7 @@ public class LawyerServiceService {
     /**
      * 委托创建(默认status=0)
      */
+    @Transactional
     public LawyerService create(LawyerService lawyerService) {
         if (lawyerService.getLawyerId() == null || !lawyerInfoMapper.isAvailable(lawyerService.getLawyerId())) {
             throw new BusinessException("请选择已通过审核的律师");
@@ -43,6 +49,7 @@ public class LawyerServiceService {
         lawyerService.setAcceptTime(null);
         lawyerService.setFinishTime(null);
         lawyerServiceMapper.insert(lawyerService);
+        BusinessNotice.ASSIGNED.send(db, lawyerService.getLawyerId(), lawyerService.getId());
         return lawyerService;
     }
 
@@ -80,13 +87,16 @@ public class LawyerServiceService {
      */
     public LawyerService getById(Long id, CurrentUser user) {
         LawyerService record = lawyerServiceMapper.selectById(id);
-        if (record == null || (!user.isAdmin() && !user.id().equals(record.getUserId())
-                && !user.id().equals(record.getLawyerId()))) {
+        if (record == null) throw new BusinessException(404, "委托不存在");
+        if (user.isAdmin() || user.id().equals(record.getUserId())) return record;
+        // A link in an old notice must obey the same current approval as the received list.
+        if (!user.id().equals(record.getLawyerId()) || !lawyerInfoMapper.isAvailable(user.id())) {
             throw new BusinessException(404, "委托不存在");
         }
         return record;
     }
 
+    @Transactional
     public LawyerService accept(Long id, Long lawyerId, String lawyerRemark) {
         if (lawyerRemark != null && lawyerRemark.length() > 500) throw new BusinessException("留言最多 500 个字符");
         return change(id, assigned(lawyerId, 0)
@@ -95,16 +105,19 @@ public class LawyerServiceService {
                 .set(LawyerService::getAcceptTime, LocalDateTime.now()));
     }
 
+    @Transactional
     public LawyerService startWork(Long id, Long lawyerId) {
         return change(id, assigned(lawyerId, 1).set(LawyerService::getStatus, 2));
     }
 
+    @Transactional
     public LawyerService finish(Long id, Long lawyerId) {
         return change(id, assigned(lawyerId, 2)
                 .set(LawyerService::getStatus, 3)
                 .set(LawyerService::getFinishTime, LocalDateTime.now()));
     }
 
+    @Transactional
     public LawyerService cancel(Long id, Long userId) {
         return change(id, new LambdaUpdateWrapper<LawyerService>()
                 .eq(LawyerService::getUserId, userId)
@@ -122,7 +135,16 @@ public class LawyerServiceService {
         if (lawyerServiceMapper.update(null, update.eq(LawyerService::getId, id)) != 1) {
             throw new BusinessException(409, "委托不存在或状态已变化，请刷新");
         }
-        return lawyerServiceMapper.selectById(id);
+        LawyerService result = lawyerServiceMapper.selectById(id);
+        var notice = switch (result.getStatus()) {
+            case 1 -> BusinessNotice.ACCEPTED;
+            case 2 -> BusinessNotice.STARTED;
+            case 3 -> BusinessNotice.FINISHED;
+            case 5 -> BusinessNotice.CANCELLED;
+            default -> throw new IllegalStateException("未知委托状态");
+        };
+        notice.send(db, result.getStatus() == 5 ? result.getLawyerId() : result.getUserId(), id);
+        return result;
     }
 
     /**

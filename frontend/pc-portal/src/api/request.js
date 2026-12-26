@@ -24,7 +24,7 @@ request.interceptors.response.use(
   (response) => {
     const res = response.data
     if (res.code !== 0) {
-      ElMessage.error(res.msg || '请求失败')
+      if (!response.config?.quiet) ElMessage.error(res.msg || '请求失败')
       return Promise.reject(new Error(res.msg))
     }
     return res.data
@@ -44,7 +44,7 @@ request.interceptors.response.use(
       store.logout()
       ElMessage.error('登录已过期，请重新登录')
       if (router.currentRoute.value.path !== '/login') router.replace('/login')
-    } else {
+    } else if (!error.config?.quiet) {
       ElMessage.error(error.response?.data?.msg || error.message || '网络错误')
     }
     return Promise.reject(error)

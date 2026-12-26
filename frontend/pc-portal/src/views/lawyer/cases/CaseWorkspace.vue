@@ -2,7 +2,9 @@
   <div class="workspace">
     <nav aria-label="案件导航" class="fzt-actions">
       <router-link to="/lawyer">律师工作台</router-link><span>／</span>
-      <router-link :to="{ path: '/lawyer/cases', query: route.query }">案件管理</router-link><span>／</span>
+      <router-link v-if="route.query.from === 'agenda'" :to="backToAgenda(route.query)">我的日程</router-link>
+      <router-link v-else :to="{ path: '/lawyer/cases', query: route.query }">案件管理</router-link>
+      <span>／</span>
       <span>案件工作台</span>
     </nav>
     <CaseFile v-if="valid && user.token && user.userInfo.userId" :key="scope" :case-id="Number(route.params.id)" />
@@ -12,6 +14,7 @@
 
 <script setup>
 import { computed } from 'vue'
+import { backToAgenda } from '@/utils/agenda'
 import { useRoute } from 'vue-router'
 import { useUserStore } from '@/store/user'
 import CaseFile from './CaseFile.vue'

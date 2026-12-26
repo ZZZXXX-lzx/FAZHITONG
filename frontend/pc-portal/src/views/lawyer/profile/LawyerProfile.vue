@@ -9,7 +9,8 @@
     </div>
     <div class="fzt-panel" v-loading="loading">
       <div v-if="failed">资料加载失败 <el-button link type="primary" @click="load">重试</el-button></div>
-      <el-form v-else :model="form" label-position="top" @submit.prevent="save">
+      <el-form v-else :disabled="loading || saving" :model="form" label-position="top" @submit.prevent="save">
+        <ProfileReviews kind="LAWYER" :profile-id="profileId" :revision="form.revision" :status="status" />
         <el-form-item label="执业证号" required>
           <el-input v-model.trim="form.practiceCertNo" maxlength="64" placeholder="仅用于资料审核，不在律师大厅公开" />
         </el-form-item>
@@ -30,6 +31,7 @@
 </template>
 
 <script setup>
+import ProfileReviews from '../../../../../shared/ProfileReviews.vue'
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/store/user'
@@ -39,13 +41,14 @@ const user = useUserStore()
 const empty = { practiceCertNo: '', lawFirm: '', specialty: '', yearsExp: 0, description: '' }
 const form = ref({ ...empty })
 const saved = ref('')
-const status = ref(null)
+const status = ref(null), profileId = ref(null)
 const loading = ref(true)
 const failed = ref(false)
 const saving = ref(false)
 const changed = computed(() => JSON.stringify(form.value) !== saved.value || status.value === -1)
 
 function apply(info) {
+  profileId.value = info?.id
   status.value = info?.status
   form.value = Object.fromEntries(Object.entries(empty).map(([key, fallback]) => [key, info?.[key] ?? fallback]))
   form.value.revision = info?.revision
