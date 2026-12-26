@@ -30,7 +30,7 @@
     <div class="doc-header">
       <span class="kicker">DOC 09 · Deployment</span>
       <h1>部署文档</h1>
-      <p class="meta">法智通 1.1.0 · 本地运行、数据库升级、构建发布与验收</p>
+      <p class="meta">法智通 1.0.1 · 本地运行、数据库升级、构建发布与验收</p>
     </div>
 
     <h2>准备环境</h2>
@@ -108,7 +108,7 @@ npm --prefix frontend/pc-portal run build
 npm --prefix frontend/admin run build
 python3 scripts/dev.py start --preview</code></pre>
     <h3>部署到同一台主机</h3>
-    <p>从 <code>backend/各模块/target/</code> 取出网关和七个业务服务的可执行 JAR，例如 <code>backend/contract-service/target/contract-service-1.1.0.jar</code>。分别托管 Java 进程并通过运行环境注入配置。直接启动 JAR 时，请自行提供环境变量，根目录的 <code>.env</code> 由 Python 脚本读取。</p>
+    <p>从 <code>backend/各模块/target/</code> 取出网关和七个业务服务的可执行 JAR，例如 <code>backend/contract-service/target/contract-service-1.0.1.jar</code>。分别托管 Java 进程并通过运行环境注入配置。直接启动 JAR 时，请自行提供环境变量，根目录的 <code>.env</code> 由 Python 脚本读取。</p>
     <p>分别将 <code>frontend/pc-portal/dist/</code> 与 <code>frontend/admin/dist/</code> 的 Web 构建产物部署到两个站点的根目录。由反向代理处理 HTTPS，将 <code>/api/</code> 的请求连同原始路径转发到网关，其他页面路由回退到各站点的 <code>index.html</code>。用 <code>CORS_ALLOWED_ORIGINS</code> 列出实际允许的来源，包含协议与非默认端口，多个来源用逗号分隔。</p>
     <div class="note warn">本版默认绑定 <code>127.0.0.1</code>，网关按本机回环地址访问业务服务。对外仅公开所需的 HTTPS 入口，单独限制后台访问。跨主机或多容器部署还需调整网关路由和网络隔离策略，直接改动 <code>BIND_ADDRESS</code> 无法完成这项配置。</div>
 
@@ -130,7 +130,7 @@ FZT_TEST_MODE=isolated npm --prefix frontend/e2e test</code></pre>
       </table>
     </div>
 
-    <footer>部署文档 · 法智通工程文档集 · 1.1.0</footer>
+    <footer>部署文档 · 法智通工程文档集 · 1.0.1</footer>
   </main>
 </body>
 </html>

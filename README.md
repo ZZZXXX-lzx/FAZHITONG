@@ -1,8 +1,8 @@
-# 法智通法律服务平台 1.1.0
+# 法智通法律服务平台 1.0.1
 
 法智通为个人、律师和企业提供法规与案例检索、咨询、文书起草、客户及案件管理、合同审查和合规台账。管理端负责用户与资质审核、内容维护、反馈处理和运营统计。
 
-[升级和回滚说明](docs/upgrade-1.1.md) · [部署说明](fazhitong-docs/09-deployment.html) · [产品路线](docs/product-upgrade-roadmap.md)
+[升级和回滚说明](docs/upgrade-1.0.1.md) · [部署说明](fazhitong-docs/09-deployment.html) · [产品路线](docs/product-upgrade-roadmap.md)
 
 ## 本地启动
 
@@ -30,7 +30,7 @@ python3 scripts/database.py init
 python3 scripts/database.py check
 ```
 
-**已有 1.0 库**请先停写、备份并在副本验证，再运行以下命令。不要逐个重放历史 SQL。旧版曾共用企业编号，迁移不会把归属不明的记录分给新账号。请阅读[历史资料处理](docs/upgrade-1.1.md#历史资料处理)。
+**已有 1.0 库**请先停写、备份并在副本验证，再运行以下命令。不要逐个重放历史 SQL。旧版曾共用企业编号，迁移不会把归属不明的记录分给新账号。请阅读[历史资料处理](docs/upgrade-1.0.1.md#历史资料处理)。
 
 ```sh
 python3 scripts/database.py migrate
@@ -92,7 +92,7 @@ PowerShell 可先运行 `$env:FZT_TEST_MODE = "isolated"`，然后单独执行�
 | `backend/` | Java 17、Spring Boot 4.1.4、Spring Cloud 2025.1.6、MyBatis-Plus 3.5.19、JJWT 0.13.0 |
 | `frontend/pc-portal/`、`frontend/admin/` | Vue 3、Vite 8、Element Plus、Pinia、Vue Router |
 | `frontend/shared/`、`frontend/tests/`、`frontend/e2e/` | 两端主题和登录回跳逻辑、页面脚本测试、Playwright 验收用例 |
-| `electron-app/`、`frontend/pc-portal/android/` | Electron 桌面应用和 Capacitor Android 工程，详见[客户端说明](docs/upgrade-1.1.md#桌面和移动客户端) |
+| `electron-app/`、`frontend/pc-portal/android/` | Electron 桌面应用和 Capacitor Android 工程，详见[客户端说明](docs/upgrade-1.0.1.md#桌面和移动客户端) |
 | `scripts/`、`docs/` | 启动、结构校验与迁移、集成测试、SQL 和升级记录 |
 
 | 服务 | 默认端口 | 环境变量 |
@@ -103,4 +103,4 @@ PowerShell 可先运行 `$env:FZT_TEST_MODE = "isolated"`，然后单独执行�
 | 文书 / 咨询 | 8083 / 8084 | `DOCUMENT_PORT` / `CONSULTATION_PORT` |
 | 合同 / 案例 / 支付 | 8085 / 8086 / 8087 | `CONTRACT_PORT` / `CASE_PORT` / `PAYMENT_PORT` |
 
-前端通过同源 `/api` 调用网关。默认各服务只监听回环地址。外部模型、电子签章、支付等服务的接入和验收边界见[升级说明](docs/upgrade-1.1.md)。
+前端通过同源 `/api` 调用网关。默认各服务只监听回环地址。外部模型、电子签章、支付等服务的接入和验收边界见[升级说明](docs/upgrade-1.0.1.md)。
