@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
+import * as highlight from '../pc-portal/src/utils/highlight.js'
 import * as searchQuery from '../pc-portal/src/utils/searchQuery.js'
 
 // Execute the real page script with isolated framework/API boundaries.
-async function page(searchApi, query = {}) {
+async function page(searchApi, query = {}, detail = {}) {
   const file = await readFile(new URL('../pc-portal/src/views/c/cases/CaseSearch.vue', import.meta.url), 'utf8')
   const source = file.match(/<script setup>([\s\S]*?)<\/script>/)[1]
   const context = vm.createContext({})
@@ -27,13 +28,15 @@ async function page(searchApi, query = {}) {
     },
     '@/utils/searchQuery': searchQuery,
     '@/components/SavedSearches.vue': { default: {} },
-    '@/utils/device': { isMobileDevice: () => false },
-    '@/api': { caseApi: { search: searchApi, stats: async () => ({}) }, regulationApi: {} },
+    '@/utils/highlight': highlight,
+    '@/utils/device': { useMobile: () => ({ value: false }) },
+    '@/store/user': { useUserStore: () => ({ isLoggedIn: true }) },
+    '@/api': { caseApi: { search: searchApi, stats: async () => ({}), ...detail }, regulationApi: detail },
   }
   const module = new vm.SourceTextModule(`${source}\nexport {
     search, onPageChange, clearAllFilters, removeFilter, applyExample,
     keyword, causeName, courtName, caseYear, courtLevel, lawArticle,
-    page, loading, cases, total, activeFilters, terms, restoreSearchQuery, loadResults, openRef
+    page, loading, cases, total, activeFilters, terms, restoreSearchQuery, loadResults, openRef, showDetail, currentCase, analyze, suggestion, lawRefs
   }`, { context })
   await module.link(name => {
     const exports = mocks[name]
@@ -194,4 +197,29 @@ test('opening a reference carries a return link to the exact case search', async
   assert.equal(p.navigations[0].path, '/regulations')
   assert.equal(p.navigations[0].query.fromCase, p.route.fullPath)
   assert.equal(p.navigations[0].query.article, '第十条')
+})
+
+test('case detail and AI responses cannot overwrite another case or its recorded basis', async () => {
+  const first = deferred(), oldAnalysis = deferred(), oldRefs = deferred()
+  const pageState = await page(null, {}, {
+    getById: id => id === 1 ? first.promise : Promise.resolve({ id, fullText: '案卷', judgmentBasis: String(id) }),
+    resolveRefs: basis => basis === '2' ? oldRefs.promise : Promise.resolve([{ lawTitle: basis }]),
+    analysis: id => id === 2 ? oldAnalysis.promise : Promise.resolve({ basis: '模型建议' }),
+  })
+  const slow = pageState.showDetail({ id: 1 })
+  await pageState.showDetail({ id: 2, score: 5 })
+  first.resolve({ id: 1 })
+  await slow
+  assert.equal(pageState.currentCase.value.id, 2)
+  assert.equal(pageState.currentCase.value.score, 5)
+  assert.equal(pageState.suggestion.value, null)
+  const analyzing = pageState.analyze()
+  await pageState.showDetail({ id: 3 })
+  await pageState.analyze()
+  oldRefs.resolve([{ lawTitle: '2' }])
+  oldAnalysis.resolve({ basis: '旧建议' })
+  await analyzing
+  assert.equal(pageState.suggestion.value.basis, '模型建议')
+  assert.equal(pageState.currentCase.value.judgmentBasis, '3')
+  assert.equal(pageState.lawRefs.value[0].lawTitle, '3')
 })

@@ -1,81 +1,67 @@
 <template>
-  <div>
-    <h2 style="margin-bottom:20px">系统配置</h2>
-    <el-card v-loading="loading">
-      <el-form label-width="140px" style="max-width:520px">
-        <el-form-item label="平台名称">
-          <el-input v-model="config.platformName" placeholder="显示在首页标题" />
-        </el-form-item>
-        <el-form-item label="客服电话">
-          <el-input v-model="config.servicePhone" placeholder="显示在帮助页" />
-        </el-form-item>
-        <el-form-item label="AI 模型选择">
-          <el-select v-model="config.aiModel" placeholder="全局大模型选型">
-            <el-option label="DeepSeek" value="deepseek" />
-            <el-option label="通义千问" value="qwen" />
-            <el-option label="文心一言" value="ernie" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="开启注册方式">
-          <el-checkbox-group v-model="config.registerMethods">
-            <el-checkbox label="phone">手机号注册</el-checkbox>
-            <el-checkbox label="email">邮箱注册</el-checkbox>
-          </el-checkbox-group>
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" :loading="saving" @click="saveConfig">保存配置</el-button>
-        </el-form-item>
-      </el-form>
-    </el-card>
-  </div>
+  <div class="fzt-heading"><div><h1>系统配置</h1><p>管理用户端公开展示的名称和联系方式</p></div></div>
+  <section class="fzt-panel" v-loading="loading">
+    <div v-if="failed">读取配置失败 <el-button link type="primary" @click="load">重新加载</el-button></div>
+    <el-form v-else label-position="top" :model="config" @submit.prevent="save" :disabled="loading || saving">
+      <el-form-item label="平台名称" required>
+        <el-input v-model.trim="config.platform_name" maxlength="64" show-word-limit />
+        <p class="fzt-sub">显示在门户导航栏、登录页和浏览器标题中。</p>
+      </el-form-item>
+      <el-form-item label="客服电话">
+        <el-input v-model.trim="config.service_phone" maxlength="32" placeholder="留空则隐藏客服电话" clearable />
+        <p class="fzt-sub">公开显示在门户页脚。仅填写可对外公开的电话。</p>
+      </el-form-item>
+      <div class="fzt-actions">
+        <el-button type="primary" native-type="submit" :disabled="!config.platform_name || !changed" :loading="saving">保存配置</el-button>
+        <el-button :disabled="!changed" @click="reset">撤销修改</el-button>
+      </div>
+    </el-form>
+  </section>
 </template>
 
 <script setup>
-import { reactive, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { userApi } from '@/api'
 import { ElMessage } from 'element-plus'
 
-const loading = ref(false)
+const config = ref({})
+const saved = ref({})
+const loading = ref(true)
 const saving = ref(false)
-const config = reactive({
-  platformName: '法智通法律服务平台',
-  servicePhone: '400-xxx-xxxx',
-  aiModel: 'deepseek',
-  registerMethods: ['phone'],
-})
+const failed = ref(false)
+const changed = computed(() => config.value.platform_name !== saved.value.platform_name
+  || config.value.service_phone !== saved.value.service_phone)
 
-async function loadConfig() {
+function reset() {
+  config.value = { ...saved.value }
+}
+
+async function load() {
   loading.value = true
   try {
-    const map = await userApi.systemConfig()
-    if (map.platform_name) config.platformName = map.platform_name
-    if (map.service_phone) config.servicePhone = map.service_phone
-    if (map.ai_model) config.aiModel = map.ai_model
-    if (map.register_methods) {
-      try {
-        config.registerMethods = JSON.parse(map.register_methods)
-      } catch {}
-    }
-  } catch { /* 拦截器已提示 */ } finally {
-    loading.value = false
-  }
+    const values = await userApi.systemConfig()
+    saved.value = { platform_name: values.platform_name || '法智通', service_phone: values.service_phone || '' }
+    reset()
+    failed.value = false
+  } catch { failed.value = true }
+  finally { loading.value = false }
 }
 
-async function saveConfig() {
+async function save() {
+  if (saving.value || loading.value || !changed.value || !config.value.platform_name) return
   saving.value = true
   try {
-    await userApi.saveSystemConfig({
-      platform_name: config.platformName,
-      service_phone: config.servicePhone,
-      ai_model: config.aiModel,
-      register_methods: JSON.stringify(config.registerMethods),
-    })
-    ElMessage.success('保存成功，配置已生效')
-    await loadConfig()
-  } catch { /* 拦截器已提示 */ } finally {
-    saving.value = false
-  }
+    await userApi.saveSystemConfig(config.value)
+    saved.value = { ...config.value }
+    ElMessage.success('已保存，重新加载门户即可查看')
+  } catch { /* 请求失败时保留输入以便重试。 */ }
+  finally { saving.value = false }
 }
 
-onMounted(() => loadConfig())
+onMounted(load)
 </script>
+
+<style scoped>
+.el-form { max-width: 520px; }
+.fzt-sub { line-height: 1.6; margin-top: 6px; }
+</style>

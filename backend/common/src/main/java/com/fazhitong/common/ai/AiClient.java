@@ -1,9 +1,9 @@
 package com.fazhitong.common.ai;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -55,7 +55,7 @@ public final class AiClient {
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl() + "/chat/completions"))
-                    .timeout(Duration.ofSeconds(120))
+                    .timeout(Duration.ofSeconds(25))
                     .header("Content-Type", "application/json")
                     .header("Authorization", "Bearer " + apiKey())
                     .POST(HttpRequest.BodyPublishers.ofString(MAPPER.writeValueAsString(body)))
@@ -67,8 +67,11 @@ public final class AiClient {
             }
             JsonNode root = MAPPER.readTree(response.body());
             JsonNode content = root.path("choices").path(0).path("message").path("content");
-            String text = content.isMissingNode() ? null : content.asText(null);
+            String text = content.isMissingNode() ? null : content.asString(null);
             return (text == null || text.isBlank()) ? null : text.trim();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
         } catch (Exception e) {
             return null;
         }
@@ -79,7 +82,7 @@ public final class AiClient {
     }
 
     private static String baseUrl() {
-        return env("AI_BASE_URL", "https://api.deepseek.com/v1");
+        return env("AI_BASE_URL", "https://api.deepseek.com/v1").replaceAll("/+$", "");
     }
 
     private static String model() {

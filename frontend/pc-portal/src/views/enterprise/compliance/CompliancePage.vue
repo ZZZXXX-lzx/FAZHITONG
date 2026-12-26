@@ -38,7 +38,7 @@
 
     <!-- 问卷作答 -->
     <template v-if="answering">
-      <el-card v-for="(d, di) in domains" :key="d.domain" class="domain-block" shadow="never">
+      <el-card v-for="d in domains" :key="d.domain" class="domain-block" shadow="never">
         <template #header>
           <div class="domain-header">
             <strong>{{ d.name }}</strong>
@@ -47,10 +47,10 @@
         </template>
         <div v-for="q in d.questions" :key="q.id" class="question-item">
           <div class="question-content">{{ q.content }}</div>
-          <el-radio-group v-model="q.answer" @change="onAnswer(d, q)">
-            <el-radio-button label="YES">是</el-radio-button>
-            <el-radio-button label="NO">否</el-radio-button>
-            <el-radio-button label="NA">不适用</el-radio-button>
+          <el-radio-group v-model="q.answer">
+            <el-radio-button value="YES">是</el-radio-button>
+            <el-radio-button value="NO">否</el-radio-button>
+            <el-radio-button value="NA">不适用</el-radio-button>
           </el-radio-group>
         </div>
       </el-card>
@@ -63,21 +63,16 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { complianceApi } from '@/api'
-import { useUserStore } from '@/store/user'
 
-const userStore = useUserStore()
 const domains = ref([])
 const answering = ref(false)
 const report = ref(null)
 const saving = ref(false)
 const submitting = ref(false)
 
-function enterpriseId() {
-  return userStore.userInfo?.enterpriseId || 1
-}
 
 function levelText(level) {
   if (level === 'LOW') return '低风险'
@@ -100,7 +95,7 @@ function answeredCount(d) {
 
 onMounted(async () => {
   try {
-    report.value = await complianceApi.report(enterpriseId())
+    report.value = await complianceApi.report()
   } catch {
     // 无历史报告，直接进入问卷
     report.value = null
@@ -111,13 +106,9 @@ onMounted(async () => {
 })
 
 async function startAnswer() {
-  const data = await complianceApi.questions(enterpriseId())
+  const data = await complianceApi.questions()
   domains.value = data.domains || []
   answering.value = true
-}
-
-function onAnswer() {
-  // 前端即时状态，提交时统一持久化
 }
 
 function collectAnswers() {
@@ -133,9 +124,11 @@ function collectAnswers() {
 }
 
 async function saveDraft() {
+  if (saving.value || submitting.value) return
+  if (!collectAnswers().length) return ElMessage.warning('请先填写问卷')
   saving.value = true
   try {
-    await complianceApi.submitAnswers({ enterpriseId: enterpriseId(), answers: collectAnswers(), submit: false })
+    await complianceApi.submitAnswers({ answers: collectAnswers(), submit: false })
     ElMessage.success('草稿已保存')
   } catch {
     ElMessage.error('保存失败，请稍后重试')
@@ -145,14 +138,20 @@ async function saveDraft() {
 }
 
 async function submitReport() {
-  const unanswered = collectAnswers().length
-  if (unanswered === 0) {
-    ElMessage.warning('请至少作答一道题后再提交')
+  if (saving.value || submitting.value) return
+  const answers = collectAnswers()
+  const unanswered = domains.value.reduce((sum, d) => sum + d.questions.length, 0) - answers.length
+  if (unanswered > 0) {
+    ElMessage.warning('请完成剩余 ' + unanswered + ' 道题，或先保存草稿')
+    return
+  }
+  if (!answers.some(q => q.answer !== 'NA')) {
+    ElMessage.warning('至少需有一道适用的问题')
     return
   }
   submitting.value = true
   try {
-    const res = await complianceApi.submitAnswers({ enterpriseId: enterpriseId(), answers: collectAnswers(), submit: true })
+    const res = await complianceApi.submitAnswers({ answers, submit: true })
     report.value = res.report
     answering.value = false
     ElMessage.success('报告生成成功')
@@ -172,7 +171,7 @@ async function submitReport() {
 
 .report-overview { margin-bottom: 24px; }
 .overview-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
-.total-score { font-size: 40px; font-weight: 700; color: #1a56db; line-height: 1; margin-bottom: 8px; }
+.total-score { font-size: 40px; font-weight: 700; color: var(--green); line-height: 1; margin-bottom: 8px; }
 .total-score span { font-size: 16px; font-weight: 400; color: #666; margin-left: 4px; }
 .domain-grid { margin-top: 16px; }
 .domain-card { background: #f5f7fa; border-radius: 8px; padding: 16px; text-align: center; }

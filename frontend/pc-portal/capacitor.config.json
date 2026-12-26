@@ -1,0 +1,9 @@
+{
+  "appId": "com.fazhitong.app",
+  "appName": "法智通",
+  "webDir": "dist/mobile",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  }
+}

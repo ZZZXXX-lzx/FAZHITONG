@@ -1,5 +1,6 @@
 package com.fazhitong.casemgt.controller;
 
+import com.fazhitong.common.security.Access;
 import com.fazhitong.casemgt.entity.Regulation;
 import com.fazhitong.casemgt.entity.RegulationArticle;
 import com.fazhitong.casemgt.service.RegulationService;
@@ -16,6 +17,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.List;
 
+@Access(Access.Level.ADMIN)
 @RestController
 @RequestMapping("/case/regulation")
 @RequiredArgsConstructor
@@ -23,6 +25,7 @@ public class RegulationController {
 
     private final RegulationService regulationService;
 
+    @Access(Access.Level.PUBLIC)
     @GetMapping("/search")
     public ApiResult<PageResult<Regulation>> search(
             @RequestParam(required = false) String keyword,
@@ -31,21 +34,25 @@ public class RegulationController {
         return ApiResult.success(regulationService.search(keyword, lawType, pageParam));
     }
 
+    @Access(Access.Level.PUBLIC)
     @GetMapping("/{id}")
     public ApiResult<Regulation> getById(@PathVariable Long id) {
         return ApiResult.success(regulationService.getById(id));
     }
 
+    @Access(Access.Level.PUBLIC)
     @GetMapping("/{id}/detail")
     public ApiResult<Regulation> detail(@PathVariable Long id) {
         return ApiResult.success(regulationService.getDetail(id));
     }
 
+    @Access(Access.Level.PUBLIC)
     @GetMapping("/{id}/articles")
     public ApiResult<List<RegulationArticle>> articles(@PathVariable Long id) {
         return ApiResult.success(regulationService.listArticles(id));
     }
 
+    @Access(Access.Level.PUBLIC)
     @GetMapping("/resolve")
     public ApiResult<List<java.util.Map<String, Object>>> resolveRefs(@RequestParam String quote) {
         return ApiResult.success(regulationService.resolveRefs(quote));

@@ -41,13 +41,13 @@ async function workspace(overrides = {}, manage = false, query = {}, confirm = a
     'vue-router': { useRoute: () => route, useRouter: () => ({ replace: async value => { route.query = value.query }, push: value => navigations.push(value) }) },
     '@/utils/searchQuery': searchQuery,
     '@/store/user': { useUserStore: () => user },
-    '@/api': { consultationApi: api },
+    '@/api': { consultationApi: api, userApi: { lawyer: api.profile } },
     'element-plus': { ElMessageBox: { confirm }, ElMessage: Object.fromEntries(['success', 'warning', 'error'].map(kind => [kind, text => messages.push({ kind, text })])) },
   }
-  const names = manage === 'clients' ? `load, search, changePage, searchCases, keyword, page, total, clients,
+  const names = manage === 'clients' ? `load, search, changePage, searchCases, linkedCases, keyword, page, total, clients,
     loadError, loading, openCreate, openEdit, form, save, saving, showDialog, remove, deletingIds` : manage ? `load, loadClients, loadStats, clientTotal, stats, filterStatus, keyword, cases,
     search, changePage, page, total, loadError, loading, openCreate, openEdit, form, save, saving,
-    showDialog, transition, busyIds` : `loadOverview, loadConsultations, refresh, statCards,
+    showDialog, transition, busyIds, options, findClients, useClient, clearClient` : `loadOverview, loadConsultations, refresh, statCards,
     caseStats, recentCases, clientTotal, overviewError, recentError, consultTab, consultPage, consultList,
     consultError, consultLoading, watchTab, changeConsultPage, handleAnswer, answerContent, submitAnswer,
     answerSubmitting, answerDialog, handleView, detailItem, detailDialog`
@@ -446,4 +446,38 @@ test('client load failures can be retried and name-based case searches retain th
   p.searchCases(p.clients.value[0])
   assert.equal(p.navigations[0].path, '/lawyer/cases')
   assert.equal(p.navigations[0].query.keyword, '北京公司')
+})
+
+test('linked cases are scoped by client ID even if names coincide', async () => {
+  const clients = await workspace({}, 'clients')
+  clients.linkedCases({ id: 17, clientName: '同名' })
+  const target = clients.navigations[0]
+  assert.equal(target.path, '/lawyer/cases')
+  assert.equal(target.query.clientId, '17')
+  const cases = await workspace({}, true, { ...target.query, keyword: '合同', page: '2' })
+  await cases.load()
+  assert.equal(cases.calls[0].args[0].clientId, '17')
+  await cases.clearClient()
+  assert.equal(cases.route.query.clientId, undefined)
+  assert.equal(cases.route.query.keyword, '合同')
+  assert.equal(cases.page.value, 1)
+})
+
+test('client lookup keeps the selected client, drops stale responses and clears on account change', async () => {
+  const delayed = deferred()
+  const cases = await workspace({ clientList: ({ keyword }) => keyword === 'old' ? delayed.promise : { list: [{ id: 8, clientName: '张三' }] } }, true)
+  cases.openEdit({ caseName: '案件', clientId: 7, clientName: '原客户' })
+  const pending = cases.findClients('old')
+  await cases.findClients('张三')
+  delayed.resolve({ list: [{ id: 9, clientName: '旧响应' }] })
+  await pending
+  assert.deepEqual(Array.from(cases.options.value, item => item.id), [7, 8])
+  cases.form.clientId = 8
+  cases.useClient(8)
+  assert.equal(cases.form.clientName, '张三')
+  cases.user.token = 'b'
+  cases.user.userInfo = { userId: 22 }
+  for (const callback of cases.watches) await callback()
+  assert.equal(cases.form.clientId, null)
+  assert.equal(cases.options.value.length, 0)
 })

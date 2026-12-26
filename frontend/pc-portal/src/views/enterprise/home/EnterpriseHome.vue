@@ -1,130 +1,141 @@
 <template>
-  <div class="enterprise-home">
-    <div class="page-header">
-      <h2>企业工作台</h2>
-      <p>企业法律合规管理 · 全链条法务支持</p>
+  <div class="workspace">
+    <div class="fzt-heading">
+      <div><h1>企业工作台</h1><p>管理合同、合规与企业法律事务</p></div>
+      <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
     </div>
+    <section class="stats" v-loading="loading">
+      <router-link v-for="[key, label, to] in stats" :key="key" :to="to">
+        <span>{{ label }}</span><strong>{{ summary?.[key] ?? '—' }}</strong>
+      </router-link>
+    </section>
 
-    <!-- 数据概览 -->
-    <div class="stat-grid" v-loading="loading">
-      <el-card v-for="s in stats" :key="s.label" shadow="never" class="stat-card">
-        <div class="stat-num" :style="{ color: s.color }">{{ s.value }}</div>
-        <div class="stat-label">{{ s.label }}</div>
-      </el-card>
+    <div class="columns">
+      <section class="fzt-panel">
+        <h2>法务管理</h2>
+        <div class="tools">
+          <router-link v-for="item in enterpriseServices" :key="item.path" :to="item.path">
+            <el-icon :size="24"><component :is="item.icon" /></el-icon>
+            <div><strong>{{ item.title }}</strong><p class="fzt-sub">{{ item.desc }}</p></div>
+          </router-link>
+        </div>
+        <div class="extra">
+          <router-link to="/consultation">法律咨询</router-link>
+          <router-link to="/templates">合同模板</router-link>
+          <router-link to="/lawyers">找律师</router-link>
+        </div>
+      </section>
+      <section class="fzt-panel">
+        <div class="fzt-heading"><h2>企业资料</h2>
+          <el-tag v-if="profile" :type="profile.status === 1 ? 'success' : profile.status === -1 ? 'danger' : 'warning'">
+            {{ profile.status === 1 ? '已认证' : profile.status === -1 ? '已驳回' : '待审核' }}
+          </el-tag>
+        </div>
+        <div v-if="profileFailed">资料加载失败 <el-button link type="primary" @click="load">重试</el-button></div>
+        <div v-else-if="profile" class="info">
+          <strong>{{ profile.enterpriseName }}</strong>
+          <div v-for="[key, name] in fields.slice(1)" :key="key"><small>{{ name }}</small>{{ profile[key] || '—' }}</div>
+        </div>
+        <div v-else-if="!loading" class="fzt-sub">尚未提交企业资料。填写名称与统一社会信用代码后，可提交平台审核。</div>
+        <el-button v-if="!loading && !profileFailed" type="primary" plain @click="open">{{ profile ? '修改企业资料' : '完善企业资料' }}</el-button>
+      </section>
     </div>
-
-    <!-- 功能入口 -->
-    <el-row :gutter="24">
-      <el-col :xs="24" :sm="12" :md="8" v-for="item in enterpriseFeatures" :key="item.title">
-        <el-card class="feature-card" shadow="hover" @click="$router.push(item.path)">
-          <div class="feature-icon">{{ item.icon }}</div>
-          <h3>{{ item.title }}</h3>
-          <p>{{ item.desc }}</p>
-        </el-card>
-      </el-col>
-    </el-row>
-
-    <!-- 企业信息 -->
-    <el-card style="margin-top:24px">
-      <template #header><strong>企业信息</strong></template>
-      <el-descriptions :column="2">
-        <el-descriptions-item label="企业名称">{{ enterprise.name || '未设置' }}</el-descriptions-item>
-        <el-descriptions-item label="认证状态">
-          <el-tag :type="enterprise.verified ? 'success' : 'warning'">{{ enterprise.verified ? '已认证' : '待认证' }}</el-tag>
-        </el-descriptions-item>
-        <el-descriptions-item label="统一社会信用代码">{{ enterprise.creditCode || '-' }}</el-descriptions-item>
-        <el-descriptions-item label="企业规模">{{ enterprise.scale || '-' }}</el-descriptions-item>
-      </el-descriptions>
-      <el-button type="primary" style="margin-top:16px">完善企业信息</el-button>
-    </el-card>
+    <el-dialog v-model="editing" title="企业资料" width="530px" :close-on-click-modal="false">
+      <el-form label-position="top">
+        <el-form-item v-for="[key, name, max, required] in fields" :key="key" :label="name" :required="!!required">
+          <el-input v-model.trim="form[key]" :maxlength="max" />
+        </el-form-item>
+      </el-form>
+      <p class="fzt-sub">每次提交后，企业资料将重新进入审核流程。</p>
+      <template #footer><el-button @click="editing = false">取消</el-button><el-button type="primary" :loading="saving" @click="submit">提交审核</el-button></template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { contractApi } from '@/api'
+import { onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { Refresh } from '@element-plus/icons-vue'
+import { enterpriseServices } from '@/config/services'
 import { useUserStore } from '@/store/user'
+import { contractApi, userApi } from '@/api'
 
-const userStore = useUserStore()
-
-const enterprise = ref({
-  name: '示例科技有限公司',
-  verified: false,
-  creditCode: '91110108MA****',
-  scale: '小型企业',
-})
-
-const contracts = ref([])
-const ipTotal = ref(0)
-const reviewPending = ref(0)
-const investmentTotal = ref(0)
+const user = useUserStore()
 const loading = ref(false)
-
-const enterpriseFeatures = [
-  { icon: '📄', title: '合同管理', desc: '合同全生命周期管理，智能审查风险', path: '/enterprise/contracts' },
-  { icon: '🔍', title: '合规体检', desc: 'AI智能扫描企业法律风险', path: '/enterprise/compliance' },
-  { icon: '⚖️', title: '知识产权', desc: '商标、专利、著作权台账管理', path: '/enterprise/ip' },
-  { icon: '💰', title: '投融资管理', desc: '融资轮次与对外投资台账', path: '/enterprise/investment' },
-  { icon: '🔎', title: '法律审核', desc: '合同、文件、合规事项审核', path: '/enterprise/legal-review' },
-  { icon: '💬', title: '企业咨询', desc: '专属律师团队，不限次咨询', path: '/consultation' },
-  { icon: '📋', title: '合同模板', desc: '企业专属合同模板库', path: '/templates' },
+const saving = ref(false)
+const editing = ref(false)
+const profile = ref(null)
+const profileFailed = ref(false)
+const form = ref({})
+const summary = ref(null)
+const stats = [
+  ['contracts', '合同总数', '/enterprise/contracts'], ['pendingSign', '待签署', '/enterprise/contracts?status=PENDING_SIGN'],
+  ['ipTotal', '知识产权', '/enterprise/ip'], ['pending', '待审核事项', '/enterprise/legal-review'],
+  ['investments', '投融资记录', '/enterprise/investment'],
+]
+const fields = [
+  ['enterpriseName', '企业名称', 128, true], ['creditCode', '统一社会信用代码', 64, true],
+  ['enterpriseScale', '企业规模', 32], ['contactName', '联系人', 64], ['contactPhone', '联系电话', 20],
 ]
 
-const stats = computed(() => [
-  { label: '合同总数', value: contracts.value.length, color: '#1a56db' },
-  { label: '待签署合同', value: contracts.value.filter(c => c.status === 'PENDING_SIGN').length, color: '#e6a23c' },
-  { label: '知识产权', value: ipTotal.value, color: '#0d9488' },
-  { label: '法律审核待办', value: reviewPending.value, color: '#7c3aed' },
-  { label: '投融资轮次', value: investmentTotal.value, color: '#be185d' },
-])
-
-function enterpriseId() {
-  return userStore.userInfo?.enterpriseId || 1
-}
-
-onMounted(loadStats)
-
-async function loadStats() {
+async function load() {
+  if (loading.value) return
   loading.value = true
-  try {
-    const eid = enterpriseId()
-    const [c, ip, lr, inv] = await Promise.all([
-      contractApi.enterpriseList({ enterpriseId: eid, page: 1, size: 100 }),
-      contractApi.ipList({ enterpriseId: eid, page: 1, size: 1 }),
-      contractApi.legalReviewList({ enterpriseId: eid, page: 1, size: 100 }),
-      contractApi.investmentList({ enterpriseId: eid, page: 1, size: 1 }),
-    ])
-    contracts.value = c.list || []
-    ipTotal.value = ip.total || 0
-    reviewPending.value = (lr.list || []).filter(r => r.status === 'PENDING' || r.status === 'REVIEWING').length
-    investmentTotal.value = inv.total || 0
-  } catch {
-    // 统计加载失败不阻塞页面
-  } finally {
-    loading.value = false
-  }
+  const [stats, data] = await Promise.allSettled([contractApi.summary(), userApi.enterprise(user.userInfo.userId)])
+  summary.value = stats.value
+  profileFailed.value = data.status === 'rejected'
+  profile.value = data.value
+  loading.value = false
 }
+function open() {
+  form.value = Object.fromEntries(fields.map(([key]) => [key, profile.value?.[key] || '']))
+  editing.value = true
+}
+async function submit() {
+  if (saving.value) return
+  if (!form.value.enterpriseName || !form.value.creditCode) return ElMessage.warning('请填写企业名称与统一社会信用代码')
+  saving.value = true
+  try {
+    profile.value = await userApi.submitEnterprise({ ...form.value, revision: profile.value?.revision })
+    ElMessage.success('已提交企业资料，等待审核')
+    editing.value = false
+  } catch { /* Keep edits available. */ }
+  finally { saving.value = false }
+}
+onMounted(load)
 </script>
 
 <style scoped>
-.enterprise-home { max-width: 1200px; margin: 0 auto; padding: 32px 20px; }
-.page-header { margin-bottom: 24px; }
-.page-header h2 { font-size: 24px; }
-.page-header p { color: #666; }
-.stat-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 16px;
-  margin-bottom: 20px;
+.workspace { width: min(1200px, calc(100% - 48px)); margin: 30px auto 46px; }
+.stats { display: grid; grid-template-columns: repeat(5, 1fr); background: linear-gradient(110deg, #083d37, #086254); color: white; padding: 28px 0; border-radius: 16px; margin-bottom: 22px; }
+.stats a { padding: 0 26px; color: #cde4dd; font-size: 14px; }
+.stats a + a { border-left: 1px solid #ffffff30; }
+.stats a:hover { color: #f5d79d; }
+.stats strong { display: block; font-size: 32px; color: white; font-weight: 560; margin-top: 5px; line-height: 1.2; }
+.stats a:nth-child(2) strong { color: #f5d79d; }
+.columns { display: grid; grid-template-columns: 2fr 1fr; gap: 22px; align-items: start; }
+h2 { font-size: 19px; }
+.tools { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 22px 0; }
+.tools a { display: flex; gap: 14px; align-items: center; padding: 18px; border: 1px solid var(--line); border-radius: 12px; }
+.tools a:hover { border-color: var(--green); background: #f9fcfa; }
+.tools strong { color: var(--ink); }
+.tools p { margin-top: 4px; }
+.extra { display: flex; gap: 20px; border-top: 1px solid var(--line); padding-top: 16px; font-size: 14px; }
+.info { font-size: 14px; overflow-wrap: anywhere; }
+.info strong { font-size: 17px; }
+.info small { display: block; color: var(--muted); margin: 12px 0 3px; }
+.columns .el-button { margin-top: 18px; }
+@media(max-width: 860px) {
+  .columns { grid-template-columns: 1fr; gap: 16px; }
+  .stats a { padding: 0 16px; }
 }
-.stat-card { text-align: center; }
-.stat-num { font-size: 26px; font-weight: 700; }
-.stat-label { color: #999; font-size: 13px; margin-top: 6px; }
-.feature-card { text-align: center; padding: 24px 16px; cursor: pointer; margin-bottom: 20px; }
-.feature-icon { font-size: 40px; margin-bottom: 12px; }
-.feature-card h3 { font-size: 16px; margin-bottom: 4px; }
-.feature-card p { color: #999; font-size: 13px; }
-@media (max-width: 768px) {
-  .stat-grid { grid-template-columns: repeat(2, 1fr); }
+@media(max-width: 620px) {
+  .workspace { width: calc(100% - 28px); margin-top: 18px; }
+  .stats { grid-template-columns: repeat(3, 1fr); gap: 18px 0; padding: 18px 0; }
+  .stats a { font-size: 13px; }
+  .stats strong { font-size: 25px; }
+  .tools { gap: 10px; }
+  .tools a { flex-direction: column; align-items: start; padding: 13px; gap: 8px; }
+  .tools p { font-size: 12px; }
 }
 </style>

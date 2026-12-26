@@ -1,11 +1,9 @@
 -- ============================================================
 -- 法智通法律服务平台 - 文书模板与分类扩展
 -- 执行: mysql> source d:/FAZHITONG/docs/seed-templates.sql
--- 说明: 先清空旧模板（占位符格式已统一为 ${变量}），再写入分类与模板
+-- 说明: 仅供新库导入，保留旧模板。重复执行会产生重复记录
 -- ============================================================
 USE fazhitong;
-
-DELETE FROM `document_template`;
 
 -- 扩展文书分类
 INSERT IGNORE INTO `document_category` (`name`, `code`, `parent_id`, `sort`) VALUES

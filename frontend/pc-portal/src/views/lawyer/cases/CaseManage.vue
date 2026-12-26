@@ -29,10 +29,13 @@
           <el-button type="primary" @click="openCreate">新建案件</el-button>
         </div>
       </template>
+      <el-tag v-if="appliedFilters.clientId" closable @close="clearClient" style="margin-bottom: 14px">
+        关联客户 #{{ appliedFilters.clientId }} · {{ cases[0]?.clientName || '按编号筛选' }}
+      </el-tag>
       <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
       <el-button v-if="loadError" text type="primary" @click="load()">重试加载</el-button>
       <el-table :data="cases" stripe v-loading="loading" :empty-text="loadError ? '暂时无法加载案件' : '暂无符合条件的案件'">
-        <el-table-column prop="caseName" label="案件名称" />
+        <el-table-column prop="caseName" min-width="175" label="案件名称" />
         <el-table-column prop="clientName" label="当事人" width="150" />
         <el-table-column prop="caseType" label="案由" width="160" />
         <el-table-column label="状态" width="100">
@@ -40,7 +43,7 @@
             <el-tag :type="statusTag(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="220" fixed="right">
+        <el-table-column label="操作" width="215">
           <template #default="{ row }">
             <el-button size="small" :disabled="saving || busyIds.includes(row.id)" @click="openEdit(row)">编辑</el-button>
             <el-button v-if="row.status === 'IN_PROGRESS'" size="small" type="success" :loading="busyIds.includes(row.id)" @click="transition(row, 'CLOSE')">结案</el-button>
@@ -53,9 +56,17 @@
     </el-card>
 
     <el-dialog v-model="showDialog" :title="editingId ? '编辑案件' : '新建案件'" width="560px">
-      <el-form :model="form" :disabled="saving" label-width="100px">
-        <el-form-item label="案件名称"><el-input v-model="form.caseName" /></el-form-item>
-        <el-form-item label="当事人"><el-input v-model="form.clientName" /></el-form-item>
+      <el-form :model="form" :disabled="saving" label-position="top">
+        <el-form-item label="案件名称"><el-input v-model.trim="form.caseName" maxlength="200" /></el-form-item>
+        <el-form-item label="关联客户">
+          <el-select v-model="form.clientId" clearable filterable remote :remote-method="findClients" :loading="choosing"
+            placeholder="选填，可输入姓名或电话搜索" @visible-change="visible => visible && findClients('')" @change="useClient">
+            <el-option v-for="client in options" :key="client.id" :value="client.id" :label="client.clientName + ' · #' + client.id">
+              {{ client.clientName }} · #{{ client.id }}{{ client.phone ? ' · 尾号 ' + client.phone.slice(-4) : '' }}
+            </el-option>
+          </el-select>
+        </el-form-item>
+        <el-form-item label="当事人"><el-input v-model="form.clientName" maxlength="128" :disabled="!!form.clientId" /></el-form-item>
         <el-form-item label="案由">
           <el-input v-model="form.caseType" placeholder="如：合同纠纷、劳动争议..." />
         </el-form-item>
@@ -82,8 +93,14 @@ const userStore = useUserStore()
 const route = useRoute()
 const router = useRouter()
 const statuses = ['IN_PROGRESS', 'CLOSED', 'ARCHIVED']
-const searchFields = { keyword: null, status: statuses }
-const initial = readSearchState(route.query, searchFields)
+const searchFields = { keyword: null, status: statuses, clientId: null }
+function caseFilters(query) {
+  const state = readSearchState(query, searchFields)
+  const id = state.filters.clientId
+  if (!/^[1-9][0-9]*$/.test(id) || !Number.isSafeInteger(Number(id))) delete state.filters.clientId
+  return state
+}
+const initial = caseFilters(route.query)
 const appliedFilters = ref(initial.filters)
 const page = ref(initial.page)
 const total = ref(0)
@@ -98,7 +115,29 @@ const busyIds = ref([])
 const showDialog = ref(false)
 const saving = ref(false)
 const editingId = ref(null)
-const form = reactive({ caseName: '', clientName: '', caseType: '', description: '', remark: '' })
+const options = ref([])
+const choosing = ref(false)
+let lookup = 0
+async function findClients(value) {
+  const request = ++lookup, owner = lawyerId(), currentScope = scope.value
+  if (!owner) return
+  choosing.value = true
+  try {
+    const result = await consultationApi.clientList({ lawyerId: owner, page: 1, size: 20, keyword: value.trim() || undefined })
+    if (!active || request !== lookup || currentScope !== scope.value) return
+    const clients = result.list || []
+    const selected = options.value.find(client => client.id === form.clientId)
+    options.value = selected && !clients.some(c => c.id === selected.id) ? [selected, ...clients] : clients
+  } catch {
+    if (request === lookup) options.value = options.value.filter(c => c.id === form.clientId)
+  } finally { if (request === lookup) choosing.value = false }
+}
+function useClient(id) {
+  const client = options.value.find(item => item.id === id)
+  if (client) form.clientName = client.clientName
+  else form.clientId = null
+}
+const form = reactive({ caseName: '', clientId: null, clientName: '', caseType: '', description: '', remark: '' })
 let active = true, listVersion = 0, statsVersion = 0, clientsVersion = 0, writeEpoch = 0
 const scope = computed(() => `${userStore.token || ''}:${lawyerId() || ''}`)
 
@@ -116,7 +155,7 @@ function statusTag(s) {
 
 onMounted(() => Promise.allSettled([load(false), loadStats(), loadClients()]))
 watch(() => route.query, () => {
-  const next = readSearchState(route.query, searchFields)
+  const next = caseFilters(route.query)
   if (JSON.stringify(searchQuery(next.filters, next.page, searchFields)) === JSON.stringify(searchQuery(appliedFilters.value, page.value, searchFields))) return
   appliedFilters.value = next.filters
   filterStatus.value = next.filters.status || ''
@@ -130,7 +169,10 @@ watch(() => scope.value, () => {
   saving.value = false
   busyIds.value = []
   editingId.value = null
-  Object.assign(form, { caseName: '', clientName: '', caseType: '', description: '', remark: '' })
+  lookup++
+  options.value = []
+  choosing.value = false
+  Object.assign(form, { caseName: '', clientId: null, clientName: '', caseType: '', description: '', remark: '' })
   appliedFilters.value = {}
   keyword.value = ''
   filterStatus.value = ''
@@ -145,11 +187,17 @@ onBeforeUnmount(() => { active = false; listVersion++; statsVersion++; clientsVe
 
 function syncQuery() {
   const query = searchQuery(appliedFilters.value, page.value, searchFields)
-  const current = readSearchState(route.query, searchFields)
+  const current = caseFilters(route.query)
   if (JSON.stringify(query) !== JSON.stringify(searchQuery(current.filters, current.page, searchFields))) router.replace({ query }).catch(() => {})
 }
+function clearClient() {
+  const { clientId, ...others } = appliedFilters.value
+  appliedFilters.value = others
+  page.value = 1
+  return load()
+}
 function search() {
-  appliedFilters.value = { keyword: keyword.value.trim() || undefined, status: filterStatus.value || undefined }
+  appliedFilters.value = { clientId: appliedFilters.value.clientId, keyword: keyword.value.trim() || undefined, status: filterStatus.value || undefined }
   page.value = 1
   return load()
 }
@@ -203,13 +251,19 @@ async function loadClients() {
 function openCreate() {
   if (saving.value || !lawyerId()) return
   editingId.value = null
-  Object.assign(form, { caseName: '', clientName: '', caseType: '', description: '', remark: '' })
+  lookup++
+  options.value = []
+  choosing.value = false
+  Object.assign(form, { caseName: '', clientId: null, clientName: '', caseType: '', description: '', remark: '' })
   showDialog.value = true
 }
 function openEdit(row) {
   if (saving.value || !lawyerId() || busyIds.value.includes(row.id)) return
   editingId.value = row.id
-  Object.assign(form, { caseName: row.caseName, clientName: row.clientName, caseType: row.caseType, description: row.description, remark: row.remark })
+  lookup++
+  options.value = row.clientId ? [{ id: row.clientId, clientName: row.clientName }] : []
+  choosing.value = false
+  Object.assign(form, { caseName: row.caseName, clientId: row.clientId ?? null, clientName: row.clientName, caseType: row.caseType, description: row.description, remark: row.remark })
   showDialog.value = true
 }
 async function save() {
@@ -260,6 +314,6 @@ async function transition(row, action) {
 .page-header h2 { font-size: 24px; }
 .page-header p { color: #666; margin-top: 4px; }
 .stat { display: flex; flex-direction: column; align-items: center; padding: 8px 0; }
-.stat .num { font-size: 28px; font-weight: 700; color: #1a56db; }
+.stat .num { font-size: 28px; font-weight: 700; color: var(--green); }
 .stat .lbl { color: #666; font-size: 13px; margin-top: 4px; }
 </style>

@@ -7,12 +7,18 @@ directories:
 files:
   - main.js
   - "!node_modules"
+  - from: ../frontend/pc-portal/electron
+    to: electron
+    filter: [desktop.cjs, protocol.cjs]
+  - from: ../frontend/pc-portal/dist/desktop
+    to: portal
+  - from: ../frontend/admin/dist/desktop
+    to: admin
 win:
   target:
     - target: nsis
       arch:
         - x64
-  icon: icon.png
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true

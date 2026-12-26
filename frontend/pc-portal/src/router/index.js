@@ -1,13 +1,14 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { useAppStore } from '@/store/app'
 import { useUserStore } from '@/store/user'
 import { ElMessage } from 'element-plus'
 
 const routes = [
   {
     path: '/',
-    component: () => import('@/views/layout/LayoutEntry.vue'),
+    component: () => import('@/views/layout/MainLayout.vue'),
     children: [
-      { path: '', name: 'Home', component: () => import('@/views/c/home/HomeEntry.vue'), meta: { title: '首页' } },
+      { path: '', name: 'Home', component: () => import('@/views/c/home/HomePage.vue'), meta: { title: '首页' } },
       { path: 'services', name: 'MobileServices', component: () => import('@/views/c/mobile/MobileServices.vue'), meta: { title: '全部服务' } },
       { path: 'mine', name: 'Mine', component: () => import('@/views/c/mobile/MinePage.vue'), meta: { title: '我的' } },
       { path: 'documents', name: 'Documents', component: () => import('@/views/c/documents/DocumentList.vue'), meta: { title: '文书生成' } },
@@ -17,13 +18,14 @@ const routes = [
       { path: 'regulations', name: 'Regulations', component: () => import('@/views/c/regulations/RegulationLibrary.vue'), meta: { title: '法律法规库' } },
       { path: 'templates', name: 'Templates', component: () => import('@/views/c/templates/TemplateList.vue'), meta: { title: '合同模板' } },
       { path: 'lawyer', name: 'LawyerHome', component: () => import('@/views/lawyer/home/LawyerHome.vue'), meta: { title: '律师工作台', roles: ['LAWYER', 'ADMIN'] } },
-      { path: 'lawyer/templates', name: 'LawyerTemplates', component: () => import('@/views/lawyer/templates/LawyerTemplates.vue'), meta: { title: 'AI文书生成', roles: ['LAWYER', 'ADMIN'] } },
+      { path: 'lawyer/templates', name: 'LawyerTemplates', component: () => import('@/views/lawyer/templates/LawyerTemplates.vue'), meta: { title: '律师文书起草', roles: ['LAWYER', 'ADMIN'] } },
       { path: 'lawyer/profile', name: 'LawyerProfile', component: () => import('@/views/lawyer/profile/LawyerProfile.vue'), meta: { title: '律师资料', roles: ['LAWYER', 'ADMIN'] } },
       { path: 'lawyer/cases', name: 'LawyerCases', component: () => import('@/views/lawyer/cases/CaseManage.vue'), meta: { title: '案件管理', roles: ['LAWYER', 'ADMIN'] } },
       { path: 'lawyer/clients', name: 'LawyerClients', component: () => import('@/views/lawyer/clients/ClientManage.vue'), meta: { title: '客户管理', roles: ['LAWYER', 'ADMIN'] } },
       { path: 'lawyer/team', name: 'LawyerTeam', component: () => import('@/views/lawyer/team/TeamManage.vue'), meta: { title: '团队管理', roles: ['LAWYER', 'ADMIN'] } },
       { path: 'enterprise', name: 'EnterpriseHome', component: () => import('@/views/enterprise/home/EnterpriseHome.vue'), meta: { title: '企业工作台', roles: ['ENTERPRISE', 'ADMIN'] } },
       { path: 'enterprise/contracts', name: 'EnterpriseContracts', component: () => import('@/views/enterprise/contracts/ContractManage.vue'), meta: { title: '合同管理', roles: ['ENTERPRISE', 'ADMIN'] } },
+      { path: 'enterprise/contracts/:id', name: 'ContractDetail', component: () => import('@/views/enterprise/contracts/ContractDetail.vue'), meta: { title: '合同详情', roles: ['ENTERPRISE', 'ADMIN'] } },
       { path: 'enterprise/compliance', name: 'EnterpriseCompliance', component: () => import('@/views/enterprise/compliance/CompliancePage.vue'), meta: { title: '合规体检', roles: ['ENTERPRISE', 'ADMIN'] } },
       { path: 'enterprise/ip', name: 'EnterpriseIp', component: () => import('@/views/enterprise/ip/IpManage.vue'), meta: { title: '知识产权管理', roles: ['ENTERPRISE', 'ADMIN'] } },
       { path: 'enterprise/investment', name: 'EnterpriseInvestment', component: () => import('@/views/enterprise/investment/InvestmentManage.vue'), meta: { title: '投融资管理', roles: ['ENTERPRISE', 'ADMIN'] } },
@@ -38,41 +40,35 @@ const routes = [
       { path: 'due-diligence', name: 'DueDiligence', component: () => import('@/views/c/toolbox/DueDiligencePage.vue'), meta: { title: '企业尽职调查' } },
       { path: 'feedback', name: 'Feedback', component: () => import('@/views/c/feedback/FeedbackPage.vue'), meta: { title: '意见反馈', requiresAuth: true } },
       { path: 'legal-aid', name: 'LegalAid', component: () => import('@/views/c/legal-aid/LegalAidPage.vue'), meta: { title: '法律援助', requiresAuth: true } },
+      { path: 'entrustments', name: 'MyEntrustments', component: () => import('@/views/c/lawyer/Entrustments.vue'), meta: { title: '我的委托', requiresAuth: true } },
+      { path: 'lawyer/entrustments', name: 'LawyerEntrustments', component: () => import('@/views/c/lawyer/Entrustments.vue'), props: { received: true }, meta: { title: '收到的委托', roles: ['LAWYER', 'ADMIN'] } },
       { path: 'lawyer-service', name: 'LawyerService', component: () => import('@/views/c/lawyer/LawyerServicePage.vue'), meta: { title: '律师委托', requiresAuth: true } },
     ],
   },
-  { path: '/login', name: 'Login', component: () => import('@/views/LoginPage.vue') },
-  { path: '/register', name: 'Register', component: () => import('@/views/RegisterPage.vue') },
+  { path: '/:pathMatch(.*)*', redirect: '/' },
+  { path: '/login', name: 'Login', meta: { title: '登录' }, component: () => import('@/views/LoginPage.vue') },
+  { path: '/register', name: 'Register', component: () => import('@/views/LoginPage.vue'), props: { register: true }, meta: { title: '免费注册' } },
 ]
 
 const router = createRouter({
   history: createWebHistory(),
+  scrollBehavior: (to, from, saved) => saved || (to.path === from.path ? false : { top: 0 }),
   routes,
 })
 
-router.beforeEach((to, from, next) => {
-  document.title = to.meta.title ? `${to.meta.title} - 法智通` : '法智通 - 智能法律服务平台'
-
-  const userStore = useUserStore()
-
-  if (to.meta.requiresAuth && !userStore.isLoggedIn) {
-    ElMessage.warning('请先登录')
-    return next('/login')
-  }
-
+router.beforeEach(to => {
+  const user = useUserStore()
   const roles = to.meta.roles
-  if (roles) {
-    if (!userStore.isLoggedIn) {
-      ElMessage.warning('请先登录')
-      return next('/login')
-    }
-    if (!roles.includes(userStore.userType)) {
-      ElMessage.warning('您没有权限访问该页面')
-      return next('/')
-    }
+  if ((roles || to.meta.requiresAuth) && !user.isLoggedIn) {
+    ElMessage.warning('请先登录')
+    return { path: '/login', query: { redirect: to.fullPath } }
   }
-
-  next()
+  if (roles && !roles.includes(user.userType)) {
+    ElMessage.warning('您没有权限访问该页面')
+    return '/'
+  }
 })
+
+router.afterEach(to => useAppStore().applyTitle(to.meta.title))
 
 export default router

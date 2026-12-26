@@ -4,7 +4,7 @@ import router from '@/router'
 import { useUserStore } from '@/store/user'
 
 const request = axios.create({
-  baseURL: '/api',
+  baseURL: import.meta.env?.VITE_API_BASE || '/api',
   timeout: 30000,
 })
 

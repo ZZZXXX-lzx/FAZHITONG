@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """
 法智通 —— 权威法规全文入库流水线（阶段五）
-将一部法律的正式全文（政府网 HTML）清洗为条文，并生成可重复执行的 SQL。
+将清洗过的法规文本切分为条文，仅生成 SQL 文件，不连接数据库。
 用法:
-    python law2sql.py 源文件.txt 目标.sql
+    python3 law2sql.py 源文件.txt 目标.sql [法规标题]
 输入源文件为已清洗好的纯文本（每段一行，"第X条"开头），
-SQL 依据标题 upsert 到 regulation 表并重建其 regulation_article。
+执行生成的 SQL 会删除同名法规的原有条文并重建，请先阅读本目录 README.md。
 """
 import os
 import json
@@ -58,7 +58,9 @@ def esc(s: str) -> str:
 
 
 def build_sql(meta: dict, arts: list) -> str:
-    parts = []
+    if not arts:
+        raise ValueError("没有可供导入的条文")
+    parts = ["-- 警告：执行此文件将删除同名法规的全部原有条文并重建。请先备份、核对标题与正文。"]
     parts.append(f"-- ==== {meta['title']} ====")
     parts.append(f"SET @lid := (SELECT id FROM regulation WHERE title = '{esc(meta['title'])}' LIMIT 1);")
     parts.append(
@@ -75,10 +77,7 @@ def build_sql(meta: dict, arts: list) -> str:
     rows = []
     for a in arts:
         rows.append(f"(@lid, '{esc(a['no'])}', '{esc(a['content'])}')")
-    if rows:
-        parts.append("INSERT INTO regulation_article (regulation_id, article_no, content) VALUES\n" + ",\n".join(rows) + ";")
-    else:
-        parts.append("-- 无条文")
+    parts.append("INSERT INTO regulation_article (regulation_id, article_no, content) VALUES\n" + ",\n".join(rows) + ";")
     parts.append("")
     return '\n'.join(parts)
 
@@ -92,22 +91,25 @@ def main():
     with open(os.path.join(HERE, 'manifest.json'), encoding='utf-8') as f:
         manifest = json.load(f)
     meta = manifest.get(law_name, {})
-    text = open(src, encoding='utf-8').read()
+    if os.path.realpath(src) == os.path.realpath(dst):
+        sys.exit("输入文本与输出 SQL 不能为同一文件")
+    with open(src, encoding='utf-8-sig') as f:
+        text = f.read()
     arts = split_articles(text)
     print(f"[{law_name or src}] 切分到 {len(arts)} 条")
     if not arts:
-        print("  ! 未切到条文，跳过")
-        sys.exit(0)
+        sys.exit("未切到条文，未生成 SQL")
     print(" 首条:", arts[0]['no'], arts[0]['content'][:26])
     print(" 末条:", arts[-1]['no'])
     meta = {**{
-        'title': law_name or open(src, encoding='utf-8').readline().strip() or '未命名',
+        'title': law_name or text.splitlines()[0].strip() or '未命名',
         'law_type': '法律', 'issuing': '', 'publish': '', 'effective': '',
         'status': '现行有效', 'keywords': '',
     }, **meta}
     out = build_sql(meta, arts)
-    open(dst, 'w', encoding='utf-8').write(out)
-    print(" 已写出:", dst)
+    with open(dst, 'w', encoding='utf-8') as f:
+        f.write(out)
+    print("仅生成 SQL 文件，未连接数据库。执行该文件会覆盖同名法规的条文。", dst)
 
 
 if __name__ == '__main__':

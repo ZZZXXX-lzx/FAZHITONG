@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
 import * as regulation from '../pc-portal/src/utils/regulation.js'
+import * as highlight from '../pc-portal/src/utils/highlight.js'
 import * as searchQuery from '../pc-portal/src/utils/searchQuery.js'
 
 test('missing regulation status is never presented as effective', () => {
@@ -68,7 +69,8 @@ async function page(getDetail, search = async () => ({ total: 0 }), query = {}) 
       useRouter: () => ({ replace: async value => { replacements.push(value); route.query = value.query } }),
     },
     'element-plus': { ElMessage: { error: () => {} } },
-    '@/utils/device': { isMobileDevice: () => false },
+    '@/utils/highlight': highlight,
+    '@/utils/device': { useMobile: () => ({ value: false }) },
     '@/utils/regulation': regulation,
     '@/utils/searchQuery': searchQuery,
     '@/components/SavedSearches.vue': { default: {} },

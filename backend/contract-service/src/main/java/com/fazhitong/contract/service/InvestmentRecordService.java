@@ -17,6 +17,7 @@ public class InvestmentRecordService {
     private final InvestmentRecordMapper investmentRecordMapper;
 
     public InvestmentRecord create(InvestmentRecord record) {
+        record.setId(null);
         if (record.getStatus() == null || record.getStatus().isBlank()) {
             record.setStatus("PLANNED");
         }
@@ -29,25 +30,30 @@ public class InvestmentRecordService {
 
     public PageResult<InvestmentRecord> list(Long enterpriseId, String type, String status, PageParam pageParam) {
         LambdaQueryWrapper<InvestmentRecord> wrapper = new LambdaQueryWrapper<>();
-        if (enterpriseId != null) wrapper.eq(InvestmentRecord::getEnterpriseId, enterpriseId);
+        wrapper.eq(InvestmentRecord::getEnterpriseId, enterpriseId);
         if (type != null && !type.isBlank()) wrapper.eq(InvestmentRecord::getType, type);
         if (status != null && !status.isBlank()) wrapper.eq(InvestmentRecord::getStatus, status);
-        wrapper.orderByDesc(InvestmentRecord::getInvestDate);
+        wrapper.orderByDesc(InvestmentRecord::getInvestDate).orderByDesc(InvestmentRecord::getId);
         Page<InvestmentRecord> page = investmentRecordMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
     }
 
     public InvestmentRecord update(InvestmentRecord record) {
-        InvestmentRecord existing = investmentRecordMapper.selectById(record.getId());
-        if (existing == null) {
-            throw new BusinessException("投融资记录不存在");
+        if (record.getId() == null) throw new BusinessException("缺少记录编号");
+        var scope = new LambdaQueryWrapper<InvestmentRecord>()
+                .eq(InvestmentRecord::getId, record.getId())
+                .eq(InvestmentRecord::getEnterpriseId, record.getEnterpriseId());
+        if (investmentRecordMapper.update(record, scope) != 1) {
+            throw new BusinessException(404, "投融资记录不存在");
         }
-        investmentRecordMapper.updateById(record);
-        return record;
+        return investmentRecordMapper.selectOne(scope);
     }
 
-    public void delete(Long id) {
-        investmentRecordMapper.deleteById(id);
+    public void delete(Long id, Long enterpriseId) {
+        int removed = investmentRecordMapper.delete(new LambdaQueryWrapper<InvestmentRecord>()
+                .eq(InvestmentRecord::getId, id)
+                .eq(InvestmentRecord::getEnterpriseId, enterpriseId));
+        if (removed != 1) throw new BusinessException(404, "投融资记录不存在");
     }
 }

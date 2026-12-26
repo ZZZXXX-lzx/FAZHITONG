@@ -37,7 +37,7 @@
 
         <el-divider />
 
-        <div class="article-content" v-html="article.content"></div>
+        <div class="article-content">{{ article.content }}</div>
       </el-card>
 
       <div class="related-section" v-if="relatedArticles.length">
@@ -199,6 +199,7 @@ onMounted(() => {
   flex-wrap: wrap;
 }
 .article-content {
+  white-space: pre-wrap; overflow-wrap: anywhere;
   font-size: 16px;
   line-height: 1.8;
   color: #333;

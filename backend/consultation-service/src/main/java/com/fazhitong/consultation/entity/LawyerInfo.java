@@ -14,7 +14,8 @@ public class LawyerInfo {
     @TableId(type = IdType.AUTO)
     private Long id;
     private Long userId;
-    private String practiceCertNo;
+    @TableField(exist = false)
+    private String nickname;
     private String lawFirm;
     private String specialty;
     private Integer yearsExp;

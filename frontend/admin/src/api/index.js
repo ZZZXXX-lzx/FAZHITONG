@@ -25,19 +25,19 @@ export const lawyerApi = {
   list: (params) => request.get('/user/lawyer/list', { params }),
   getByUserId: (userId) => request.get(`/user/lawyer/info/${userId}`),
   submit: (data) => request.post('/user/lawyer/submit', data),
-  audit: (id, status) => request.post(`/user/lawyer/audit/${id}`, null, { params: { status } }),
+  audit: (id, status, revision) => request.post(`/user/lawyer/audit/${id}`, null, { params: { status, revision } }),
 }
 
 export const enterpriseApi = {
   list: (params) => request.get('/user/enterprise/list', { params }),
   getByUserId: (userId) => request.get(`/user/enterprise/info/${userId}`),
   submit: (data) => request.post('/user/enterprise/submit', data),
-  audit: (id, status) => request.post(`/user/enterprise/audit/${id}`, null, { params: { status } }),
+  audit: (id, status, revision) => request.post(`/user/enterprise/audit/${id}`, null, { params: { status, revision } }),
 }
 
 export const documentApi = {
   categories: () => request.get('/document/categories'),
-  templates: (params) => request.get('/document/templates', { params }),
+  templates: (params) => request.get('/document/admin/templates', { params }),
   getTemplate: (id) => request.get(`/document/templates/${id}`),
   createTemplate: (data) => request.post('/document/templates', data),
   updateTemplate: (id, data) => request.put(`/document/templates/${id}`, data),
@@ -49,7 +49,7 @@ export const consultationApi = {
   list: (params) => request.get('/consultation/all', { params }),
   getById: (id) => request.get(`/consultation/${id}`),
   pending: (params) => request.get('/consultation/pending', { params }),
-  answer: (id, lawyerId, answer) => request.post(`/consultation/${id}/answer`, null, { params: { lawyerId, answer } }),
+  answer: (id, _lawyerId, answer) => request.post(`/consultation/${id}/answer`, { answer }),
 }
 
 export const caseApi = {
@@ -81,19 +81,19 @@ export const paymentApi = {
 
 export const knowledgeApi = {
   categories: () => request.get('/case/knowledge/categories'),
-  articles: (params) => request.get('/case/knowledge/articles', { params }),
+  articles: (params) => request.get('/case/knowledge/admin/articles', { params }),
   create: (data) => request.post('/case/knowledge/articles', data),
   update: (id, data) => request.put(`/case/knowledge/articles/${id}`, data),
   toggleStatus: (id, status) => request.post(`/case/knowledge/articles/${id}/status`, null, { params: { status } }),
 }
 export const feedbackApi = {
   list: (params) => request.get('/user/feedback/list', { params }),
-  reply: (id, reply) => request.post(`/user/feedback/${id}/reply`, null, { params: { reply } }),
+  reply: (id, reply) => request.post(`/user/feedback/${id}/reply`, { reply }),
 }
 export const legalAidApi = {
   list: (params) => request.get('/consultation/legal-aid/list', { params }),
   getById: (id) => request.get(`/consultation/legal-aid/${id}`),
-  audit: (id, status, remark, assignedLawyerId) => request.post(`/consultation/legal-aid/${id}/audit`, null, { params: { status, remark, assignedLawyerId } }),
+  audit: (id, status, remark, assignedLawyerId) => request.post(`/consultation/legal-aid/${id}/audit`, { status, remark, assignedLawyerId }),
 }
 export const reviewApi = {
   list: (params) => request.get('/user/review/list', { params }),
@@ -101,7 +101,7 @@ export const reviewApi = {
 }
 export const lawyerServiceApi = {
   lawyerCases: (params) => request.get('/consultation/lawyer-service/lawyer', { params }),
-  accept: (id, remark) => request.post(`/consultation/lawyer-service/${id}/accept`, null, { params: { lawyerRemark: remark } }),
+  accept: (id, remark) => request.post(`/consultation/lawyer-service/${id}/accept`, { lawyerRemark: remark }),
   finish: (id) => request.post(`/consultation/lawyer-service/${id}/finish`),
 }
 export const operationLogApi = {

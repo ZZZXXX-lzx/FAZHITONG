@@ -1,5 +1,6 @@
 package com.fazhitong.casemgt.controller;
 
+import com.fazhitong.common.security.Access;
 import com.fazhitong.casemgt.service.KnowledgeGraphService;
 import com.fazhitong.common.dto.ApiResult;
 import lombok.RequiredArgsConstructor;
@@ -8,6 +9,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
+@Access(Access.Level.PUBLIC)
 @RestController
 @RequestMapping("/case/kg")
 @RequiredArgsConstructor

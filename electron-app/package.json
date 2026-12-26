@@ -1,18 +1,36 @@
 {
   "name": "fazhitong-desktop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "法智通智能法律服务平台 - 桌面应用",
   "main": "main.js",
   "scripts": {
     "dev:portal": "electron . --mode=portal",
     "dev:admin": "electron . --mode=admin",
-    "build": "electron-builder",
-    "build:portal": "electron-builder --config electron-builder.yml"
+    "test": "node --test tests/*.test.cjs",
+    "build:renderers": "npm --prefix ../frontend/pc-portal run build:desktop && node ../frontend/pc-portal/electron/build-renderer.cjs admin",
+    "build": "npm run build:renderers && electron-builder --config electron-builder.yml",
+    "build:portal": "npm --prefix ../frontend/pc-portal run electron:build"
   },
   "author": "FaZhiTong",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^33.4.11",
-    "electron-builder": "^25.1.8"
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "overrides": {
+    "app-builder-lib": {
+      "semver": "7.8.6",
+      "minimatch": "11.0.27",
+      "tar": "8.2.1"
+    },
+    "@electron/universal": {
+      "minimatch": "11.0.27"
+    },
+    "node-gyp": {
+      "tar": "8.2.1"
+    }
   }
 }

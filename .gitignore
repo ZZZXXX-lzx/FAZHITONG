@@ -2,6 +2,7 @@
 target/
 *.class
 *.jar
+!frontend/pc-portal/android/gradle/wrapper/gradle-wrapper.jar
 *.war
 *.ear
 *.log
@@ -50,3 +51,13 @@ release/
 *.tmp
 *.bak
 *.cache
+
+# 本地服务和测试输出
+.runtime/
+logs/
+__pycache__/
+*.pyc
+playwright-report/
+test-results/
+.env.*
+!.env.example

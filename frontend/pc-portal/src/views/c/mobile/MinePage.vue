@@ -19,6 +19,11 @@
 
     <div class="mine-menu">
       <div class="mine-group-title">常用功能</div>
+      <router-link to="/entrustments" class="mine-cell">
+        <el-icon class="mc-icon"><Folder /></el-icon>
+        <span class="mc-label">我的委托</span>
+        <el-icon class="mc-arrow"><ArrowRight /></el-icon>
+      </router-link>
       <div class="mine-cell" @click="$router.push('/notifications')">
         <el-icon class="mc-icon" style="color:#64748b"><Bell /></el-icon>
         <span class="mc-label">消息中心</span>
@@ -31,7 +36,7 @@
       </div>
       <div v-if="userStore.isLoggedIn && userStore.userType === 'LAWYER'" class="mine-group-title" style="margin-top:16px">律师服务</div>
       <div v-if="userStore.isLoggedIn && userStore.userType === 'LAWYER'" class="mine-cell" @click="$router.push('/lawyer')">
-        <el-icon class="mc-icon" style="color:#1a56db"><EditPen /></el-icon>
+        <el-icon class="mc-icon" style="color:var(--green)"><EditPen /></el-icon>
         <span class="mc-label">律师工作台</span>
         <el-icon class="mc-arrow"><ArrowRight /></el-icon>
       </div>
@@ -83,13 +88,13 @@ function handleLogout() {
 
 <style scoped>
 .mine-page {
-  padding: 16px 12px 24px;
+  max-width: 800px; margin: auto; padding: 24px 16px;
 }
 .mine-profile {
   display: flex;
   align-items: center;
   gap: 16px;
-  background: linear-gradient(135deg, #1a56db, #3b82f6);
+  background: linear-gradient(135deg, var(--deep), var(--green));
   border-radius: 14px;
   padding: 20px 16px;
   color: #fff;

@@ -205,7 +205,7 @@ onMounted(() => {
 }
 .sort-tabs { display: flex; gap: 4px; background: #f2f3f5; border-radius: 8px; padding: 3px; }
 .sort-tabs span { font-size: 13px; padding: 5px 16px; border-radius: 6px; color: #555; cursor: pointer; transition: all .2s; }
-.sort-tabs span.active { background: #fff; color: #1a56db; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.sort-tabs span.active { background: #fff; color: var(--green); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 .content-wrapper {
   display: flex;
   gap: 24px;

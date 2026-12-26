@@ -1,5 +1,6 @@
 package com.fazhitong.auth.controller;
 
+import com.fazhitong.common.security.Access;
 import com.fazhitong.auth.dto.LoginRequest;
 import com.fazhitong.auth.dto.LoginResponse;
 import com.fazhitong.auth.dto.RegisterRequest;
@@ -9,6 +10,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+@Access(Access.Level.PUBLIC)
 @RestController
 @RequestMapping("/auth")
 @RequiredArgsConstructor

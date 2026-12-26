@@ -1,5 +1,9 @@
 package com.fazhitong.consultation.service;
 
+import com.fazhitong.consultation.entity.LawyerCase;
+import com.fazhitong.consultation.mapper.LawyerCaseMapper;
+import org.springframework.transaction.annotation.Transactional;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fazhitong.common.dto.PageParam;
@@ -15,8 +19,10 @@ import org.springframework.stereotype.Service;
 public class LawyerClientService {
 
     private final LawyerClientMapper clientMapper;
+    private final LawyerCaseMapper caseMapper;
 
     public LawyerClient create(LawyerClient c) {
+        c.setId(null);
         if (c.getClientType() == null || c.getClientType().isBlank()) {
             c.setClientType("PERSONAL");
         }
@@ -26,27 +32,37 @@ public class LawyerClientService {
 
     public PageResult<LawyerClient> list(Long lawyerId, String keyword, PageParam pageParam) {
         LambdaQueryWrapper<LawyerClient> wrapper = new LambdaQueryWrapper<>();
-        if (lawyerId != null) wrapper.eq(LawyerClient::getLawyerId, lawyerId);
+        wrapper.eq(LawyerClient::getLawyerId, lawyerId);
         if (keyword != null && !keyword.isBlank()) {
             wrapper.and(w -> w.like(LawyerClient::getClientName, keyword)
                     .or().like(LawyerClient::getPhone, keyword));
         }
-        wrapper.orderByDesc(LawyerClient::getCreateTime);
+        wrapper.orderByDesc(LawyerClient::getCreateTime).orderByDesc(LawyerClient::getId);
         Page<LawyerClient> page = clientMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
     }
 
     public LawyerClient update(LawyerClient c) {
-        LawyerClient existing = clientMapper.selectById(c.getId());
-        if (existing == null) {
-            throw new BusinessException("客户不存在");
+        if (c.getId() == null) throw new BusinessException("缺少记录编号");
+        var scope = new LambdaQueryWrapper<LawyerClient>()
+                .eq(LawyerClient::getId, c.getId())
+                .eq(LawyerClient::getLawyerId, c.getLawyerId());
+        if (clientMapper.update(c, scope) != 1) {
+            throw new BusinessException(404, "客户不存在");
         }
-        clientMapper.updateById(c);
-        return clientMapper.selectById(c.getId());
+        return clientMapper.selectOne(scope);
     }
 
-    public void delete(Long id) {
-        clientMapper.deleteById(id);
+    @Transactional
+    public void delete(Long id, Long lawyerId) {
+        int removed = clientMapper.delete(new LambdaQueryWrapper<LawyerClient>()
+                .eq(LawyerClient::getId, id)
+                .eq(LawyerClient::getLawyerId, lawyerId));
+        if (removed != 1) throw new BusinessException(404, "客户不存在");
+        caseMapper.update(null, new LambdaUpdateWrapper<LawyerCase>()
+                .eq(LawyerCase::getLawyerId, lawyerId)
+                .eq(LawyerCase::getClientId, id)
+                .set(LawyerCase::getClientId, null));
     }
 }

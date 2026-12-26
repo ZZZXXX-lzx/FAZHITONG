@@ -1,5 +1,7 @@
 package com.fazhitong.user.service;
 
+import java.util.Set;
+import com.fazhitong.common.exception.BusinessException;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fazhitong.user.entity.SystemConfigEntity;
 import com.fazhitong.user.mapper.SystemConfigMapper;
@@ -16,10 +18,14 @@ public class SystemConfigService {
 
     private final SystemConfigMapper systemConfigMapper;
 
-    /** 全量读取：key -> value */
+    private static final Set<String> PUBLIC_KEYS = Set.of(
+            "platform_name", "service_phone");
+
+    /** 仅公开明确允许展示的配置项。 */
     public Map<String, String> getMap() {
         Map<String, String> map = new LinkedHashMap<>();
-        systemConfigMapper.selectList(null).forEach(c -> map.put(c.getConfigKey(), c.getConfigValue()));
+        systemConfigMapper.selectList(new LambdaQueryWrapper<SystemConfigEntity>()
+                .in(SystemConfigEntity::getConfigKey, PUBLIC_KEYS)).forEach(c -> map.put(c.getConfigKey(), c.getConfigValue()));
         return map;
     }
 
@@ -33,7 +39,12 @@ public class SystemConfigService {
     /** 批量写入（存在更新，不存在插入） */
     @Transactional
     public void saveAll(Map<String, String> config) {
-        if (config == null) return;
+        if (config == null || config.isEmpty() || !PUBLIC_KEYS.containsAll(config.keySet())
+                || config.values().stream().anyMatch(value -> value == null || value.length() > 64)
+                || config.getOrDefault("platform_name", "法智通").isBlank()
+                || config.getOrDefault("service_phone", "").length() > 32) {
+            throw new BusinessException("配置项或长度不正确");
+        }
         config.forEach((key, value) -> upsert(key, value));
     }
 

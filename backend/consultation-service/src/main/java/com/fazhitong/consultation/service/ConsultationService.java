@@ -1,5 +1,8 @@
 package com.fazhitong.consultation.service;
 
+import com.fazhitong.common.security.CurrentUser;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import java.util.Set;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fazhitong.common.ai.AiClient;
@@ -24,29 +27,29 @@ public class ConsultationService {
     private final ConsultationMapper consultationMapper;
 
     public Consultation create(Long userId, String title, String question, String type) {
+        if (title == null || title.isBlank() || title.length() > 256
+                || question == null || question.isBlank() || question.length() > 10000) {
+            throw new BusinessException("请填写标题和问题，问题不超过 10000 字");
+        }
+        if (!Set.of("AI", "LAWYER").contains(type)) throw new BusinessException("咨询类型不正确");
         Consultation c = new Consultation();
         c.setUserId(userId);
-        c.setTitle(title);
-        c.setQuestion(question);
+        c.setTitle(title.strip());
+        c.setQuestion(question.strip());
         c.setConsultationType(type);
         c.setStatus(0);
-        consultationMapper.insert(c);
-        // AI 咨询自动生成参考回复（优先真实模型，未配置时关键词降级）
-        if ("AI".equalsIgnoreCase(type)) {
-            c.setAnswer(answerWithAi(question));
+        if ("AI".equals(type)) {
+            String result = AiClient.chat(LEGAL_SYSTEM_PROMPT, c.getQuestion());
+            c.setAnswer(result != null ? result : generateAiAnswer(c.getQuestion()));
+            c.setAnswerSource(result != null ? "AI" : "RULE");
             c.setStatus(1);
             c.setAnswerTime(LocalDateTime.now());
-            consultationMapper.updateById(c);
         }
+        consultationMapper.insert(c);
         return c;
     }
 
-    private String answerWithAi(String question) {
-        String ai = AiClient.chat(LEGAL_SYSTEM_PROMPT, question);
-        return ai != null ? ai : generateAiAnswer(question);
-    }
-
-    /** 基于关键词的轻量 AI 参考回复（无需外部模型，保证离线可用） */
+    /** 未配置模型或模型暂时不可用时，仅提供本地关键词提示。 */
     private String generateAiAnswer(String question) {
         String q = question == null ? "" : question;
         String category = "民事法律问题";
@@ -67,12 +70,12 @@ public class ConsultationService {
         } else if (containsAny(q, "消费", "网购", "退一赔三", "欺诈", "假货")) {
             category = "消费维权";
         }
-        return "您好，我是法智通 AI 法律顾问。根据您的描述，该问题初步判断属于【" + category + "】。\n\n"
+        return "根据关键词，您的问题可能涉及【" + category + "】。\n\n"
                 + "建议您：\n"
                 + "1. 收集并保存相关证据（合同、聊天记录、转账凭证、票据等）；\n"
                 + "2. 明确争议焦点与诉求，优先尝试与对方协商解决；\n"
                 + "3. 协商不成的，可通过人民调解、仲裁或诉讼等途径维权。\n\n"
-                + "（本回复为 AI 生成的参考意见，不构成正式法律意见，如需精准判断建议咨询专业律师。）";
+                + "（本提示由本地规则生成，不构成正式法律意见，如需精准判断建议咨询专业律师。）";
     }
 
     private boolean containsAny(String text, String... keywords) {
@@ -85,16 +88,22 @@ public class ConsultationService {
     }
 
     public Consultation answer(Long id, Long lawyerId, String answer) {
-        Consultation c = consultationMapper.selectById(id);
-        if (c == null) {
-            throw new BusinessException("咨询记录不存在");
+        if (answer == null || answer.isBlank() || answer.length() > 10000) {
+            throw new BusinessException("回复内容须为 1 到 10000 字");
         }
-        c.setLawyerId(lawyerId);
-        c.setAnswer(answer);
-        c.setStatus(1);
-        c.setAnswerTime(LocalDateTime.now());
-        consultationMapper.updateById(c);
-        return c;
+        // 抢答只做一次带条件的 UPDATE。第二位回复者不会覆盖第一位的答案。
+        int changed = consultationMapper.update(null, new LambdaUpdateWrapper<Consultation>()
+                .eq(Consultation::getId, id)
+                .eq(Consultation::getConsultationType, "LAWYER")
+                .eq(Consultation::getStatus, 0)
+                .isNull(Consultation::getLawyerId)
+                .set(Consultation::getLawyerId, lawyerId)
+                .set(Consultation::getAnswer, answer.strip())
+                .set(Consultation::getAnswerSource, "LAWYER")
+                .set(Consultation::getStatus, 1)
+                .set(Consultation::getAnswerTime, LocalDateTime.now()));
+        if (changed != 1) throw new BusinessException(409, "咨询已被回复或不在待回复队列，请刷新");
+        return consultationMapper.selectById(id);
     }
 
     public PageResult<Consultation> listByUser(Long userId, PageParam pageParam) {
@@ -102,7 +111,7 @@ public class ConsultationService {
                 new Page<>(pageParam.getPage(), pageParam.getSize()),
                 new LambdaQueryWrapper<Consultation>()
                         .eq(Consultation::getUserId, userId)
-                        .orderByDesc(Consultation::getCreateTime));
+                        .orderByDesc(Consultation::getCreateTime).orderByDesc(Consultation::getId));
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
     }
 
@@ -111,7 +120,7 @@ public class ConsultationService {
                 new Page<>(pageParam.getPage(), pageParam.getSize()),
                 new LambdaQueryWrapper<Consultation>()
                         .eq(Consultation::getLawyerId, lawyerId)
-                        .orderByDesc(Consultation::getCreateTime));
+                        .orderByDesc(Consultation::getCreateTime).orderByDesc(Consultation::getId));
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
     }
 
@@ -120,19 +129,27 @@ public class ConsultationService {
                 new Page<>(pageParam.getPage(), pageParam.getSize()),
                 new LambdaQueryWrapper<Consultation>()
                         .eq(Consultation::getStatus, 0)
-                        .orderByDesc(Consultation::getCreateTime));
+                        .eq(Consultation::getConsultationType, "LAWYER")
+                        .isNull(Consultation::getLawyerId)
+                        .orderByDesc(Consultation::getCreateTime).orderByDesc(Consultation::getId));
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
     }
 
-    public Consultation getById(Long id) {
-        return consultationMapper.selectById(id);
+    public Consultation getById(Long id, CurrentUser user) {
+        Consultation c = consultationMapper.selectById(id);
+        if (c == null || (!user.isAdmin() && !user.id().equals(c.getUserId())
+                && !user.id().equals(c.getLawyerId()))) {
+            throw new BusinessException(404, "咨询记录不存在");
+        }
+        return c;
     }
 
-    public PageResult<Consultation> listAll(PageParam pageParam) {
+    public PageResult<Consultation> listAll(Integer status, PageParam pageParam) {
         Page<Consultation> page = consultationMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()),
                 new LambdaQueryWrapper<Consultation>()
-                        .orderByDesc(Consultation::getCreateTime));
+                        .eq(status != null, Consultation::getStatus, status)
+                        .orderByDesc(Consultation::getCreateTime).orderByDesc(Consultation::getId));
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
     }
 }

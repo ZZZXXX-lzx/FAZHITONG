@@ -1,134 +1,147 @@
 <template>
-  <div class="template-list">
-    <div class="page-header">
-      <h2>合同模板</h2>
-      <p>海量常用法律文书模板，搜索定位 · 一键进入填写并生成 Word</p>
+  <section :class="{ 'template-page': !embedded }">
+    <div v-if="!embedded" class="fzt-heading">
+      <div><h1>文书模板库</h1><p>选择模板，填写信息后下载 Word 文档。</p></div>
+      <router-link to="/documents">前往文书中心 →</router-link>
     </div>
+    <form class="filters" @submit.prevent="search(1)">
+      <el-input v-model="keyword" placeholder="搜索文书模板" aria-label="搜索文书模板"
+        :prefix-icon="Search" clearable maxlength="128" @input="queueSearch" />
+      <el-select v-model="category" placeholder="全部分类" aria-label="文书分类" clearable @change="search(1)">
+        <el-option label="全部分类" value="" />
+        <el-option v-for="item in categories" :key="item.code" :value="item.code" :label="item.name" />
+      </el-select>
+      <el-button type="primary" native-type="submit">搜索</el-button>
+      <span v-if="!failed && !loading" class="fzt-sub" aria-live="polite">共 {{ total }} 个模板</span>
+    </form>
 
-    <!-- 搜索 + 分类筛选 -->
-    <div class="tpl-toolbar">
-      <el-input v-model="keyword" placeholder="搜索模板，如：劳动合同、借款协议、房屋租赁..." clearable class="tpl-search" />
-      <div class="cat-chips">
-        <span
-          v-for="c in categoryList"
-          :key="c.code"
-          class="cat-chip"
-          :class="{ active: activeCat === c.code }"
-          @click="toggleCat(c.code)"
-        >{{ c.name }}{{ activeCat === c.code ? ' ✕' : '' }}</span>
+    <div v-loading="loading" class="results">
+      <el-empty v-if="failed" description="模板加载失败">
+        <el-button @click="load">重试</el-button>
+      </el-empty>
+      <div v-else-if="templates.length" class="grid">
+        <router-link v-for="tpl in templates" :key="tpl.id" :to="detailPath(tpl.id)" :aria-label="tpl.name" class="template-card">
+          <div class="category"><el-icon :size="20"><Document /></el-icon>{{ tpl.category || '法律文书' }}</div>
+          <h2>{{ tpl.name }}</h2>
+          <p>{{ snippet(tpl.content) }}</p>
+          <span>查看并填写 <el-icon><ArrowRight /></el-icon></span>
+        </router-link>
       </div>
+      <el-empty v-else-if="!loading" description="暂无匹配模板">
+        <el-button v-if="keyword || category" @click="reset">清除筛选</el-button>
+      </el-empty>
     </div>
-
-    <!-- 模板网格 -->
-    <div v-loading="loading" class="tpl-grid-wrap">
-      <div v-if="!loading && filtered.length === 0" class="empty-wrap">
-        <el-empty :description="keyword ? `未找到与「${keyword}」匹配的模板` : '暂无模板'" :image-size="80" />
-      </div>
-      <div v-else class="tpl-grid">
-        <el-card v-for="t in filtered" :key="t.id" class="tpl-card" shadow="hover" @click="goFill(t)">
-          <div class="tpl-top">
-            <span class="tpl-icon" :style="{ background: palette[(hashIndex(t) ) % palette.length] }">{{ t.name.charAt(0) }}</span>
-            <el-tag v-if="t.category" size="small" type="info" effect="plain">{{ t.category }}</el-tag>
-          </div>
-          <h3 class="tpl-name">{{ t.name }}</h3>
-          <p class="tpl-desc">{{ snippet(t) }}</p>
-          <div class="tpl-foot">
-            <el-button size="small" type="primary" text>立即填写</el-button>
-            <span class="arrow">→</span>
-          </div>
-        </el-card>
-      </div>
-    </div>
-
-    <p v-if="!loading && filtered.length" class="result-count">共 {{ filtered.length }} 个模板</p>
-  </div>
+    <el-pagination v-if="total > pageSize" layout="prev, pager, next" :pager-count="5" background
+      :current-page="page" :page-size="pageSize" :total="total" @current-change="search" />
+  </section>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowRight, Document, Search } from '@element-plus/icons-vue'
 import { documentApi } from '@/api'
+import { readSearchState, searchQuery } from '@/utils/searchQuery'
 
+const props = defineProps({ embedded: Boolean })
 const router = useRouter()
-const loading = ref(false)
-const keyword = ref('')
-const activeCat = ref('')
+const route = useRoute()
+const listPath = route.path
+const fields = { keyword: null, category: null }
+const pageSize = 12
 const categories = ref([])
+const keyword = ref('')
+const category = ref('')
+const page = ref(1)
+const total = ref(0)
 const templates = ref([])
+const loading = ref(true)
+const failed = ref(false)
+let searchTimer
+let sequence = 0
 
-const palette = ['#1a56db', '#0d9488', '#d97706', '#7c3aed', '#be185d', '#b45309', '#0891b2', '#0e9f6e']
+function detailPath(id) {
+  const { filters, page } = readSearchState(route.query, fields)
+  const query = searchQuery(filters, page, fields)
+  if (!props.embedded) query.from = 'templates'
+  return { path: `/documents/${id}`, query }
+}
 
-const categoryList = computed(() => {
-  const items = (categories.value || []).filter(c => (templates.value || []).some(t => t.type === c.code))
-  return items.length ? items : (categories.value || [])
-})
+function snippet(text) {
+  return (text || '').replace(/\$\{[^{}]+\}|\{\{[^{}]+\}\}/g, '____').trim().slice(0, 90)
+}
 
-const filtered = computed(() => {
-  let list = templates.value || []
-  if (activeCat.value) list = list.filter(t => t.type === activeCat.value)
-  const kw = keyword.value.trim()
-  if (kw) {
-    const lower = kw.toLowerCase()
-    list = list.filter(t => (t.name || '').toLowerCase().includes(lower) || (t.category || '').toLowerCase().includes(lower))
-  }
-  return list
-})
-
-onMounted(async () => {
+async function load() {
+  clearTimeout(searchTimer)
+  if (route.path !== listPath || route.query.mode === 'records' && props.embedded) return
+  const request = ++sequence
+  const state = readSearchState(route.query, fields)
+  page.value = state.page
+  keyword.value = state.filters.keyword || ''
+  category.value = state.filters.category || ''
   loading.value = true
+  failed.value = false
   try {
-    const [cats, tplData] = await Promise.all([
-      documentApi.categories(),
-      documentApi.templates({ page: 1, size: 500 }),
-    ])
-    categories.value = cats || []
-    templates.value = (tplData.list || []).map(t => ({ ...t, snippet: t.snippet || t.content || '' }))
+    const data = await documentApi.templates({ ...state.filters, page: page.value, size: pageSize })
+    if (request !== sequence) return
+    templates.value = data.list
+    total.value = data.total
+    if (page.value > 1 && !data.list.length) search(1)
   } catch {
-    templates.value = []
+    if (request === sequence) { failed.value = true; total.value = 0 }
   } finally {
-    loading.value = false
+    if (request === sequence) loading.value = false
   }
+}
+
+function search(target) {
+  clearTimeout(searchTimer)
+  const query = searchQuery({ keyword: keyword.value.trim(), category: category.value }, target, fields)
+  const to = { path: listPath, query }
+  if (router.resolve(to).fullPath === route.fullPath) load()
+  else router.replace(to)
+}
+
+function queueSearch() {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => search(1), 300)
+}
+
+function reset() {
+  keyword.value = ''
+  category.value = ''
+  search(1)
+}
+
+watch(() => route.fullPath, load, { immediate: true })
+onMounted(async () => {
+  try { categories.value = await documentApi.categories() }
+  catch { /* 分类暂不可用时仍可按名称搜索。 */ }
 })
-
-function toggleCat(code) {
-  activeCat.value = activeCat.value === code ? '' : code
-}
-
-function hashIndex(t) {
-  return (t.id || 0) + (t.name ? t.name.length : 0)
-}
-
-function snippet(t) {
-  const s = t.snippet || t.content || ''
-  return s.replace(/<[^>]+>/g, '').replace(/\$\{[^}]*\}/g, '').trim().slice(0, 60) || '常用法律文书模板'
-}
-
-async function goFill(t) {
-  router.push(`/documents/${t.id}`)
-}
+onUnmounted(() => { clearTimeout(searchTimer); sequence++ })
 </script>
 
 <style scoped>
-.template-list { max-width: 1200px; margin: 0 auto; padding: 32px 20px; }
-.page-header { margin-bottom: 20px; }
-.page-header h2 { font-size: 24px; }
-.page-header p { color: #666; }
-.tpl-toolbar { display: flex; flex-direction: column; gap: 14px; margin-bottom: 20px; }
-.tpl-search { width: 420px; }
-.cat-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.cat-chip { font-size: 13px; padding: 6px 14px; border-radius: 16px; background: #f2f3f5; color: #555; cursor: pointer; transition: all .2s; }
-.cat-chip.active { background: #1a56db; color: #fff; }
-.tpl-grid-wrap { min-height: 200px; }
-.tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
-.tpl-card { cursor: pointer; transition: transform .15s; }
-.tpl-card:hover { transform: translateY(-2px); }
-.tpl-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.tpl-icon { width: 40px; height: 40px; border-radius: 10px; color: #fff; font-size: 18px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
-.tpl-name { font-size: 15px; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tpl-desc { color: #999; font-size: 12px; line-height: 1.5; height: 36px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.tpl-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
-.arrow { color: #1a56db; font-size: 16px; }
-.empty-wrap { padding: 30px 0; }
-.result-count { text-align: center; color: #999; font-size: 13px; margin-top: 18px; }
-@media (max-width: 560px) { .template-list { padding: 16px 12px; } .tpl-search { width: 100%; } }
+.template-page { width: min(1200px, calc(100% - 36px)); margin: 32px auto; }
+.filters { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
+.el-input { width: 330px; }
+.el-select { width: 185px; }
+.filters span { margin-left: auto; }
+.results { min-height: 220px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 255px), 1fr)); gap: 16px; }
+.template-card { background: white; border: 1px solid var(--line); border-radius: 13px; padding: 19px; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.template-card:hover { border-color: var(--el-color-primary-light-5); box-shadow: var(--el-box-shadow-light); }
+.category, .template-card span { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.category { color: var(--gold); }
+.template-card h2 { font-size: 17px; color: var(--ink); margin: 10px 0 5px; }
+.template-card p { font-size: 13px; color: var(--muted); margin-bottom: 15px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.template-card span { margin-top: auto; justify-content: space-between; }
+.el-pagination { margin-top: 22px; }
+@media(max-width: 735px) {
+  .filters { gap: 9px; }
+  .el-input { width: 100%; }
+  .el-select { width: 42%; }
+  .grid { gap: 10px; }
+  .template-card { padding: 14px; }
+}
 </style>

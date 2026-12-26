@@ -1,0 +1,5 @@
+*.bat text eol=crlf
+*.cmd text eol=crlf
+backend/mvnw text eol=lf
+**/gradlew text eol=lf
+*.jar binary

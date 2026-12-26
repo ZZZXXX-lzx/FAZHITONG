@@ -34,12 +34,12 @@ public class LitigationService {
                 "案由：" + (cause == null ? "" : cause) + "\n案情描述：" + (description == null ? "" : description));
         if (raw == null || raw.isBlank()) return null;
         try {
-            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
             String json = raw.trim();
             int s = json.indexOf('{');
             int e = json.lastIndexOf('}');
             if (s < 0 || e <= s) return null;
-            com.fasterxml.jackson.databind.JsonNode node = mapper.readTree(json.substring(s, e + 1));
+            tools.jackson.databind.JsonNode node = mapper.readTree(json.substring(s, e + 1));
             Map<String, Object> result = new LinkedHashMap<>();
             result.put("focus", toList(node.path("focus")));
             result.put("evidence", toList(node.path("evidence")));
@@ -47,9 +47,9 @@ public class LitigationService {
             result.put("trialOutline", toList(node.path("trialOutline")));
             result.put("crossExam", toList(node.path("crossExam")));
             Map<String, Object> prediction = new LinkedHashMap<>();
-            prediction.put("outcome", node.path("prediction").path("outcome").asText("无法判断"));
-            prediction.put("probability", node.path("prediction").path("probability").asText("中"));
-            prediction.put("reason", node.path("prediction").path("reason").asText(""));
+            prediction.put("outcome", node.path("prediction").path("outcome").asString("无法判断"));
+            prediction.put("probability", node.path("prediction").path("probability").asString("中"));
+            prediction.put("reason", node.path("prediction").path("reason").asString(""));
             result.put("prediction", prediction);
             result.put("mode", "AI");
             return result;
@@ -58,16 +58,16 @@ public class LitigationService {
         }
     }
 
-    private List<Object> toList(com.fasterxml.jackson.databind.JsonNode node) {
+    private List<Object> toList(tools.jackson.databind.JsonNode node) {
         List<Object> list = new ArrayList<>();
         if (node.isArray()) {
-            for (com.fasterxml.jackson.databind.JsonNode item : node) {
+            for (tools.jackson.databind.JsonNode item : node) {
                 if (item.isObject()) {
                     Map<String, Object> m = new LinkedHashMap<>();
-                    item.fields().forEachRemaining(f -> m.put(f.getKey(), f.getValue().asText()));
+                    item.properties().forEach(f -> m.put(f.getKey(), f.getValue().asString()));
                     list.add(m);
                 } else {
-                    list.add(item.asText());
+                    list.add(item.asString());
                 }
             }
         }

@@ -35,14 +35,14 @@ public class DueDiligenceService {
                         + "\n尽调重点：" + (focus == null || focus.isBlank() ? "全面尽调" : focus));
         if (raw == null || raw.isBlank()) return null;
         try {
-            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
             String json = raw.trim();
             int s = json.indexOf('{');
             int e = json.lastIndexOf('}');
             if (s < 0 || e <= s) return null;
-            com.fasterxml.jackson.databind.JsonNode node = mapper.readTree(json.substring(s, e + 1));
+            tools.jackson.databind.JsonNode node = mapper.readTree(json.substring(s, e + 1));
             Map<String, Object> result = new LinkedHashMap<>();
-            result.put("summary", node.path("summary").asText(""));
+            result.put("summary", node.path("summary").asString(""));
             result.put("company", jsonToMap(node.path("company")));
             result.put("risks", jsonToList(node.path("risks")));
             result.put("litigation", jsonToList(node.path("litigation")));
@@ -54,24 +54,24 @@ public class DueDiligenceService {
         }
     }
 
-    private Map<String, Object> jsonToMap(com.fasterxml.jackson.databind.JsonNode node) {
+    private Map<String, Object> jsonToMap(tools.jackson.databind.JsonNode node) {
         Map<String, Object> m = new LinkedHashMap<>();
         if (node.isObject()) {
-            node.fields().forEachRemaining(f -> m.put(f.getKey(), f.getValue().asText()));
+            node.properties().forEach(f -> m.put(f.getKey(), f.getValue().asString()));
         }
         return m;
     }
 
-    private List<Object> jsonToList(com.fasterxml.jackson.databind.JsonNode node) {
+    private List<Object> jsonToList(tools.jackson.databind.JsonNode node) {
         List<Object> list = new ArrayList<>();
         if (node.isArray()) {
-            for (com.fasterxml.jackson.databind.JsonNode item : node) {
+            for (tools.jackson.databind.JsonNode item : node) {
                 if (item.isObject()) {
                     Map<String, Object> m = new LinkedHashMap<>();
-                    item.fields().forEachRemaining(f -> m.put(f.getKey(), f.getValue().asText()));
+                    item.properties().forEach(f -> m.put(f.getKey(), f.getValue().asString()));
                     list.add(m);
                 } else {
-                    list.add(item.asText());
+                    list.add(item.asString());
                 }
             }
         }

@@ -329,8 +329,8 @@ const router = useRouter()
 const activeTool = ref('')
 
 const aiTools = [
-  { key: 'litigation', name: '诉讼风险评估', desc: '输入案情，AI 智能分析诉前风险与胜诉要点', icon: MagicStick, path: '/toolbox/litigation' },
-  { key: 'dueDiligence', name: '企业尽职调查', desc: 'AI 生成企业法律尽调与合规风险报告', icon: OfficeBuilding, path: '/toolbox/due-diligence' },
+  { key: 'litigation', name: '诉讼风险评估', desc: '输入案情，AI 智能分析诉前风险与胜诉要点', icon: MagicStick, path: '/litigation' },
+  { key: 'dueDiligence', name: '企业尽职调查', desc: 'AI 生成企业法律尽调与合规风险报告', icon: OfficeBuilding, path: '/due-diligence' },
 ]
 
 const tools = [
@@ -632,14 +632,14 @@ function calcTax() {
 }
 .tool-section { margin-bottom: 28px; }
 .section-title { font-size: 15px; font-weight: 600; color: #1a1a2e; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
-.section-title::before { content: ''; width: 4px; height: 16px; background: #1a56db; border-radius: 2px; }
+.section-title::before { content: ''; width: 4px; height: 16px; background: var(--green); border-radius: 2px; }
 .ai-card { position: relative; border: 1px solid #e0e9ff; background: linear-gradient(135deg, #f5f8ff 0%, #ffffff 100%); }
-.ai-card:hover { border-color: #1a56db; }
-.ai-icon { color: #1a56db; }
+.ai-card:hover { border-color: var(--green); }
+.ai-icon { color: var(--green); }
 .ai-badge {
   position: absolute; top: 12px; right: 12px;
   font-size: 11px; font-weight: 700; color: #fff;
-  background: linear-gradient(135deg, #1a56db, #3b82f6);
+  background: linear-gradient(135deg, var(--green), #158175);
   padding: 2px 8px; border-radius: 10px; line-height: 1.4;
 }
 .tool-card {
@@ -651,7 +651,7 @@ function calcTax() {
   transform: translateY(-4px);
 }
 .tool-icon {
-  color: #409eff;
+  color: var(--green);
   margin-bottom: 12px;
 }
 .tool-name {
@@ -706,7 +706,7 @@ function calcTax() {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: #409eff;
+  background: var(--green);
   color: #fff;
   font-size: 13px;
   font-weight: 600;

@@ -1,5 +1,6 @@
 <template>
   <div class="ip-manage">
+    <router-link to="/enterprise">‹ 企业工作台</router-link>
     <div class="page-header">
       <h2>知识产权管理</h2>
       <p>商标 · 专利 · 著作权台账管理</p>
@@ -7,19 +8,20 @@
 
     <el-card>
       <template #header>
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div class="ledger-filter">
             <strong>IP 台账</strong>
-            <el-select v-model="filterType" placeholder="类型" clearable style="width:140px;margin-left:12px" @change="load">
+            <el-select v-model="filterType" placeholder="类型" clearable style="width:140px;margin-left:12px" @change="load(1)">
               <el-option label="商标" value="TRADEMARK" />
               <el-option label="专利" value="PATENT" />
               <el-option label="著作权" value="COPYRIGHT" />
             </el-select>
           </div>
-          <el-button type="primary" @click="showCreate = true">新增知识产权</el-button>
+          <el-button type="primary" @click="resetForm(); showCreate = true">新增知识产权</el-button>
         </div>
       </template>
 
+      <el-alert v-if="failed" type="error" :closable="false">记录加载失败 <el-button link type="primary" @click="load()">重试</el-button></el-alert>
       <el-table :data="records" stripe v-loading="loading">
         <el-table-column label="类型" width="100">
           <template #default="{ row }">{{ typeText(row.ipType) }}</template>
@@ -38,7 +40,7 @@
         <el-table-column label="到期预警" width="110">
           <template #default="{ row }">
             <el-tag v-if="row.daysToExpire !== null && row.daysToExpire !== undefined && row.daysToExpire <= 90" type="danger" size="small">
-              {{ row.daysToExpire }} 天
+              {{ row.daysToExpire < 0 ? '已到期' : row.daysToExpire === 0 ? '今天到期' : row.daysToExpire + ' 天' }}
             </el-tag>
             <span v-else>-</span>
           </template>
@@ -50,11 +52,13 @@
           </template>
         </el-table-column>
       </el-table>
+      <el-pagination v-if="total > pageSize" background layout="total, prev, pager, next" :pager-count="5"
+        :total="total" :current-page="page" :page-size="pageSize" @current-change="load" style="margin-top: 16px" />
     </el-card>
 
     <!-- 新增/编辑 -->
     <el-dialog v-model="showCreate" :title="editingId ? '编辑知识产权' : '新增知识产权'" width="560px">
-      <el-form :model="form" label-width="100px">
+      <el-form :model="form" label-position="top">
         <el-form-item label="类型">
           <el-select v-model="form.ipType" style="width:100%">
             <el-option label="商标" value="TRADEMARK" />
@@ -84,23 +88,17 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useLedger, ledgerDate } from '../useLedger'
 import { contractApi } from '@/api'
-import { useUserStore } from '@/store/user'
 
-const userStore = useUserStore()
-const records = ref([])
-const loading = ref(false)
 const filterType = ref('')
 const showCreate = ref(false)
 const saving = ref(false)
 const editingId = ref(null)
 const form = reactive({ ipType: 'TRADEMARK', name: '', registerNo: '', owner: '', status: 'PENDING', applyDate: '', expireDate: '' })
 
-function enterpriseId() {
-  return userStore.userInfo?.enterpriseId || 1
-}
 function typeText(t) {
   return { TRADEMARK: '商标', PATENT: '专利', COPYRIGHT: '著作权' }[t] || t
 }
@@ -111,19 +109,10 @@ function statusTag(s) {
   return { PENDING: 'warning', GRANTED: 'success', INVALID: 'info' }[s] || 'info'
 }
 
-onMounted(load)
-
-async function load() {
-  loading.value = true
-  try {
-    const data = await contractApi.ipList({ enterpriseId: enterpriseId(), ipType: filterType.value || undefined, page: 1, size: 100 })
-    records.value = data.list || []
-  } catch {
-    ElMessage.error('加载失败')
-  } finally {
-    loading.value = false
-  }
-}
+const { records, loading, failed, page, pageSize, total, load } = useLedger(
+  contractApi.ipList,
+  () => ({ ipType: filterType.value || undefined }),
+)
 
 function openEdit(row) {
   editingId.value = row.id
@@ -144,9 +133,10 @@ async function save() {
     ElMessage.warning('请填写名称')
     return
   }
+  if (saving.value) return
   saving.value = true
   try {
-    const payload = { ...form, enterpriseId: enterpriseId() }
+    const payload = { ...form, applyDate: ledgerDate(form.applyDate), expireDate: ledgerDate(form.expireDate) }
     if (editingId.value) {
       await contractApi.ipUpdate({ ...payload, id: editingId.value })
     } else {
@@ -164,7 +154,7 @@ async function save() {
 }
 
 async function remove(row) {
-  await ElMessageBox.confirm('确认删除该知识产权记录？', '提示', { type: 'warning' })
+  if (!await ElMessageBox.confirm('确认删除该知识产权记录？', '提示', { type: 'warning' }).then(() => true, () => false)) return
   try {
     await contractApi.ipDelete(row.id)
     ElMessage.success('删除成功')
@@ -176,6 +166,14 @@ async function remove(row) {
 </script>
 
 <style scoped>
+.ledger-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.page-header { margin-top: 12px; }
+.el-row .el-col { margin-bottom: 10px; }
+@media(max-width: 620px) {
+  .ledger-filter :deep(.el-select) { margin-left: 0 !important; }
+  .ledger-filter strong { flex-basis: 100%; }
+}
+
 .ip-manage { max-width: 1200px; margin: 0 auto; padding: 32px 20px; }
 .page-header { margin-bottom: 24px; }
 .page-header h2 { font-size: 24px; }

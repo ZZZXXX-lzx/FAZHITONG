@@ -1,5 +1,8 @@
 package com.fazhitong.consultation.controller;
 
+import jakarta.validation.Valid;
+import com.fazhitong.common.security.CurrentUser;
+import com.fazhitong.common.security.Access;
 import com.fazhitong.common.dto.ApiResult;
 import com.fazhitong.common.dto.PageParam;
 import com.fazhitong.common.dto.PageResult;
@@ -19,7 +22,10 @@ public class LegalAidController {
      * 申请
      */
     @PostMapping
-    public ApiResult<LegalAid> apply(@RequestBody LegalAid legalAid) {
+    public ApiResult<LegalAid> apply(@Valid @RequestBody LegalAid legalAid, @RequestAttribute("authenticatedUserId") Long userId) {
+        legalAid.setId(null);
+        legalAid.setCreateTime(null);
+        legalAid.setUserId(userId);
         return ApiResult.success(legalAidService.apply(legalAid));
     }
 
@@ -28,13 +34,14 @@ public class LegalAidController {
      */
     @GetMapping("/my")
     public ApiResult<PageResult<LegalAid>> my(
-            @RequestParam Long userId, PageParam pageParam) {
+            @RequestAttribute("authenticatedUserId") Long userId, PageParam pageParam) {
         return ApiResult.success(legalAidService.my(userId, pageParam));
     }
 
     /**
      * 管理员列表
      */
+    @Access(Access.Level.ADMIN)
     @GetMapping("/list")
     public ApiResult<PageResult<LegalAid>> list(
             @RequestParam(required = false) Integer status,
@@ -46,20 +53,19 @@ public class LegalAidController {
      * 详情
      */
     @GetMapping("/{id}")
-    public ApiResult<LegalAid> getById(@PathVariable Long id) {
-        return ApiResult.success(legalAidService.getById(id));
+    public ApiResult<LegalAid> getById(@PathVariable Long id, @RequestAttribute("currentUser") CurrentUser user) {
+        return ApiResult.success(legalAidService.getById(id, user));
     }
 
-    /**
-     * 审核
-     */
+    public record AuditInput(Integer status, String remark, Long assignedLawyerId) {}
+
+    @Access(Access.Level.ADMIN)
     @PostMapping("/{id}/audit")
-    public ApiResult<LegalAid> audit(
-            @PathVariable Long id,
-            @RequestParam Integer status,
-            @RequestParam String remark,
+    public ApiResult<LegalAid> audit(@PathVariable Long id, @RequestBody(required = false) AuditInput body,
+            @RequestParam(required = false) Integer status,
+            @RequestParam(required = false) String remark,
             @RequestParam(required = false) Long assignedLawyerId) {
-        return ApiResult.success(
-                legalAidService.audit(id, status, remark, assignedLawyerId));
+        AuditInput input = body != null ? body : new AuditInput(status, remark, assignedLawyerId);
+        return ApiResult.success(legalAidService.audit(id, input.status(), input.remark(), input.assignedLawyerId()));
     }
 }

@@ -14,6 +14,7 @@ public class Consultation {
     private String title;
     private String question;
     private String answer;
+    private String answerSource;
     private String consultationType;
     private Integer status;
     @TableField(fill = FieldFill.INSERT)

@@ -1,5 +1,6 @@
 package com.fazhitong.casemgt.service;
 
+import com.fazhitong.common.exception.BusinessException;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -65,7 +66,7 @@ public class CaseService {
             }
         }
 
-        // Use database-level pagination for efficiency
+        wrapper.orderByDesc(CaseGovernment::getId);
         Page<CaseGovernment> page = caseMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
 
@@ -99,6 +100,7 @@ public class CaseService {
         if (keyword == null || keyword.isBlank()) {
             return java.util.Collections.emptyList();
         }
+        if (keyword.length() > 256) throw new BusinessException("查询关键词最多 256 个字符");
         return Arrays.stream(keyword.trim().split("[\\s,，、;；]+"))
                 .filter(t -> !t.isBlank())
                 .collect(Collectors.toList());
@@ -140,25 +142,22 @@ public class CaseService {
 
     public CaseGovernment getById(Long id) {
         CaseGovernment cg = caseMapper.selectById(id);
-        if (cg == null) {
-            return null;
-        }
-        // 判决依据为空时，尝试用大模型提炼并缓存
-        if ((cg.getJudgmentBasis() == null || cg.getJudgmentBasis().isBlank())
-                && cg.getFullText() != null && !cg.getFullText().isBlank()
-                && AiClient.isEnabled()) {
-            String[] extracted = extractFocusAndBasis(cg.getFullText());
-            if (extracted != null) {
-                if (extracted[0] != null && !extracted[0].isBlank()) {
-                    cg.setFocusPoints(extracted[0]);
-                }
-                if (extracted[1] != null && !extracted[1].isBlank()) {
-                    cg.setJudgmentBasis(extracted[1]);
-                    caseMapper.updateById(cg);
-                }
-            }
+        if (cg == null || !Integer.valueOf(1).equals(cg.getStatus())) {
+            throw new BusinessException(404, "案例不存在或已下架");
         }
         return cg;
+    }
+
+    /** 仅在用户主动请求时提炼，模型建议单独展示，禁止写回案卷原文。 */
+    public Map<String, String> analyze(Long id) {
+        CaseGovernment cg = getById(id);
+        if (!AiClient.isEnabled()) throw new BusinessException(503, "尚未配置模型，请查看已录入的案例信息");
+        if (cg.getFullText() == null || cg.getFullText().isBlank()) throw new BusinessException("案例未录入全文");
+        String[] result = extractFocusAndBasis(cg.getFullText());
+        if (result == null || result[0].isBlank() && result[1].isBlank()) {
+            throw new BusinessException(503, "模型暂时未返回有效内容，请稍后重试");
+        }
+        return Map.of("focus", result[0], "basis", result[1]);
     }
 
     /** 法院层级 → 法院名称关键词 */
@@ -179,10 +178,10 @@ public class CaseService {
             return null;
         }
         try {
-            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-            com.fasterxml.jackson.databind.JsonNode node = mapper.readTree(raw.trim());
-            String focus = node.path("focus").asText("");
-            String basis = node.path("basis").asText("");
+            tools.jackson.databind.ObjectMapper mapper = new tools.jackson.databind.ObjectMapper();
+            tools.jackson.databind.JsonNode node = mapper.readTree(raw.trim());
+            String focus = node.path("focus").asString("");
+            String basis = node.path("basis").asString("");
             return new String[]{focus, basis};
         } catch (Exception e) {
             return null;

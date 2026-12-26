@@ -55,9 +55,10 @@ public class ReviewService {
         if (review.getRating() == null) {
             review.setRating(5);
         }
-        if (review.getStatus() == null) {
-            review.setStatus(1);
+        if (review.getRating() < 1 || review.getRating() > 5) {
+            throw new BusinessException("评分须为 1 至 5 分");
         }
+        review.setStatus(1);
         reviewMapper.insert(review);
         return review;
     }

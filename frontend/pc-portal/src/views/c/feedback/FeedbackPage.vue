@@ -278,7 +278,7 @@ onMounted(() => {
 .reply-label {
   font-size: 13px;
   font-weight: 600;
-  color: #409eff;
+  color: var(--green);
   margin-bottom: 4px;
 }
 .reply-text {

@@ -1,5 +1,8 @@
 package com.fazhitong.user.controller;
 
+import com.fazhitong.common.security.CurrentUser;
+import com.fazhitong.common.exception.BusinessException;
+import com.fazhitong.common.security.Access;
 import com.fazhitong.common.dto.ApiResult;
 import com.fazhitong.common.dto.PageParam;
 import com.fazhitong.common.dto.PageResult;
@@ -15,6 +18,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+@Access(Access.Level.ADMIN)
 @RestController
 @RequestMapping("/user")
 @RequiredArgsConstructor
@@ -24,8 +28,10 @@ public class UserController {
     private final LawyerInfoService lawyerInfoService;
     private final EnterpriseInfoService enterpriseInfoService;
 
+    @Access(Access.Level.AUTHENTICATED)
     @GetMapping("/{id}")
-    public ApiResult<User> getById(@PathVariable Long id) {
+    public ApiResult<User> getById(@PathVariable Long id, @RequestAttribute("currentUser") CurrentUser user) {
+        if (!user.isAdmin() && !user.id().equals(id)) throw new BusinessException(403, "无权查看其他账号信息");
         return ApiResult.success(userService.getById(id));
     }
 
@@ -43,12 +49,17 @@ public class UserController {
     }
 
     @PutMapping
-    public ApiResult<User> update(@RequestBody User user) {
+    public ApiResult<User> update(@RequestBody User user, @RequestAttribute("authenticatedUserId") Long userId) {
+        if (userId.equals(user.getId()) && (Integer.valueOf(0).equals(user.getStatus())
+                || user.getUserType() != null && !"ADMIN".equals(user.getUserType()))) {
+            throw new BusinessException("不能禁用自己或撤销自己的管理员权限");
+        }
         return ApiResult.success(userService.update(user));
     }
 
     @DeleteMapping("/{id}")
-    public ApiResult<Void> delete(@PathVariable Long id) {
+    public ApiResult<Void> delete(@PathVariable Long id, @RequestAttribute("authenticatedUserId") Long userId) {
+        if (userId.equals(id)) throw new BusinessException("不能删除当前登录账号");
         userService.delete(id);
         return ApiResult.success();
     }

@@ -15,6 +15,4 @@ CREATE TABLE IF NOT EXISTS sys_config (
 -- 默认配置（幂等插入）
 INSERT IGNORE INTO sys_config (config_key, config_value, remark) VALUES
 ('platform_name', '法智通法律服务平台', '平台名称'),
-('service_phone', '400-888-0000', '客服电话'),
-('ai_model', 'deepseek', 'AI模型选择'),
-('register_methods', '["phone"]', '注册方式(JSON数组: phone/email)');
+('service_phone', '', '客服电话');

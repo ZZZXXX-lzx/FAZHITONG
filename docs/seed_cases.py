@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""法智通 司法案例种子数据生成与导入。
-生成阶段合理真实感的参考裁判文书，覆盖合同、劳动、婚姻、侵权、知产、消费、建筑、房产等案由。
-用法: python seed_cases.py  (自动连接本机 mysql fazhitong 库，逐条插入)
-"""
-import subprocess
-import random
+"""生成演示案例，仅供隔离测试环境使用。案例为模拟数据。
 
-MYSQL = r"C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"
-TABLE = "case_government"
+python3 docs/seed_cases.py          离线查看数据量
+python3 docs/seed_cases.py --apply  读取项目 .env 和环境变量，按正文去重后导入
+"""
+import argparse
+import random
+import sys
+from pathlib import Path
 
 # (cause_name, court_name, case_year, judgment_result, keywords,
 #  abstract, focus_points, judgment_basis, full_text)
@@ -1559,38 +1559,35 @@ CASES += gen_variants()
 
 
 def gen_sql():
-    sql = ""  # 用多条 INSERT 便于问题定位；幂等：按 full_text 去重
-    for idx, c in enumerate(CASES, start=1):
-        (cause_name, court_name, case_year, judgment_result, keywords,
-         abstract, focus_points, judgment_basis, full_text) = [str(x) for x in c]
-        def esc(s):
-            return s.replace("\\", "\\\\").replace("'", "''")
-        vals = (esc(cause_name), esc(court_name), esc(case_year),
-                esc(judgment_result), esc(keywords), esc(abstract),
-                esc(focus_points), esc(judgment_basis), esc(full_text))
-        sql += ("INSERT INTO `case_government` "
-                "(`cause_name`,`court_name`,`case_year`,`judgment_result`,`keywords`,"
-                "`abstract`,`focus_points`,`judgment_basis`,`full_text`,`source`,`status`) "
-                "SELECT '%s','%s','%s','%s','%s','%s','%s','%s','%s','SEED_REF',1 "
-                "FROM DUAL WHERE NOT EXISTS "
-                "(SELECT 1 FROM `case_government` WHERE `full_text`='%s');\n"
-                % (vals + (esc(full_text),)))
-    return sql
+    statements = ["START TRANSACTION;"]
+    for case in CASES:
+        values = ["'" + value.replace("\\", "\\\\").replace("'", "''") + "'" for value in case]
+        statements.append(
+            "INSERT INTO case_government "
+            "(cause_name,court_name,case_year,judgment_result,keywords,"
+            "`abstract`,focus_points,judgment_basis,full_text,source,status) "
+            f"SELECT {','.join(values)},'SEED_REF',1 FROM (SELECT 1) AS candidate "
+            f"LEFT JOIN case_government AS existing ON existing.full_text={values[-1]} "
+            "WHERE existing.id IS NULL;"
+        )
+    statements.extend(["COMMIT;", "SELECT COUNT(*) FROM case_government;"])
+    return "\n".join(statements)
 
 
 def main():
-    sql_text = "USE fazhitong;\nSET NAMES utf8mb4;\n" + gen_sql()
-    proc = subprocess.run([MYSQL, "-uroot", "-p123456"],
-                          input=sql_text.encode("utf-8"),
-                          capture_output=True)
-    if proc.returncode != 0:
-        print("导入失败:")
-        print(proc.stderr.decode("utf-8", "ignore"))
-        raise SystemExit(1)
-    chk = subprocess.run([MYSQL, "-uroot", "-p123456", "-N", "-e",
-                          "SELECT COUNT(*) FROM fazhitong.case_government;"],
-                         capture_output=True)
-    print("导入完成，当前案例总数:", chk.stdout.decode("utf-8", "ignore").strip())
+    parser = argparse.ArgumentParser(description="导入模拟案例，仅供隔离测试环境使用", allow_abbrev=False)
+    parser.add_argument("--apply", action="store_true", help="将模拟数据导入项目配置的数据库")
+    if not parser.parse_args().apply:
+        print(f"共 {len(CASES)} 条模拟案例。未连接数据库，指定 --apply 后才会导入。")
+        return
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from config import environment
+    from database import Database
+
+    db = Database(environment())
+    db.check()
+    print(f"导入完成，{db.name} 当前案例总数", db.execute(gen_sql()))
 
 
 if __name__ == "__main__":

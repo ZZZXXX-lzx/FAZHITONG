@@ -140,7 +140,8 @@ import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { regulationApi } from '@/api'
-import { isMobileDevice } from '@/utils/device'
+import { highlight } from '@/utils/highlight'
+import { useMobile } from '@/utils/device'
 import { regulationStatus, regulationSource, findReferencedArticle } from '@/utils/regulation'
 import { readSearchState, searchQuery, caseSearchReturnPath } from '@/utils/searchQuery'
 import SavedSearches from '@/components/SavedSearches.vue'
@@ -149,7 +150,7 @@ const route = useRoute()
 const router = useRouter()
 const returnToCases = computed(() => caseSearchReturnPath(route.query.fromCase))
 const searchFields = { keyword: null, lawType: ['法律', '行政法规', '司法解释', '部门规章', '地方性法规', '国际条约'] }
-const mobile = ref(isMobileDevice())
+const mobile = useMobile()
 
 const categoryTabs = [
   { label: '全部', value: '' },
@@ -263,34 +264,14 @@ function snippetMark(content) {
     if (idx >= 0) {
       const before = Math.max(0, idx - 24)
       const after = Math.min(t.length, idx + term.length + 44)
-      let slice = t.slice(before, after)
-      let html = (before > 0 ? '…' : '') + escapeHtml(slice) + (after < t.length ? '…' : '')
-      return markTerms(html, escapeHtml(term))
+      return (before > 0 ? '…' : '') + highlight(t.slice(before, after), [term]) + (after < t.length ? '…' : '')
     }
   }
-  return escapeHtml(t.slice(0, 60)) + (t.length > 60 ? '…' : '')
+  return highlight(t.slice(0, 60)) + (t.length > 60 ? '…' : '')
 }
 
-function escapeHtml(s) {
-  if (!s) return ''
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
-}
-
-/** 将已转义的 HTML 中出现的关键词包上 <mark> */
-function markTerms(escapedHtml, ...escTerms) {
-  let h = escapedHtml
-  for (const term of escTerms) {
-    if (!term) continue
-    h = h.split(term).join('<mark class="kw">' + term + '</mark>')
-  }
-  return h
-}
-
-/** 条文正文高亮：转义后逐词包 <mark> */
 function highlightText(content) {
-  if (!content) return ''
-  const h = escapeHtml(content)
-  return markTerms(h, ...activeTerms.value.map(t => escapeHtml(t)))
+  return highlight(content, activeTerms.value)
 }
 
 // ---------- 详情 ----------
@@ -443,7 +424,7 @@ onMounted(() => {
 
 <style scoped>
 .regulation-library { min-height: calc(100vh - 64px); }
-.library-hero { background: linear-gradient(135deg, #1a3a8f 0%, #1a56db 60%, #3b7dff 100%); color: #fff; padding: 56px 20px 44px; }
+.library-hero { background: linear-gradient(135deg, var(--deep) 0%, var(--green) 60%, #3b7dff 100%); color: #fff; padding: 56px 20px 44px; }
 .hero-inner { max-width: 1000px; margin: 0 auto; text-align: center; }
 .hero-inner h1 { font-size: 34px; margin: 0 0 8px; }
 .hero-inner p { opacity: .9; margin: 0 0 28px; font-size: 15px; }
@@ -457,20 +438,20 @@ onMounted(() => {
 .library-body { max-width: 1200px; margin: 0 auto; padding: 28px 20px; }
 .category-tabs { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
 .cat-tab { padding: 8px 18px; border-radius: 20px; background: #fff; border: 1px solid #e4e7ed; color: #555; cursor: pointer; font-size: 14px; transition: all .2s; }
-.cat-tab:hover { border-color: #1a56db; color: #1a56db; }
-.cat-tab.active { background: #1a56db; border-color: #1a56db; color: #fff; }
+.cat-tab:hover { border-color: var(--green); color: var(--green); }
+.cat-tab.active { background: var(--green); border-color: var(--green); color: #fff; }
 
 .result-area { min-height: 300px; }
 .law-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
 .law-card { background: #fff; border: 1px solid #eef0f4; border-radius: 12px; padding: 18px; cursor: pointer; transition: all .2s; display: flex; flex-direction: column; }
-.law-card:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(26,86,219,.12); border-color: #c6d4f7; }
+.law-card:hover { transform: translateY(-3px); box-shadow: 0 8px 20px rgba(26,86,219,.12); border-color: #c5dfd7; }
 .law-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .law-type { font-size: 12px; padding: 3px 10px; border-radius: 12px; }
-.t-falu { background: #e8effc; color: #1a56db; }
+.t-falu { background: #e1f2ed; color: var(--green); }
 .t-xingzheng { background: #e0f4f1; color: #0d8a7c; }
 .t-jieshi { background: #f1e9fe; color: #7c3aed; }
 .t-guizhang { background: #fdf1dd; color: #b45309; }
-.law-title { font-size: 16px; margin: 0 0 8px; color: #1a3a8f; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.law-title { font-size: 16px; margin: 0 0 8px; color: var(--deep); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .law-desc { font-size: 13px; color: #888; margin: 0 0 14px; line-height: 1.6; height: 42px; overflow: hidden; }
 .hit-block { background: #fff8e9; border: 1px solid #f3dfae; border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; }
 .hit-item { display: flex; gap: 8px; font-size: 12.5px; color: #7a5c1e; line-height: 1.6; }
@@ -479,28 +460,28 @@ onMounted(() => {
 .hit-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hit-text :deep(mark.kw), .article-body :deep(mark.kw) { background: #ffe08a; color: #c2410c; padding: 0 1px; border-radius: 2px; font-weight: 600; }
 .law-meta { margin-top: auto; display: flex; justify-content: space-between; color: #999; font-size: 12px; border-top: 1px dashed #eef0f4; padding-top: 10px; }
-.law-articles { color: #1a56db; font-weight: 600; }
+.law-articles { color: var(--green); font-weight: 600; }
 
 .detail-meta { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; color: #666; font-size: 13px; margin-bottom: 10px; }
-.detail-summary { background: #f8faff; border-left: 3px solid #1a56db; padding: 12px 14px; border-radius: 6px; color: #444; line-height: 1.7; }
+.detail-summary { background: var(--paper); border-left: 3px solid var(--green); padding: 12px 14px; border-radius: 6px; color: #444; line-height: 1.7; }
 .source-note { padding: 10px 14px; background: #f6f7fb; color: #606266; font-size: 13px; line-height: 1.7; border-radius: 6px; }
 .article-toolbar { display: flex; justify-content: space-between; align-items: center; margin: 16px 0 10px; }
-.toolbar-title { font-weight: 700; color: #1a3a8f; }
+.toolbar-title { font-weight: 700; color: var(--deep); }
 .article-tip { color: #999; padding: 20px; text-align: center; }
 .article-jump { display: flex; flex-wrap: wrap; gap: 6px; max-height: 96px; overflow: auto; padding: 8px; background: #f6f7fb; border-radius: 8px; margin-bottom: 12px; }
-.jump-chip { font-size: 12px; padding: 3px 8px; border: 1px solid #dbe2f3; border-radius: 12px; background: #fff; color: #1a56db; cursor: pointer; }
-.jump-chip:hover { background: #1a56db; color: #fff; }
+.jump-chip { font-size: 12px; padding: 3px 8px; border: 1px solid #dbe2f3; border-radius: 12px; background: #fff; color: var(--green); cursor: pointer; }
+.jump-chip:hover { background: var(--green); color: #fff; }
 .jump-chip.active, .jump-chip.active:hover { background: #f5a623; border-color: #f5a623; color: #fff; font-weight: 700; }
 .article-nav { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px dashed #e0e3eb; }
-.nav-btn { padding: 7px 18px; border: 1px solid #c6d4f7; border-radius: 18px; background: #fff; color: #1a56db; font-size: 13px; cursor: pointer; transition: all .2s; }
-.nav-btn:hover:not(:disabled) { background: #1a56db; color: #fff; }
+.nav-btn { padding: 7px 18px; border: 1px solid #c5dfd7; border-radius: 18px; background: #fff; color: var(--green); font-size: 13px; cursor: pointer; transition: all .2s; }
+.nav-btn:hover:not(:disabled) { background: var(--green); color: #fff; }
 .nav-btn:disabled { opacity: .4; cursor: not-allowed; }
-.nav-pos { font-weight: 700; color: #1a3a8f; font-size: 14px; }
+.nav-pos { font-weight: 700; color: var(--deep); font-size: 14px; }
 .article-list { max-height: 48vh; overflow-y: auto; border-top: 1px solid #eee; }
 .article-item { display: flex; gap: 14px; padding: 12px 2px; border-bottom: 1px solid #f0f0f0; }
 .article-item.highlight { background: #fff8e9; border-radius: 8px; padding: 12px 8px; box-shadow: inset 3px 0 0 #f5a623; }
 .article-item.highlight .article-body { color: #4a3a10; }
-.article-no { flex: none; font-weight: 700; color: #1a56db; width: 90px; }
+.article-no { flex: none; font-weight: 700; color: var(--green); width: 90px; }
 .article-body { line-height: 1.8; color: #333; white-space: pre-wrap; }
 
 @media (max-width: 900px) { .law-grid { grid-template-columns: repeat(2, 1fr); } }

@@ -20,7 +20,7 @@
       <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
       <el-button v-if="loadError" text type="primary" @click="load()">重试加载</el-button>
       <el-table :data="clients" stripe v-loading="loading" :empty-text="loadError ? '暂时无法加载客户' : '暂无符合条件的客户'">
-        <el-table-column prop="clientName" label="客户名称" />
+        <el-table-column prop="clientName" min-width="150" label="客户名称" />
         <el-table-column prop="phone" label="联系电话" width="160" />
         <el-table-column label="类型" width="100">
           <template #default="{ row }">
@@ -29,10 +29,11 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="remark" label="备注" />
-        <el-table-column label="操作" width="240" fixed="right">
+        <el-table-column prop="remark" min-width="135" label="备注" />
+        <el-table-column label="操作" width="323">
           <template #default="{ row }">
-            <el-button size="small" :disabled="!row.clientName" @click="searchCases(row)">检索案件</el-button>
+            <el-button type="primary" size="small" @click="linkedCases(row)">关联案件</el-button>
+            <el-button size="small" :disabled="!row.clientName" @click="searchCases(row)">同名检索</el-button>
             <el-button size="small" :disabled="saving || deletingIds.includes(row.id)" @click="openEdit(row)">编辑</el-button>
             <el-button size="small" type="danger" :disabled="saving" :loading="deletingIds.includes(row.id)" @click="remove(row)">删除</el-button>
           </template>
@@ -131,6 +132,10 @@ function search() {
   return load()
 }
 function changePage(value) { page.value = value; return load() }
+function linkedCases(row) {
+  if (row.id) router.push({ path: '/lawyer/cases', query: { clientId: String(row.id) } })
+}
+
 function searchCases(row) {
   if (lawyerId() && row.clientName) return router.push({ path: '/lawyer/cases', query: { keyword: row.clientName } })
 }
@@ -205,7 +210,7 @@ async function remove(row) {
   deletingIds.value = [...deletingIds.value, row.id]
   try {
     try {
-      await ElMessageBox.confirm(`确认删除客户「${row.clientName || '未命名'}」？`, '删除客户', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
+      await ElMessageBox.confirm(`确认删除客户「${row.clientName || '未命名'}」？关联案件会保留当事人姓名并解除关联。`, '删除客户', { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' })
     } catch { return }
     if (!active || epoch !== writeEpoch || currentScope !== scope.value) return
     await consultationApi.clientDelete(row.id)

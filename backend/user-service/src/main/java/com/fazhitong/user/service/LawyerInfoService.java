@@ -1,5 +1,7 @@
 package com.fazhitong.user.service;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import org.springframework.transaction.annotation.Transactional;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fazhitong.common.dto.PageParam;
@@ -20,36 +22,44 @@ public class LawyerInfoService {
     private final LawyerInfoMapper lawyerInfoMapper;
 
     public LawyerInfo getByUserId(Long userId) {
-        LawyerInfo info = lawyerInfoMapper.selectOne(
-                new LambdaQueryWrapper<LawyerInfo>().eq(LawyerInfo::getUserId, userId));
-        if (info == null) {
-            throw new BusinessException("律师信息不存在");
-        }
-        return info;
+        return lawyerInfoMapper.selectOne(new LambdaQueryWrapper<LawyerInfo>()
+                .eq(LawyerInfo::getUserId, userId));
     }
 
+    @Transactional
     public LawyerInfo submit(LawyerInfo info) {
-        LawyerInfo existing = lawyerInfoMapper.selectOne(
-                new LambdaQueryWrapper<LawyerInfo>().eq(LawyerInfo::getUserId, info.getUserId()));
-        if (existing != null) {
-            info.setId(existing.getId());
-            info.setStatus(0);
-            lawyerInfoMapper.updateById(info);
-        } else {
-            info.setStatus(0);
+        LawyerInfo existing = getByUserId(info.getUserId());
+        info.setStatus(0);
+        if (existing == null) {
+            info.setId(null);
+            info.setRevision(1);
             lawyerInfoMapper.insert(info);
+        } else {
+            if (info.getRevision() != null && !info.getRevision().equals(existing.getRevision())) {
+                throw new BusinessException(409, "资料已变更，请刷新页面后再提交");
+            }
+            info.setId(existing.getId());
+            info.setRevision(existing.getRevision() + 1);
+            int changed = lawyerInfoMapper.update(info, new LambdaUpdateWrapper<LawyerInfo>()
+                    .eq(LawyerInfo::getId, existing.getId())
+                    .eq(LawyerInfo::getRevision, existing.getRevision()));
+            if (changed != 1) throw new BusinessException(409, "资料已变更，请刷新页面后再提交");
         }
-        return info;
+        return lawyerInfoMapper.selectById(info.getId());
     }
 
-    public LawyerInfo audit(Long id, int status) {
+    @Transactional
+    public LawyerInfo audit(Long id, int status, Integer revision) {
+        if (status != 1 && status != -1) throw new BusinessException("请选择通过或驳回");
         LawyerInfo info = lawyerInfoMapper.selectById(id);
-        if (info == null) {
-            throw new BusinessException("律师信息不存在");
-        }
-        info.setStatus(status);
-        lawyerInfoMapper.updateById(info);
-        return info;
+        if (info == null) throw new BusinessException(404, "律师资料不存在");
+        int changed = lawyerInfoMapper.update(null, new LambdaUpdateWrapper<LawyerInfo>()
+                .eq(LawyerInfo::getId, id)
+                .eq(LawyerInfo::getStatus, 0)
+                .eq(LawyerInfo::getRevision, revision == null ? info.getRevision() : revision)
+                .set(LawyerInfo::getStatus, status));
+        if (changed != 1) throw new BusinessException(409, "资料已变更或已审核，请刷新后核对");
+        return lawyerInfoMapper.selectById(id);
     }
 
     public PageResult<LawyerInfo> list(Integer status, PageParam pageParam) {
@@ -57,7 +67,7 @@ public class LawyerInfoService {
         if (status != null) {
             wrapper.eq(LawyerInfo::getStatus, status);
         }
-        wrapper.orderByDesc(LawyerInfo::getCreateTime);
+        wrapper.orderByDesc(LawyerInfo::getCreateTime).orderByDesc(LawyerInfo::getId);
         Page<LawyerInfo> page = lawyerInfoMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());

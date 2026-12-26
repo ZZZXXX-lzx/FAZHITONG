@@ -67,8 +67,8 @@
         <el-form-item label="入职日期"><el-date-picker v-model="form.joinDate" type="date" value-format="YYYY-MM-DD" style="width:100%" /></el-form-item>
         <el-form-item label="状态">
           <el-radio-group v-model="form.status">
-            <el-radio-button label="ACTIVE">在职</el-radio-button>
-            <el-radio-button label="INACTIVE">离职</el-radio-button>
+            <el-radio-button value="ACTIVE">在职</el-radio-button>
+            <el-radio-button value="INACTIVE">离职</el-radio-button>
           </el-radio-group>
         </el-form-item>
         <el-form-item label="备注"><el-input type="textarea" v-model="form.remark" :rows="2" /></el-form-item>
@@ -108,7 +108,7 @@ const summary = computed(() => {
 })
 
 function lawyerId() {
-  return userStore.userInfo?.userId || 1
+  return userStore.userInfo.userId
 }
 function roleText(r) {
   return { PARTNER: '合伙人', LAWYER: '执业律师', ASSISTANT: '律师助理', INTERN: '实习生', ADMIN: '行政' }[r] || r
@@ -175,6 +175,6 @@ async function remove(row) {
 .page-header h2 { font-size: 24px; }
 .page-header p { color: #666; margin-top: 4px; }
 .stat { text-align: center; }
-.stat .num { font-size: 22px; font-weight: 700; color: #1a56db; display: block; }
+.stat .num { font-size: 22px; font-weight: 700; color: var(--green); display: block; }
 .stat .lbl { font-size: 12px; color: #999; margin-top: 4px; display: block; }
 </style>

@@ -1,57 +1,56 @@
 <template>
-  <div class="login-page">
-    <div class="login-card">
-      <h2 class="login-title">法智通管理后台</h2>
-      <el-form :model="form" :rules="rules" ref="formRef" size="large">
-        <el-form-item prop="account">
-          <el-input v-model="form.account" placeholder="请输入管理员账号" prefix-icon="User" />
+  <main class="auth">
+    <section>
+      <img src="/favicon.svg" alt="" width="52" height="52" />
+      <h1>法智通管理后台</h1>
+      <p>使用管理员账号登录</p>
+      <el-form ref="formRef" label-position="top" :model="form" :rules="rules" size="large" hide-required-asterisk @submit.prevent="submit">
+        <el-form-item label="账号" prop="account">
+          <el-input v-model.trim="form.account" placeholder="请输入管理员账号" name="account" autocomplete="username" :prefix-icon="User" />
         </el-form-item>
-        <el-form-item prop="password">
-          <el-input v-model="form.password" type="password" placeholder="请输入密码" prefix-icon="Lock" show-password />
+        <el-form-item label="密码" prop="password">
+          <el-input v-model="form.password" type="password" placeholder="请输入密码" name="password" autocomplete="current-password" :prefix-icon="Lock" show-password />
         </el-form-item>
-        <el-form-item>
-          <el-button type="primary" style="width:100%" :loading="loading" @click="handleLogin">登 录</el-button>
-        </el-form-item>
+        <el-button type="primary" :loading="loading" native-type="submit">登录</el-button>
       </el-form>
-    </div>
-  </div>
+    </section>
+  </main>
 </template>
 
 <script setup>
 import { ref, reactive } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { User, Lock } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import request from '@/api/request'
 import { useAdminStore } from '@/store/admin'
+import { afterLogin } from '../../../shared/redirect'
 
 const router = useRouter()
-const adminStore = useAdminStore()
+const route = useRoute()
+const account = useAdminStore()
 const formRef = ref(null)
 const loading = ref(false)
 const form = reactive({ account: '', password: '' })
 const rules = { account: [{ required: true, message: '请输入账号' }], password: [{ required: true, message: '请输入密码' }] }
 
-async function handleLogin() {
-  const valid = await formRef.value.validate().catch(() => false)
-  if (!valid) return
+async function submit() {
+  if (loading.value || !await formRef.value.validate().catch(() => false)) return
   loading.value = true
   try {
-    const data = await request.post('/auth/login', form)
-    if (data.userType !== 'ADMIN') {
-      ElMessage.error('该账号不是管理员，无法登录管理后台')
-      return
-    }
-    adminStore.setUser(data)
-    ElMessage.success('登录成功')
-    router.push('/')
-  } finally {
-    loading.value = false
-  }
+    const data = await request.post('/auth/login', { ...form })
+    if (data.userType !== 'ADMIN') return ElMessage.error('此账号没有管理权限')
+    account.setUser(data)
+    await router.replace(afterLogin(route.query.redirect))
+  } catch { /* The interceptor shows errors. */ }
+  finally { loading.value = false }
 }
 </script>
 
 <style scoped>
-.login-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%); }
-.login-card { background: #fff; padding: 40px; border-radius: 12px; width: 400px; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
-.login-title { text-align: center; margin-bottom: 30px; font-size: 22px; color: #1a1a2e; font-weight: 700; }
+.auth { min-height: 100dvh; display: grid; place-items: center; padding: 20px; background: radial-gradient(ellipse at 15% 0, #23584f, #063630 70%); }
+section { padding: clamp(26px, 6vw, 44px); border-radius: 18px; background: #fff; width: min(420px, 100%); box-shadow: 0 16px 48px #03221b42; }
+h1 { margin-top: 10px; font-size: 24px; }
+p { font-size: 14px; color: var(--muted); margin: 5px 0 24px; }
+.el-button { width: 100%; font-size: 16px; margin-top: 8px; }
 </style>

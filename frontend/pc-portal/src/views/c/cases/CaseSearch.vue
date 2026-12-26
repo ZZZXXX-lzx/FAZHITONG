@@ -2,29 +2,33 @@
   <div class="case-search">
     <div class="page-header">
       <h2>案例检索</h2>
-      <p>裁判文书智能检索，支持多维筛选 · 引用法条可溯源</p>
+      <p>按案由、法院和年份筛选，查看裁判结果及关联法条</p>
     </div>
-    <section v-loading="statsLoading" class="stats-panel">
-      <div class="stats-total">
-        <div class="stats-num">{{ stats?.total ?? 0 }}</div>
+    <button class="stats-toggle" v-if="mobile" type="button" :aria-expanded="showStats" aria-controls="case-stats" @click="showStats = !showStats">
+      <span>收录参考案例 <strong>{{ stats?.total ?? '—' }}</strong></span>
+      <span>{{ showStats ? '收起统计' : '按统计筛选' }} {{ showStats ? '⌃' : '⌄' }}</span>
+    </button>
+    <section id="case-stats" v-show="!mobile || showStats" v-loading="statsLoading" class="stats-panel">
+      <div v-if="!mobile" class="stats-total">
+        <div class="stats-num">{{ stats?.total ?? '—' }}</div>
         <div class="stats-cap">收录参考案例</div>
       </div>
       <div class="stats-col">
-        <div class="stats-title">热门案由 <span class="stats-hint">点击下钻筛选</span></div>
+        <div class="stats-title">热门案由 <span class="stats-hint">点击筛选</span></div>
         <div class="stats-chips">
-          <span v-for="c in stats?.causeTop || []" :key="c.name" class="chip" :class="{ on: causeName === c.name }" @click="drillBy('causeName', c.name)">{{ c.name }} {{ c.count }}</span>
+          <button type="button" v-for="c in stats?.causeTop || []" :key="c.name" class="chip" :class="{ on: causeName === c.name }" @click="drillBy('causeName', c.name)">{{ c.name }} {{ c.count }}</button>
         </div>
       </div>
       <div class="stats-col">
         <div class="stats-title">常见受理法院</div>
         <div class="stats-chips">
-          <span v-for="c in stats?.courtTop || []" :key="c.name" class="chip" :class="{ on: courtName === c.name }" @click="drillBy('courtName', c.name)">{{ c.name }} {{ c.count }}</span>
+          <button type="button" v-for="c in stats?.courtTop || []" :key="c.name" class="chip" :class="{ on: courtName === c.name }" @click="drillBy('courtName', c.name)">{{ c.name }} {{ c.count }}</button>
         </div>
       </div>
       <div class="stats-col">
         <div class="stats-title">年份分布</div>
         <div class="stats-chips">
-          <span v-for="c in stats?.yearDist || []" :key="c.name" class="chip chip-year" :class="{ on: caseYear === c.name }" @click="drillBy('caseYear', c.name)">{{ c.name }} {{ c.count }}</span>
+          <button type="button" v-for="c in stats?.yearDist || []" :key="c.name" class="chip chip-year" :class="{ on: caseYear === c.name }" @click="drillBy('caseYear', c.name)">{{ c.name }} {{ c.count }}</button>
         </div>
       </div>
     </section>
@@ -33,13 +37,16 @@
         <el-form-item class="fld-keyword">
           <el-input v-model="keyword" placeholder="搜索关键词（案由、法院、当事人等）" clearable @clear="search" />
         </el-form-item>
-        <el-form-item class="fld-xs">
+        <el-form-item v-if="mobile" class="fld-expand">
+          <el-button :aria-expanded="showFilters" @click="showFilters = !showFilters">{{ showFilters ? '收起筛选' : '更多筛选' }}</el-button>
+        </el-form-item>
+        <el-form-item v-if="!mobile || showFilters" class="fld-xs">
           <el-input v-model="causeName" placeholder="案由" clearable />
         </el-form-item>
-        <el-form-item class="fld-xs">
+        <el-form-item v-if="!mobile || showFilters" class="fld-xs">
           <el-input v-model="courtName" placeholder="法院" clearable />
         </el-form-item>
-        <el-form-item class="fld-m">
+        <el-form-item v-if="!mobile || showFilters" class="fld-m">
           <el-select v-model="courtLevel" placeholder="法院层级" clearable>
             <el-option label="基层法院" value="BASE" />
             <el-option label="中级法院" value="INTERMEDIATE" />
@@ -47,10 +54,10 @@
             <el-option label="最高法院" value="SUPREME" />
           </el-select>
         </el-form-item>
-        <el-form-item class="fld-m">
+        <el-form-item v-if="!mobile || showFilters" class="fld-m fld-law">
           <el-input v-model="lawArticle" placeholder="法条（如 民法典577条）" clearable />
         </el-form-item>
-        <el-form-item class="fld-sm">
+        <el-form-item v-if="!mobile || showFilters" class="fld-sm">
           <el-input v-model="caseYear" placeholder="年份" clearable />
         </el-form-item>
         <el-form-item class="fld-btn">
@@ -58,9 +65,9 @@
         </el-form-item>
       </el-form>
     </el-card>
-    <div class="search-examples">
+    <div v-if="!mobile || showFilters" class="search-examples">
       <span class="example-label">搜索示例：</span>
-      <el-tag v-for="ex in examples" :key="ex.label" :type="ex.type || ''" class="example-tag" @click="applyExample(ex)">
+      <el-tag v-for="ex in examples" :key="ex.label" :type="ex.type || 'primary'" class="example-tag" @click="applyExample(ex)">
         {{ ex.label }}
       </el-tag>
     </div>
@@ -77,7 +84,7 @@
       <span class="filter-count">共 {{ total }} 条结果</span>
     </div>
     <el-table v-if="!mobile" v-loading="loading" :data="cases" stripe style="margin-top:20px" @row-click="showDetail">
-      <el-table-column label="匹配度" width="100" align="center">
+      <el-table-column v-if="terms.length" label="相对匹配度" width="100" align="center">
         <template #default="{ row }">
           <el-progress :percentage="matchPercent(row.score)" :stroke-width="12" :format="() => matchPercent(row.score) + '%'" />
         </template>
@@ -103,10 +110,10 @@
 
     <!-- 移动端卡片列表 -->
     <div v-else v-loading="loading" class="m-case-list">
-      <div v-for="row in cases" :key="row.id" class="m-case-card" @click="showDetail(row)">
+      <div v-for="row in cases" :key="row.id" class="m-case-card" role="button" tabindex="0" @click="showDetail(row)" @keydown.enter.prevent="showDetail(row)" @keydown.space.prevent="showDetail(row)">
         <div class="m-card-top">
           <span class="m-cause" v-html="highlightTerms(row.causeName)"></span>
-          <span class="m-badge">{{ matchPercent(row.score) }}%</span>
+          <span v-if="terms.length" class="m-badge">{{ matchPercent(row.score) }}%</span>
         </div>
         <div class="m-card-meta">
           <span>{{ row.courtName }}</span>
@@ -125,7 +132,8 @@
         <h3 v-html="highlightTerms(currentCase.causeName)"></h3>
         <p><strong>法院：</strong>{{ currentCase.courtName }} <strong>年份：</strong>{{ currentCase.caseYear }}</p>
         <p><strong>关键词：</strong><span v-html="highlightTerms(currentCase.keywords)"></span></p>
-        <p><strong>匹配度：</strong><el-progress :percentage="matchPercent(currentCase.score)" :stroke-width="16" :format="() => matchPercent(currentCase.score) + '%'" style="display:inline-flex;width:200px;vertical-align:middle;margin-left:8px" /></p>
+        <p><strong>收录来源：</strong>{{ currentCase.source === 'SEED_REF' ? '模拟案例' : (currentCase.source || '未标注，请核对原文') }}</p>
+        <p v-if="terms.length"><strong>本页相对匹配度：</strong><el-progress :percentage="matchPercent(currentCase.score)" :stroke-width="16" :format="() => matchPercent(currentCase.score) + '%'" style="display:inline-flex;width:200px;vertical-align:middle;margin-left:8px" /></p>
         <el-divider />
         <h4>摘要</h4>
         <p v-html="highlightTerms(currentCase.abstractText)"></p>
@@ -151,6 +159,19 @@
         <el-divider />
         <h4>判决结果</h4>
         <p v-html="highlightTerms(currentCase.judgmentResult)"></p>
+        <details v-if="currentCase.fullText" class="full-text">
+          <summary>查看收录原文</summary>
+          <p>{{ currentCase.fullText }}</p>
+        </details>
+        <section v-if="currentCase.fullText && user.isLoggedIn" class="analysis">
+          <h4>AI 辅助分析</h4>
+          <p class="fzt-sub">点击后将向已配置的模型发送该案例的原文。结果仅供参考，请与裁判文书核对。</p>
+          <template v-if="suggestion">
+            <p v-if="suggestion.focus"><strong>模型归纳的争议焦点</strong>{{ suggestion.focus }}</p>
+            <p v-if="suggestion.basis"><strong>模型归纳的依据</strong>{{ suggestion.basis }}</p>
+          </template>
+          <el-button type="primary" plain :loading="analyzing" @click="analyze">{{ suggestion ? '重新分析' : '分析本案' }}</el-button>
+        </section>
       </template>
     </el-dialog>
   </div>
@@ -159,8 +180,10 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import { useUserStore } from '@/store/user'
 import { caseApi, regulationApi } from '@/api'
-import { isMobileDevice } from '@/utils/device'
+import { highlight } from '@/utils/highlight'
+import { useMobile } from '@/utils/device'
 import { readSearchState, searchQuery } from '@/utils/searchQuery'
 import SavedSearches from '@/components/SavedSearches.vue'
 
@@ -170,7 +193,9 @@ const searchFields = {
   keyword: null, causeName: null, courtName: null, caseYear: null, lawArticle: null,
   courtLevel: ['BASE', 'INTERMEDIATE', 'HIGH', 'SUPREME'],
 }
-const mobile = ref(isMobileDevice())
+const mobile = useMobile()
+const showStats = ref(false)
+const showFilters = ref(false)
 const stats = ref(null)
 const statsLoading = ref(false)
 const keyword = ref('')
@@ -185,7 +210,11 @@ const page = ref(1)
 const size = ref(20)
 const loading = ref(false)
 const detailVisible = ref(false)
+const user = useUserStore()
 const currentCase = ref(null)
+const suggestion = ref(null)
+const analyzing = ref(false)
+let detailVersion = 0
 const refLoading = ref(false)
 const lawRefs = ref([])
 
@@ -198,21 +227,8 @@ const terms = computed(() => {
   return t.split(/[\s,，、;；]+/).filter(x => !!x)
 })
 
-function escapeHtmlText(s) {
-  if (s == null) return ''
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
-}
-
-/** 将所有关键词（空格分隔）逐词高亮，先转义防 XSS */
 function highlightTerms(text) {
-  if (text == null || !text) return ''
-  let html = escapeHtmlText(text)
-  for (const term of terms.value) {
-    const esc = escapeHtmlText(term)
-    if (!esc) continue
-    html = html.split(esc).join('<span class="highlight">' + esc + '</span>')
-  }
-  return html
+  return highlight(text, terms.value)
 }
 
 /** 命中片段：从首个命中词处截取上下文窗口，两端省略 */
@@ -223,7 +239,7 @@ function snippet(row) {
     const t = String(raw).replace(/\s+/g, ' ').trim()
     if (!t) continue
     if (!terms.value.length) {
-      return escapeHtmlText(t.slice(0, 84)) + (t.length > 84 ? '…' : '')
+      return highlight(t.slice(0, 84)) + (t.length > 84 ? '…' : '')
     }
     let best = -1
     let bestLen = 0
@@ -236,12 +252,7 @@ function snippet(row) {
     if (best >= 0) {
       const before = Math.max(0, best - 20)
       const after = Math.min(t.length, best + bestLen + 52)
-      let html = (before > 0 ? '…' : '') + escapeHtmlText(t.slice(before, after)) + (after < t.length ? '…' : '')
-      for (const term of terms.value) {
-        const esc = escapeHtmlText(term)
-        if (!esc) continue
-        html = html.split(esc).join('<span class="highlight">' + esc + '</span>')
-      }
+      const html = (before > 0 ? '…' : '') + highlightTerms(t.slice(before, after)) + (after < t.length ? '…' : '')
       return html
     }
   }
@@ -269,6 +280,7 @@ function applyExample(ex) {
 }
 
 function search() {
+  showFilters.value = false
   page.value = 1
   appliedFilters.value = {
     keyword: keyword.value.trim() || undefined,
@@ -337,6 +349,7 @@ const activeFilters = computed(() => {
 
 /** 点击统计面板 chip 下钻筛选；再点同级 chip 可取消 */
 function drillBy(field, value) {
+  showStats.value = false
   if (field === 'causeName') causeName.value = causeName.value === value ? '' : value
   else if (field === 'courtName') courtName.value = courtName.value === value ? '' : value
   else if (field === 'caseYear') caseYear.value = caseYear.value === value ? '' : value
@@ -397,27 +410,38 @@ onMounted(() => {
 })
 
 async function showDetail(row) {
+  const version = ++detailVersion
   try {
-    currentCase.value = await caseApi.getById(row.id)
+    const data = await caseApi.getById(row.id)
+    if (version !== detailVersion) return
+    currentCase.value = { ...data, score: row.score }
+    suggestion.value = null
+    analyzing.value = false
     detailVisible.value = true
-    resolveRefs(currentCase.value.judgmentBasis)
-  } catch {
-    // ignore
-  }
+    resolveRefs(data.judgmentBasis, version)
+  } catch { /* API errors are shown by the request interceptor. */ }
 }
 
-async function resolveRefs(quote) {
+async function analyze() {
+  if (analyzing.value || !user.isLoggedIn || !currentCase.value?.fullText) return
+  const version = detailVersion
+  analyzing.value = true
+  try {
+    const result = await caseApi.analysis(currentCase.value.id)
+    if (version === detailVersion) suggestion.value = result
+  } catch { /* Keep the last successful suggestion available for comparison. */ }
+  finally { if (version === detailVersion) analyzing.value = false }
+}
+
+async function resolveRefs(quote, version) {
   lawRefs.value = []
   if (!quote) { refLoading.value = false; return }
   refLoading.value = true
   try {
     const data = await regulationApi.resolveRefs(quote)
-    lawRefs.value = data || []
-  } catch {
-    lawRefs.value = []
-  } finally {
-    refLoading.value = false
-  }
+    if (version === detailVersion) lawRefs.value = data || []
+  } catch { /* The interceptor reports a failed lookup. */ }
+  finally { if (version === detailVersion) refLoading.value = false }
 }
 
 function openRef(r) {
@@ -433,6 +457,10 @@ function matchPercent(score) {
 </script>
 
 <style scoped>
+.full-text, .analysis { margin-top: 20px; background: var(--paper); padding: 14px 16px; border-radius: 10px; }
+.full-text summary { cursor: pointer; color: var(--green); }
+.full-text p, .analysis p { white-space: pre-wrap; line-height: 1.75; margin: 10px 0; }
+.analysis strong { display: block; }
 .case-search { max-width: 1200px; margin: 0 auto; padding: 32px 20px; }
 .page-header { margin-bottom: 24px; }
 .page-header h2 { font-size: 24px; }
@@ -446,19 +474,32 @@ function matchPercent(score) {
 /* 移动端卡片列表 */
 .m-case-list { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; }
 .m-case-card { background: #fff; border: 1px solid #eef0f4; border-radius: 12px; padding: 14px 16px; cursor: pointer; transition: all .2s; }
-.m-case-card:active { background: #f6f9ff; }
+.m-case-card:active { background: var(--paper); }
 .m-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.m-cause { font-size: 15px; font-weight: 700; color: #1a3a8f; }
+.m-cause { font-size: 15px; font-weight: 700; color: var(--deep); }
 .m-badge { flex: none; font-size: 12px; font-weight: 700; color: #e6a23c; background: #fdf6ec; border: 1px solid #f5dab1; border-radius: 12px; padding: 2px 8px; }
 .m-card-meta { display: flex; gap: 12px; margin: 8px 0 6px; color: #888; font-size: 12px; }
 .m-snippet { font-size: 13px; color: #444; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.m-result { margin-top: 8px; }
+.m-result { margin-top: 8px; max-width: 100%; height: auto; white-space: normal; padding: 4px 8px; line-height: 1.5; }
+.stats-toggle { width: 100%; border: 0; border-radius: 12px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; background: var(--deep); color: white; font-size: 13px; margin-bottom: 14px; }
+.stats-toggle strong { margin-left: 6px; color: #ffe4b5; font-size: 19px; }
+@media (max-width: 760px) {
+  .case-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .case-form .fld-keyword, .case-form .fld-law { grid-column: 1 / -1; }
+  .case-form .fld-law { grid-row: 5; }
+  .case-form .fld-btn { grid-area: 2 / 2; }
+  .case-form .el-button { width: 100%; }
+  .case-search .case-form :deep(.el-form-item) { margin: 0; }
+  .m-case-card { overflow-wrap: anywhere; }
+  .filter-bar .el-tag { max-width: 100%; }
+  .filter-tag :deep(.el-tag__content) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
 @media (max-width: 760px) { .stats-panel { flex-direction: column; gap: 18px; } .stats-chips { max-width: 100%; } .case-search { padding: 16px 12px; } .page-header h2 { font-size: 20px; } .case-form :deep(.el-form-item) { margin-bottom: 12px; } .case-form :deep(.el-input), .case-form :deep(.el-select) { width: 100% !important; } }
 .search-examples { margin-top: 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .example-label { font-size: 13px; color: #999; white-space: nowrap; }
 .example-tag { cursor: pointer; }
 .example-tag:hover { opacity: .8; }
-.stats-panel { background: linear-gradient(135deg, #1a3a8f 0%, #1a56db 100%); border-radius: 14px; padding: 22px 24px; margin-bottom: 18px; color: #fff; display: flex; align-items: flex-start; gap: 28px; flex-wrap: wrap; }
+.stats-panel { background: linear-gradient(135deg, var(--deep) 0%, var(--green) 100%); border-radius: 14px; padding: 22px 24px; margin-bottom: 18px; color: #fff; display: flex; align-items: flex-start; gap: 28px; flex-wrap: wrap; }
 .stats-total { text-align: center; min-width: 120px; }
 .stats-num { font-size: 40px; font-weight: 800; line-height: 1; }
 .stats-cap { font-size: 13px; opacity: .85; margin-top: 8px; }
@@ -467,21 +508,21 @@ function matchPercent(score) {
 .stats-hint { font-weight: 400; opacity: .7; font-size: 11px; margin-left: 4px; }
 .stats-chips { display: flex; flex-wrap: wrap; gap: 8px; max-width: 460px; }
 .chip { font-size: 12px; padding: 4px 10px; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.3); border-radius: 14px; color: #fff; cursor: pointer; }
-.stats-col .chip:hover { background: #fff; color: #1a56db; }
-.chip.on, .chip.on:hover { background: #ffd666; border-color: #ffd666; color: #1a3a8f; font-weight: 700; }
+.stats-col .chip:hover { background: #fff; color: var(--green); }
+.chip.on, .chip.on:hover { background: #ffd666; border-color: #ffd666; color: var(--deep); font-weight: 700; }
 .chip-year { cursor: pointer; }
-.filter-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; padding: 10px 14px; background: #f6f9ff; border: 1px dashed #c6d4f7; border-radius: 10px; }
-.filter-label { font-size: 13px; color: #1a56db; font-weight: 600; white-space: nowrap; }
+.filter-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; padding: 10px 14px; background: var(--paper); border: 1px dashed #c5dfd7; border-radius: 10px; }
+.filter-label { font-size: 13px; color: var(--green); font-weight: 600; white-space: nowrap; }
 .filter-count { margin-left: auto; font-size: 12px; color: #999; white-space: nowrap; }
-:deep(.highlight) { color: #e74c3c; font-weight: 700; background: #fff3cd; padding: 0 2px; border-radius: 2px; }
+:deep(mark.kw) { color: #e74c3c; font-weight: 700; background: #fff3cd; padding: 0 2px; border-radius: 2px; }
 .snippet { font-size: 13px; color: #444; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ref-tip { color: #999; font-size: 13px; padding: 6px 0; }
-.ref-block { background: #f7f9ff; border: 1px solid #dfe7fb; border-radius: 10px; padding: 12px 14px; margin-top: 6px; }
-.ref-head { font-size: 12px; color: #1a56db; font-weight: 600; margin-bottom: 10px; }
-.ref-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px dashed #e8edfb; }
+.ref-block { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 6px; }
+.ref-head { font-size: 12px; color: var(--green); font-weight: 600; margin-bottom: 10px; }
+.ref-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px dashed var(--line); }
 .ref-item:first-of-type { border-top: none; padding-top: 0; }
-.ref-no { flex: none; font-size: 13px; font-weight: 700; color: #1a56db; background: #fff; border: 1px solid #1a56db; border-radius: 6px; padding: 4px 8px; cursor: pointer; min-width: 88px; text-align: center; transition: all .2s; }
-.ref-no:hover { background: #1a56db; color: #fff; }
+.ref-no { flex: none; font-size: 13px; font-weight: 700; color: var(--green); background: #fff; border: 1px solid var(--green); border-radius: 6px; padding: 4px 8px; cursor: pointer; min-width: 88px; text-align: center; transition: all .2s; }
+.ref-no:hover { background: var(--green); color: #fff; }
 .ref-main { min-width: 0; }
 .ref-law { font-size: 12px; color: #666; margin-bottom: 4px; }
 .ref-content { font-size: 13px; color: #333; line-height: 1.7; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

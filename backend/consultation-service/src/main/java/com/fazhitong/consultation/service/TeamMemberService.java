@@ -17,6 +17,7 @@ public class TeamMemberService {
     private final TeamMemberMapper teamMemberMapper;
 
     public TeamMember create(TeamMember m) {
+        m.setId(null);
         if (m.getStatus() == null || m.getStatus().isBlank()) {
             m.setStatus("ACTIVE");
         }
@@ -29,29 +30,34 @@ public class TeamMemberService {
 
     public PageResult<TeamMember> list(Long lawyerId, String keyword, String status, PageParam pageParam) {
         LambdaQueryWrapper<TeamMember> wrapper = new LambdaQueryWrapper<>();
-        if (lawyerId != null) wrapper.eq(TeamMember::getLawyerId, lawyerId);
+        wrapper.eq(TeamMember::getLawyerId, lawyerId);
         if (status != null && !status.isBlank()) wrapper.eq(TeamMember::getStatus, status);
         if (keyword != null && !keyword.isBlank()) {
             wrapper.and(w -> w.like(TeamMember::getName, keyword)
                     .or().like(TeamMember::getPhone, keyword)
                     .or().like(TeamMember::getEmail, keyword));
         }
-        wrapper.orderByDesc(TeamMember::getCreateTime);
+        wrapper.orderByDesc(TeamMember::getCreateTime).orderByDesc(TeamMember::getId);
         Page<TeamMember> page = teamMemberMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
     }
 
     public TeamMember update(TeamMember m) {
-        TeamMember existing = teamMemberMapper.selectById(m.getId());
-        if (existing == null) {
-            throw new BusinessException("团队成员不存在");
+        if (m.getId() == null) throw new BusinessException("缺少记录编号");
+        var scope = new LambdaQueryWrapper<TeamMember>()
+                .eq(TeamMember::getId, m.getId())
+                .eq(TeamMember::getLawyerId, m.getLawyerId());
+        if (teamMemberMapper.update(m, scope) != 1) {
+            throw new BusinessException(404, "团队成员不存在");
         }
-        teamMemberMapper.updateById(m);
-        return teamMemberMapper.selectById(m.getId());
+        return teamMemberMapper.selectOne(scope);
     }
 
-    public void delete(Long id) {
-        teamMemberMapper.deleteById(id);
+    public void delete(Long id, Long lawyerId) {
+        int removed = teamMemberMapper.delete(new LambdaQueryWrapper<TeamMember>()
+                .eq(TeamMember::getId, id)
+                .eq(TeamMember::getLawyerId, lawyerId));
+        if (removed != 1) throw new BusinessException(404, "团队成员不存在");
     }
 }

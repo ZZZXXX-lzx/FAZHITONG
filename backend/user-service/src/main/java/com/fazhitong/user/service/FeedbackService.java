@@ -43,9 +43,9 @@ public class FeedbackService {
         if (feedback.getType() == null || feedback.getType().isEmpty()) {
             feedback.setType("SUGGESTION");
         }
-        if (feedback.getStatus() == null) {
-            feedback.setStatus(0);
-        }
+        feedback.setStatus(0);
+        feedback.setReply(null);
+        feedback.setReplyTime(null);
         feedbackMapper.insert(feedback);
         return feedback;
     }
@@ -74,8 +74,9 @@ public class FeedbackService {
      * @param status 状态（可选）
      * @return 分页结果
      */
-    public PageResult<Feedback> list(Integer status, PageParam pageParam) {
+    public PageResult<Feedback> list(Integer status, String type, PageParam pageParam) {
         LambdaQueryWrapper<Feedback> wrapper = new LambdaQueryWrapper<>();
+        if (type != null && !type.isBlank()) wrapper.eq(Feedback::getType, type);
         if (status != null) {
             wrapper.eq(Feedback::getStatus, status);
         }
@@ -96,8 +97,8 @@ public class FeedbackService {
         if (id == null) {
             throw new BusinessException("反馈ID不能为空");
         }
-        if (reply == null || reply.isEmpty()) {
-            throw new BusinessException("回复内容不能为空");
+        if (reply == null || reply.isBlank() || reply.length() > 15000) {
+            throw new BusinessException("回复内容须为 1 至 15000 个字符");
         }
         Feedback feedback = feedbackMapper.selectById(id);
         if (feedback == null) {

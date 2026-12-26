@@ -1,67 +1,82 @@
 <template>
-  <div class="lawyer-profile">
-    <div class="page-header">
-      <h2>律师资料</h2>
-      <p>完善资料，获取更多案源</p>
+  <div class="profile">
+    <router-link to="/lawyer">‹ 律师工作台</router-link>
+    <div class="fzt-heading">
+      <div><h1>律师资料</h1><p>{{ user.userInfo.nickname }} · 审核通过后可接收咨询及委托</p></div>
+      <el-tag v-if="!loading && !failed" :type="status === 1 ? 'success' : status === -1 ? 'danger' : 'info'">
+        {{ ({ 1: '已认证', '-1': '已驳回', 0: '待审核' })[status] || '未提交' }}
+      </el-tag>
     </div>
-    <el-card style="max-width:600px">
-      <el-form :model="profile" label-width="120px">
-        <el-form-item label="姓名">
-          <el-input v-model="profile.name" />
+    <div class="fzt-panel" v-loading="loading">
+      <div v-if="failed">资料加载失败 <el-button link type="primary" @click="load">重试</el-button></div>
+      <el-form v-else :model="form" label-position="top" @submit.prevent="save">
+        <el-form-item label="执业证号" required>
+          <el-input v-model.trim="form.practiceCertNo" maxlength="64" placeholder="仅用于资料审核，不在律师大厅公开" />
         </el-form-item>
-        <el-form-item label="执业证号">
-          <el-input v-model="profile.certNo" />
+        <el-form-item label="所属律所" required><el-input v-model.trim="form.lawFirm" maxlength="128" /></el-form-item>
+        <el-form-item label="专业领域" required>
+          <el-input v-model.trim="form.specialty" maxlength="256" placeholder="用逗号分隔，例如合同纠纷、劳动争议" />
         </el-form-item>
-        <el-form-item label="所属律所">
-          <el-input v-model="profile.lawFirm" />
-        </el-form-item>
-        <el-form-item label="专业领域">
-          <el-checkbox-group v-model="profile.specialties">
-            <el-checkbox label="合同纠纷" />
-            <el-checkbox label="劳动纠纷" />
-            <el-checkbox label="知识产权" />
-            <el-checkbox label="公司法务" />
-            <el-checkbox label="刑事辩护" />
-            <el-checkbox label="房产纠纷" />
-          </el-checkbox-group>
-        </el-form-item>
-        <el-form-item label="执业年限">
-          <el-input-number v-model="profile.years" :min="0" :max="50" />
-        </el-form-item>
-        <el-form-item label="个人简介">
-          <el-input type="textarea" v-model="profile.bio" :rows="4" placeholder="请描述您的专业背景和经验" />
-        </el-form-item>
-        <el-form-item>
-          <el-button type="primary" @click="save">保存资料</el-button>
-          <el-button v-if="!verified" type="warning">提交认证</el-button>
-        </el-form-item>
+        <el-form-item label="执业年限"><el-input-number v-model="form.yearsExp" :min="0" :max="80" :precision="0" /></el-form-item>
+        <el-form-item label="个人简介"><el-input type="textarea" v-model="form.description" :rows="4" maxlength="4000" show-word-limit placeholder="请描述专业背景和经验，避免填写当事人信息" /></el-form-item>
+        <el-alert title="提交后将重新审核。审核期间，个人信息暂停在律师大厅展示，接收咨询和委托的功能也将暂停。" :closable="false" type="info" />
+        <div class="fzt-actions">
+          <el-button type="primary" native-type="submit" :loading="saving" :disabled="loading || !changed">提交审核</el-button>
+          <el-button @click="$router.push('/lawyer')">返回工作台</el-button>
+        </div>
       </el-form>
-    </el-card>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useUserStore } from '@/store/user'
+import { userApi } from '@/api'
 
-const verified = ref(false)
-const profile = reactive({
-  name: '',
-  certNo: '',
-  lawFirm: '',
-  specialties: [],
-  years: 0,
-  bio: '',
-})
+const user = useUserStore()
+const empty = { practiceCertNo: '', lawFirm: '', specialty: '', yearsExp: 0, description: '' }
+const form = ref({ ...empty })
+const saved = ref('')
+const status = ref(null)
+const loading = ref(true)
+const failed = ref(false)
+const saving = ref(false)
+const changed = computed(() => JSON.stringify(form.value) !== saved.value || status.value === -1)
 
-function save() {
-  ElMessage.success('资料保存成功')
+function apply(info) {
+  status.value = info?.status
+  form.value = Object.fromEntries(Object.entries(empty).map(([key, fallback]) => [key, info?.[key] ?? fallback]))
+  form.value.revision = info?.revision
+  saved.value = JSON.stringify(form.value)
 }
+async function load() {
+  failed.value = false
+  loading.value = true
+  try { apply(await userApi.lawyer(user.userInfo.userId)) }
+  catch { failed.value = true }
+  finally { loading.value = false }
+}
+async function save() {
+  if (saving.value || !changed.value) return
+  if (!form.value.practiceCertNo || !form.value.lawFirm || !form.value.specialty) {
+    return ElMessage.warning('请填写执业证号、律所和专业领域')
+  }
+  saving.value = true
+  try {
+    apply(await userApi.submitLawyer({ ...form.value }))
+    ElMessage.success('律师资料已提交，等待审核')
+  } catch { /* Preserve the edited profile on failure. */ }
+  finally { saving.value = false }
+}
+onMounted(load)
 </script>
 
 <style scoped>
-.lawyer-profile { max-width: 1200px; margin: 0 auto; padding: 32px 20px; }
-.page-header { margin-bottom: 24px; }
-.page-header h2 { font-size: 24px; }
-.page-header p { color: #666; }
+.profile { width: min(720px, calc(100% - 32px)); margin: 24px auto 42px; }
+.profile > a { font-size: 14px; }
+.fzt-heading { margin-top: 12px; }
+.fzt-actions { margin-top: 18px; }
+.fzt-panel { min-height: 180px; }
 </style>

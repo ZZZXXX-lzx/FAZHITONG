@@ -2,7 +2,7 @@
   <div class="legal-aid-page">
     <div class="page-header">
       <h2>法律援助</h2>
-      <p>为经济困难的群众提供免费法律服务，填写以下信息申请援助</p>
+      <p>请简述需要的帮助，仅提交审核所需信息。提交后可在下方跟踪审核进度。</p>
     </div>
 
     <el-card class="form-card">
@@ -10,23 +10,23 @@
         ref="formRef"
         :model="form"
         :rules="rules"
-        label-width="120px"
+        label-position="top"
         @submit.prevent
       >
         <el-form-item label="申请人姓名" prop="applicantName">
-          <el-input v-model="form.applicantName" placeholder="请输入真实姓名" />
+          <el-input v-model.trim="form.applicantName" maxlength="64" placeholder="请输入真实姓名" />
         </el-form-item>
 
-        <el-form-item label="身份证号" prop="idCard">
-          <el-input v-model="form.idCard" placeholder="请输入身份证号码" />
+        <el-form-item label="身份证号（选填）" prop="idCard">
+          <el-input v-model.trim="form.idCard" maxlength="18" placeholder="如无必要，请勿填写" autocomplete="off" />
         </el-form-item>
 
         <el-form-item label="联系电话" prop="phone">
-          <el-input v-model="form.phone" placeholder="请输入手机号码" />
+          <el-input v-model.trim="form.phone" maxlength="20" placeholder="请输入手机号码" />
         </el-form-item>
 
-        <el-form-item label="联系地址" prop="address">
-          <el-input v-model="form.address" placeholder="请输入详细地址" />
+        <el-form-item label="联系地址（选填）" prop="address">
+          <el-input v-model.trim="form.address" maxlength="256" placeholder="请输入详细地址" />
         </el-form-item>
 
         <el-form-item label="案件类型" prop="caseType">
@@ -40,17 +40,17 @@
           </el-select>
         </el-form-item>
 
-        <el-form-item label="案情描述" prop="caseDescription">
+        <el-form-item label="案情描述" prop="caseDesc">
           <el-input
-            v-model="form.caseDescription"
+            v-model.trim="form.caseDesc" maxlength="15000"
             type="textarea"
             :rows="6"
             placeholder="请详细描述案件基本情况"
           />
         </el-form-item>
 
-        <el-form-item label="经济状况" prop="economicStatus">
-          <el-select v-model="form.economicStatus" placeholder="请选择经济状况" style="width: 100%">
+        <el-form-item label="经济状况" prop="incomeStatus">
+          <el-select v-model="form.incomeStatus" placeholder="请选择经济状况" style="width: 100%">
             <el-option label="低保户" value="LOW_INCOME" />
             <el-option label="困难家庭" value="HARDSHIP" />
             <el-option label="残疾" value="DISABILITY" />
@@ -97,9 +97,9 @@
             <span class="info-item">案件类型：{{ caseTypeLabel(item.caseType) }}</span>
             <span class="info-item">提交时间：{{ formatTime(item.createTime) }}</span>
           </div>
-          <div class="application-desc">{{ item.caseDescription }}</div>
-          <div v-if="item.auditRemark" class="audit-remark">
-            <span class="remark-label">审核备注：</span>{{ item.auditRemark }}
+          <div class="application-desc">{{ item.caseDesc }}</div>
+          <div v-if="item.reviewRemark" class="audit-remark">
+            <span class="remark-label">审核备注：</span>{{ item.reviewRemark }}
           </div>
         </el-card>
 
@@ -124,9 +124,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { legalAidApi } from '@/api'
-import { useUserStore } from '@/store/user'
 
-const userStore = useUserStore()
 
 const formRef = ref(null)
 const submitting = ref(false)
@@ -143,28 +141,26 @@ const form = reactive({
   phone: '',
   address: '',
   caseType: '',
-  caseDescription: '',
-  economicStatus: '',
+  caseDesc: '',
+  incomeStatus: '',
 })
 
 const rules = {
   applicantName: [{ required: true, message: '请输入申请人姓名', trigger: 'blur' }],
-  idCard: [{ required: true, message: '请输入身份证号', trigger: 'blur' }],
   phone: [{ required: true, message: '请输入联系电话', trigger: 'blur' }],
-  address: [{ required: true, message: '请输入联系地址', trigger: 'blur' }],
   caseType: [{ required: true, message: '请选择案件类型', trigger: 'change' }],
-  caseDescription: [{ required: true, message: '请输入案情描述', trigger: 'blur' }],
-  economicStatus: [{ required: true, message: '请选择经济状况', trigger: 'change' }],
+  caseDesc: [{ required: true, message: '请输入案情描述', trigger: 'blur' }],
+  incomeStatus: [{ required: true, message: '请选择经济状况', trigger: 'change' }],
 }
 
 const statusMap = {
-  PENDING: { label: '待审核', color: 'warning' },
-  APPROVED: { label: '已通过', color: 'success' },
-  REJECTED: { label: '已驳回', color: 'danger' },
+  0: { label: '待审核', color: 'warning' },
+  1: { label: '已通过', color: 'success' },
+  '-1': { label: '已驳回', color: 'danger' },
 }
 
 function statusLabel(status) {
-  return statusMap[status]?.label || status || '待审核'
+  return statusMap[status]?.label || '状态待核实'
 }
 
 function statusColor(status) {
@@ -185,7 +181,7 @@ function caseTypeLabel(type) {
 }
 
 async function handleSubmit() {
-  if (!formRef.value) return
+  if (!formRef.value || submitting.value) return
   try {
     await formRef.value.validate()
   } catch {
@@ -195,7 +191,6 @@ async function handleSubmit() {
   try {
     const res = await legalAidApi.apply({
       ...form,
-      userId: userStore.userInfo.userId,
     })
     applyResult.value = res
     ElMessage.success('申请提交成功！')
@@ -204,8 +199,9 @@ async function handleSubmit() {
     form.phone = ''
     form.address = ''
     form.caseType = ''
-    form.caseDescription = ''
-    form.economicStatus = ''
+    form.caseDesc = ''
+    form.incomeStatus = ''
+    page.value = 1
     fetchApplications()
   } catch {
     ElMessage.error('提交失败，请稍后重试')
@@ -218,7 +214,6 @@ async function fetchApplications() {
   loading.value = true
   try {
     const res = await legalAidApi.my({
-      userId: userStore.userInfo.userId,
       page: page.value,
       size: size.value,
     })

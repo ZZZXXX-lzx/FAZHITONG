@@ -30,83 +30,107 @@
     <div class="doc-header">
       <span class="kicker">DOC 09 · Deployment</span>
       <h1>部署文档</h1>
-      <p class="meta">法智通 Phase 1 · 环境要求、构建发布、一键启动、容器化与验收清单</p>
+      <p class="meta">法智通 1.1.0 · 本地运行、数据库升级、构建发布与验收</p>
     </div>
 
-    <h2>环境要求</h2>
+    <h2>准备环境</h2>
+    <p>下列命令从项目根目录执行，适用于 macOS 和 Linux。Windows 可将 <code>python3</code> 换成 <code>python</code>，在 PowerShell 中用 <code>Copy-Item</code> 复制文件。</p>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>组件</th><th>版本</th><th>说明</th></tr></thead>
+        <thead><tr><th>组件</th><th>版本</th><th>用途</th></tr></thead>
         <tbody>
-          <tr><td>JDK</td><td>21</td><td>Lombok 兼容性要求，避免 JDK 26 编译异常</td></tr>
-          <tr><td>Maven</td><td>3.9+</td><td>多模块构建</td></tr>
-          <tr><td>Node.js</td><td>18+</td><td>前端构建</td></tr>
-          <tr><td>MySQL</td><td>8.0+</td><td>数据库名 fazhitong，默认账号 root</td></tr>
-          <tr><td>向量库</td><td>Milvus 或 pgvector</td><td>RAG 底座依赖，托管优先</td></tr>
-          <tr><td>Nginx</td><td>1.20+</td><td>反向代理与静态资源</td></tr>
+          <tr><td>JDK</td><td>17 或更高</td><td>设置 <code>JAVA_HOME</code>，确认 <code>java</code> 在 PATH 中可用。</td></tr>
+          <tr><td>Maven Wrapper</td><td>项目锁定 Maven 3.9.16</td><td>构建脚本调用 <code>backend/mvnw</code> 或 <code>mvnw.cmd</code>。首次构建需下载 Maven 和依赖。</td></tr>
+          <tr><td>Python</td><td>3.9 或更高</td><td>运行数据库、构建、启动和集成测试脚本。</td></tr>
+          <tr><td>Node.js 与 npm</td><td>Node.js 22.12 或更高</td><td>安装依赖并构建门户和管理后台。</td></tr>
+          <tr><td>MySQL</td><td>8.x</td><td>准备服务器、专用数据库账号和 <code>mysql</code> 命令行客户端。客户端未加入 PATH 时设置 <code>MYSQL_BIN</code>。</td></tr>
         </tbody>
       </table>
     </div>
 
-    <h2>构建发布</h2>
-    <h3>后端打包</h3>
-    <pre><code>cd backend
-mvn clean package -DskipTests
-# 产物位于各服务 target/*.jar</code></pre>
-    <h3>前端构建</h3>
-    <pre><code>cd frontend/pc-portal
-npm install
-npm run build
-# 产物位于 dist/</code></pre>
-
-    <h2>配置要点</h2>
-    <p>各服务通过环境变量覆盖数据库与端口配置，关键变量如下。数据库密码默认值在 <code>application.yml</code> 中统一为 <code>123456</code>，生产环境须通过环境变量覆盖。</p>
+    <h2>配置环境变量</h2>
+    <p>首次配置时，复制 <code>.env.example</code> 为根目录的 <code>.env</code>。已有配置请逐项核对。Python 脚本优先使用当前进程的环境变量，再读取文件。请勿提交含密钥的文件。</p>
+    <pre><code>cp .env.example .env
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"</code></pre>
+    <p>将上面第二条命令生成的随机值填入 <code>JWT_SECRET</code>。数据库密码和管理员密码需单独设置。</p>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>变量</th><th>默认</th><th>说明</th></tr></thead>
+        <thead><tr><th>变量</th><th>示例配置</th><th>说明</th></tr></thead>
         <tbody>
-          <tr><td>DB_HOST</td><td>localhost</td><td>数据库地址</td></tr>
-          <tr><td>DB_PORT</td><td>3306</td><td>数据库端口</td></tr>
-          <tr><td>DB_NAME</td><td>fazhitong</td><td>数据库名</td></tr>
-          <tr><td>DB_USERNAME</td><td>root</td><td>数据库账号</td></tr>
-          <tr><td>DB_PASSWORD</td><td>123456</td><td>数据库密码，生产必须覆盖</td></tr>
-          <tr><td>AI_API_KEY</td><td>—</td><td>大模型接口密钥，未配置时走规则降级</td></tr>
-          <tr><td>VECTOR_DB_URL</td><td>—</td><td>向量库连接地址</td></tr>
+          <tr><td>DB_HOST、DB_PORT</td><td>127.0.0.1、3306</td><td>脚本和业务服务须连接同一个 MySQL 实例。</td></tr>
+          <tr><td>DB_NAME、DB_USERNAME</td><td>均为 fazhitong</td><td>数据库名和专用账号名。脚本不会自动创建数据库用户。</td></tr>
+          <tr><td>DB_PASSWORD</td><td>必填</td><td>专用账号的密码。初始化和迁移时需要相应的建库、建表和变更权限。</td></tr>
+          <tr><td>JWT_SECRET</td><td>必填</td><td>各服务使用同一个至少 32 字节的随机密钥。</td></tr>
+          <tr><td>ADMIN_INITIAL_PASSWORD</td><td>首次创建时填写</td><td>设置独立随机密码，UTF-8 长度为 12 至 72 字节。仅在库中没有管理员时创建 <code>admin</code>，不会重置已有账号。</td></tr>
+          <tr><td>AI_API_KEY</td><td>留空</td><td>关闭外部模型。合同审查可使用本地规则。启用外部模型前，先确认材料可外发，再配置 <code>AI_BASE_URL</code> 和 <code>AI_MODEL</code>。</td></tr>
+          <tr><td>MEMBER_STANDARD_PRICE、MEMBER_PRO_PRICE</td><td>留空</td><td>未定价的套餐关闭下单。当前版本未接入真实收款渠道。</td></tr>
+          <tr><td>UPLOAD_DIR</td><td>可选</td><td>部署时指定可写的持久化目录，独立于 Web 静态文件目录。</td></tr>
         </tbody>
       </table>
     </div>
 
-    <h2>一键启动</h2>
-    <p>后端提供 <code>start-all.bat</code> 与 <code>run-all.bat</code> 脚本，前者启动全部七个服务，后者打包并启动。启动顺序无强制依赖，但建议按 auth、user、document、consultation、contract、case、payment 依次拉起。前端在 <code>pc-portal</code> 目录执行 <code>npm run dev</code> 启动开发服务器，默认端口 3000。</p>
-    <div class="note warn">端口规划：网关 8080，服务 8081—8087，前端 3000，管理后台独立端口。启动前须确认端口未被占用，可用 <code>stop-all.bat</code> 批量释放。</div>
+    <h2>初始化或升级数据库</h2>
+    <div class="note warn">先确认 <code>DB_HOST</code> 和 <code>DB_NAME</code>。以下两条路径只选一条。已有业务数据时，先停写并备份，在副本上验证迁移与恢复流程。MySQL 的结构变更可能在脚本执行完毕前就已提交。</div>
+    <h3>新建环境</h3>
+    <p>对尚未创建或完全空白的目标库执行初始化。脚本会导入基础模板和法规数据。独立演示环境可将第一条命令改为 <code>python3 scripts/database.py init --demo</code>，额外导入示例案例和律师。</p>
+    <pre><code>python3 scripts/database.py init
+python3 scripts/database.py check</code></pre>
+    <h3>升级已有的 1.0 基础库</h3>
+    <pre><code>python3 scripts/database.py migrate
+python3 scripts/database.py check</code></pre>
+    <p>迁移会补充缺失的表、字段和索引。若遇到同一账号的重复企业记录，按提示核对后再执行。历史企业编号可能由多个账号共用，脚本保留旧记录，待核实归属后再单独迁移。结构检查通过不代表已完成历史数据认领。</p>
 
-    <h2>容器化部署</h2>
-    <pre><code># 以 contract-service 为例的 Dockerfile 示意
-FROM eclipse-temurin:21-jre
-WORKDIR /app
-COPY target/contract-service.jar app.jar
-EXPOSE 8085
-ENTRYPOINT ["java", "-jar", "app.jar"]</code></pre>
-    <p>七个服务可分别构建镜像，配合 MySQL、向量库、Nginx 组成容器编排。前端静态资源交由 Nginx 托管，并将 <code>/api</code> 反向代理到网关 8080。</p>
-
-    <h2>验收清单</h2>
+    <h2>本机启动与停止</h2>
+    <p>安装两端的 Web 依赖并启动开发环境。<code>run</code> 会先执行 Maven 的 <code>clean verify</code>，随后启动网关和七个业务服务。<code>--web</code> 同时启动两端的 Vite 开发服务器。</p>
+    <pre><code>npm --prefix frontend/pc-portal ci --ignore-scripts
+npm --prefix frontend/admin ci --ignore-scripts
+python3 scripts/dev.py run --web</code></pre>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>项</th><th>验收标准</th></tr></thead>
+        <thead><tr><th>服务</th><th>默认访问地址或端口</th><th>端口变量</th></tr></thead>
         <tbody>
-          <tr><td>服务启动</td><td>七个服务全部启动无报错，健康检查通过</td></tr>
-          <tr><td>数据库连通</td><td>各服务正常连接 MySQL，建表脚本执行成功</td></tr>
-          <tr><td>合同审查</td><td>上传合同返回风险清单，超时走降级</td></tr>
-          <tr><td>类案检索</td><td>多维筛选返回结果，P95 ≤ 2s</td></tr>
-          <tr><td>合规体检</td><td>问卷作答、报告生成、导出均可用</td></tr>
-          <tr><td>RAG 检索</td><td>回答附来源引用，向量库降级可用</td></tr>
-          <tr><td>鉴权</td><td>未登录访问受限接口返回 401</td></tr>
-          <tr><td>限流</td><td>超额请求返回 429</td></tr>
+          <tr><td>用户门户</td><td><a href="http://127.0.0.1:3000/">http://127.0.0.1:3000/</a></td><td>PC_PORTAL_PORT</td></tr>
+          <tr><td>管理后台</td><td><a href="http://127.0.0.1:3001/">http://127.0.0.1:3001/</a></td><td>ADMIN_PORT</td></tr>
+          <tr><td>API 网关</td><td>127.0.0.1:8080</td><td>GATEWAY_PORT</td></tr>
+          <tr><td>认证、用户、文书、咨询</td><td>8081、8082、8083、8084</td><td>AUTH_PORT、USER_PORT、DOCUMENT_PORT、CONSULTATION_PORT</td></tr>
+          <tr><td>合同、案例、支付</td><td>8085、8086、8087</td><td>CONTRACT_PORT、CASE_PORT、PAYMENT_PORT</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>等待终端列出服务地址，再打开管理后台。首次创建管理员并验证登录后，从 <code>.env</code> 和进程环境中移除 <code>ADMIN_INITIAL_PASSWORD</code>，重启服务。重用已构建的后端可执行 <code>python3 scripts/dev.py start --web</code>。</p>
+    <p>按 Ctrl+C 停止本次启动的服务，也可以在另一个终端执行 <code>python3 scripts/dev.py stop</code>。若端口已被其他进程占用，启动脚本会退出，请核对端口或调整配置。单个服务的启动日志位于 <code>.runtime/</code>。</p>
+    <div class="note">Windows 的 <code>backend/run-all.bat</code> 和 <code>backend/start-all.bat</code> 分别对应后端的 <code>run</code> 和 <code>start</code>。后端构建完成后，<code>backend/start-dev.bat</code> 可同时启动后端和两端开发服务器。</div>
+
+    <h2>构建与发布</h2>
+    <p>先停止开发环境，再构建可发布的 JAR 和两端静态文件。最后一条命令只用于本机预览构建结果。</p>
+    <pre><code>python3 scripts/dev.py build
+npm --prefix frontend/pc-portal run build
+npm --prefix frontend/admin run build
+python3 scripts/dev.py start --preview</code></pre>
+    <h3>部署到同一台主机</h3>
+    <p>从 <code>backend/各模块/target/</code> 取出网关和七个业务服务的可执行 JAR，例如 <code>backend/contract-service/target/contract-service-1.1.0.jar</code>。分别托管 Java 进程并通过运行环境注入配置。直接启动 JAR 时，请自行提供环境变量，根目录的 <code>.env</code> 由 Python 脚本读取。</p>
+    <p>分别将 <code>frontend/pc-portal/dist/</code> 与 <code>frontend/admin/dist/</code> 的 Web 构建产物部署到两个站点的根目录。由反向代理处理 HTTPS，将 <code>/api/</code> 的请求连同原始路径转发到网关，其他页面路由回退到各站点的 <code>index.html</code>。用 <code>CORS_ALLOWED_ORIGINS</code> 列出实际允许的来源，包含协议与非默认端口，多个来源用逗号分隔。</p>
+    <div class="note warn">本版默认绑定 <code>127.0.0.1</code>，网关按本机回环地址访问业务服务。对外仅公开所需的 HTTPS 入口，单独限制后台访问。跨主机或多容器部署还需调整网关路由和网络隔离策略，直接改动 <code>BIND_ADDRESS</code> 无法完成这项配置。</div>
+
+    <h2>发布前验收</h2>
+    <p>自动化集成和浏览器测试都会写入数据。仅在可丢弃的独立测试库中运行，并确保已关闭外部模型。先启动本机服务和两个站点，在测试终端设置 <code>FZT_TEST_ADMIN_PASSWORD</code> 为该测试库的管理员密码。浏览器测试默认使用本机 Chrome，端口有调整时还需在测试终端设置对应的端口变量。</p>
+    <pre><code>npm --prefix frontend/e2e ci --ignore-scripts
+FZT_TEST_MODE=isolated python3 scripts/integration_test.py
+FZT_TEST_MODE=isolated npm --prefix frontend/e2e test</code></pre>
+    <p>以上临时环境变量写法适用于 macOS 和 Linux。PowerShell 中先执行 <code>$env:FZT_TEST_MODE = "isolated"</code>，再分别运行两条测试命令。</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>检查项</th><th>验收方法</th></tr></thead>
+        <tbody>
+          <tr><td>数据与权限</td><td>确认数据库检查通过。未登录访问 <code>/api/user/list</code> 返回 401，普通账号访问返回 403。</td></tr>
+          <tr><td>门户与后台</td><td>分别验证登录、退出和深层页面刷新。确认浏览器请求经过网关，API 错误不会返回站点首页。</td></tr>
+          <tr><td>企业工作台</td><td>用不同企业账号核对数据隔离。验证合同草稿、审查、修订对比和归档，并确认签署登记只记录线下签署信息。</td></tr>
+          <tr><td>备份恢复</td><td>核对数据库与上传目录备份，记录当前版本和配置，在独立环境完成一次恢复演练。</td></tr>
         </tbody>
       </table>
     </div>
 
-    <footer>部署文档 · 法智通工程文档集 · Phase 1</footer>
+    <footer>部署文档 · 法智通工程文档集 · 1.1.0</footer>
   </main>
 </body>
 </html>

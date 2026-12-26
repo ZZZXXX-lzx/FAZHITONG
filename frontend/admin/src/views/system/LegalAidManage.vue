@@ -4,20 +4,21 @@
 
     <el-card>
       <div style="margin-bottom: 16px; display: flex; gap: 12px; align-items: center">
-        <el-select v-model="filterStatus" placeholder="筛选状态" clearable style="width: 160px" @change="fetchList">
-          <el-option label="待审核" value="PENDING" />
-          <el-option label="已通过" value="APPROVED" />
-          <el-option label="已驳回" value="REJECTED" />
+        <el-select v-model="filterStatus" :value-on-clear="null" placeholder="筛选状态" clearable style="width: 160px" @change="search">
+          <el-option label="待审核" :value="0" />
+          <el-option label="已通过" :value="1" />
+          <el-option label="已驳回" :value="-1" />
         </el-select>
       </div>
 
+      <el-alert v-if="failed" type="error" :closable="false">加载失败 <el-button link @click="search">重试</el-button></el-alert>
       <el-table :data="list" stripe v-loading="loading">
         <el-table-column prop="applicantName" label="申请人" width="120" />
         <el-table-column prop="phone" label="电话" width="140" />
         <el-table-column label="案件类型" width="120">
           <template #default="{ row }">{{ caseTypeLabel(row.caseType) }}</template>
         </el-table-column>
-        <el-table-column prop="caseDescription" label="案情描述" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="caseDesc" label="案情描述" min-width="200" show-overflow-tooltip />
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="statusColor(row.status)" size="small">
@@ -30,7 +31,7 @@
         </el-table-column>
         <el-table-column label="操作" width="100" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openAuditDialog(row)">审核</el-button>
+            <el-button link type="primary" @click="openAuditDialog(row)">{{ row.status === 0 ? '审核' : '详情' }}</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -51,76 +52,77 @@
       <template v-if="currentItem">
         <div style="margin-bottom: 16px">
           <p><strong>申请人：</strong>{{ currentItem.applicantName }}</p>
-          <p><strong>身份证号：</strong>{{ currentItem.idCard }}</p>
+          <p v-if="currentItem.idCard"><strong>证件尾号</strong> {{ currentItem.idCard.slice(-4) }}</p>
           <p><strong>联系电话：</strong>{{ currentItem.phone }}</p>
           <p><strong>联系地址：</strong>{{ currentItem.address }}</p>
           <p><strong>案件类型：</strong>{{ caseTypeLabel(currentItem.caseType) }}</p>
-          <p><strong>经济状况：</strong>{{ economicLabel(currentItem.economicStatus) }}</p>
+          <p><strong>经济状况：</strong>{{ economicLabel(currentItem.incomeStatus) }}</p>
           <p><strong>案情描述：</strong></p>
-          <div style="background: #f5f7fa; padding: 12px; border-radius: 6px; white-space: pre-wrap">{{ currentItem.caseDescription }}</div>
+          <div style="background: #f5f7fa; padding: 12px; border-radius: 6px; white-space: pre-wrap">{{ currentItem.caseDesc }}</div>
         </div>
         <el-divider />
-        <el-form label-width="100px">
+        <el-form label-position="top" :disabled="currentItem.status !== 0">
           <el-form-item label="审核结果">
             <el-radio-group v-model="auditForm.status">
-              <el-radio value="APPROVED">通过</el-radio>
-              <el-radio value="REJECTED">驳回</el-radio>
+              <el-radio :value="1">通过</el-radio>
+              <el-radio :value="-1">驳回</el-radio>
             </el-radio-group>
           </el-form-item>
-          <el-form-item label="备注">
+          <el-form-item label="审核意见" required>
             <el-input
-              v-model="auditForm.remark"
+              v-model.trim="auditForm.remark" maxlength="512"
               type="textarea"
               :rows="3"
               placeholder="请输入审核备注"
             />
           </el-form-item>
-          <el-form-item label="指派律师ID">
+          <el-form-item v-if="auditForm.status === 1" label="指派律师账号 ID（选填）">
             <el-input
-              v-model="auditForm.assignedLawyerId"
-              placeholder="选填，输入律师用户ID"
+              v-model.trim="auditForm.assignedLawyerId"
+              placeholder="请输入已通过审核的律师账号 ID"
             />
           </el-form-item>
         </el-form>
       </template>
       <template #footer>
         <el-button @click="auditDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="handleAudit">确认审核</el-button>
+        <el-button v-if="currentItem?.status === 0" type="primary" :loading="submitting" @click="handleAudit">确认审核</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useRoute } from 'vue-router'
+import { usePagedList } from '@/utils/usePagedList'
 import { legalAidApi } from '@/api'
 
-const list = ref([])
-const total = ref(0)
-const page = ref(1)
-const size = ref(20)
-const loading = ref(false)
-const filterStatus = ref('')
+const route = useRoute()
+const filterStatus = ref(['0','1','-1'].includes(route.query.status) ? Number(route.query.status) : null)
+const { rows: list, page, size, total, loading, search, load: onPageChange, failed } = usePagedList(
+  legalAidApi.list, () => ({ status: filterStatus.value ?? undefined }),
+)
 
 const auditDialogVisible = ref(false)
 const submitting = ref(false)
 const currentItem = ref(null)
 
 const auditForm = reactive({
-  status: 'APPROVED',
+  status: 1,
   remark: '',
   assignedLawyerId: '',
 })
 
 const statusMap = {
-  PENDING: { label: '待审核', color: 'warning' },
-  APPROVED: { label: '已通过', color: 'success' },
-  REJECTED: { label: '已驳回', color: 'danger' },
+  0: { label: '待审核', color: 'warning' },
+  1: { label: '已通过', color: 'success' },
+  '-1': { label: '已驳回', color: 'danger' },
 }
 
 function statusLabel(status) {
-  return statusMap[status]?.label || status || '待审核'
+  return statusMap[status]?.label || '状态待核实'
 }
 
 function statusColor(status) {
@@ -151,56 +153,36 @@ function economicLabel(status) {
   return economicMap[status] || status || ''
 }
 
-async function fetchList() {
-  loading.value = true
+let detailRequest = 0
+async function openAuditDialog(row) {
+  const request = ++detailRequest
   try {
-    const params = { page: page.value, size: size.value }
-    if (filterStatus.value) params.status = filterStatus.value
-    const res = await legalAidApi.list(params)
-    let data = res.list || []
-    if (filterStatus.value) data = data.filter(item => item.status === filterStatus.value)
-    list.value = data
-    total.value = res.total || 0
-  } catch {
-    list.value = []
-    total.value = 0
-  } finally {
-    loading.value = false
-  }
-}
-
-function onPageChange(p) {
-  page.value = p
-  fetchList()
-}
-
-function openAuditDialog(row) {
-  currentItem.value = row
-  auditForm.status = 'APPROVED'
-  auditForm.remark = ''
-  auditForm.assignedLawyerId = ''
-  auditDialogVisible.value = true
+    const data = await legalAidApi.getById(row.id)
+    if (request !== detailRequest) return
+    currentItem.value = data
+    auditForm.status = data.status || 1
+    auditForm.remark = data.reviewRemark || ''
+    auditForm.assignedLawyerId = String(data.assignedLawyerId || '')
+    auditDialogVisible.value = true
+  } catch { /* The action remains available for retry. */ }
 }
 
 async function handleAudit() {
-  if (!currentItem.value) return
+  if (!currentItem.value || currentItem.value.status !== 0 || submitting.value) return
+  if (!auditForm.remark) return ElMessage.warning('请填写审核意见')
+  const assignment = auditForm.status === 1 ? auditForm.assignedLawyerId : ''
+  if (assignment && (!/^[1-9][0-9]*$/.test(assignment) || !Number.isSafeInteger(Number(assignment)))) {
+    return ElMessage.warning('请输入有效的律师账号 ID')
+  }
   submitting.value = true
   try {
-    const params = {
-      status: auditForm.status,
-      remark: auditForm.remark || undefined,
-      assignedLawyerId: auditForm.assignedLawyerId || undefined,
-    }
-    await legalAidApi.audit(currentItem.value.id, params.status, params.remark, params.assignedLawyerId)
-    ElMessage.success('审核成功')
-    currentItem.value.status = auditForm.status
-    if (auditForm.remark) currentItem.value.auditRemark = auditForm.remark
+    await legalAidApi.audit(currentItem.value.id, auditForm.status, auditForm.remark, assignment ? Number(assignment) : undefined)
+    ElMessage.success('审核结果已保存')
     auditDialogVisible.value = false
-  } catch {
-    ElMessage.error('审核失败')
-  } finally {
-    submitting.value = false
-  }
+    await onPageChange()
+  } catch (error) {
+    if (error.response?.status === 409) { auditDialogVisible.value = false; await onPageChange() }
+  } finally { submitting.value = false }
 }
 
 function formatTime(time) {
@@ -209,9 +191,6 @@ function formatTime(time) {
   return String(time)
 }
 
-onMounted(() => {
-  fetchList()
-})
 </script>
 
 <style scoped>

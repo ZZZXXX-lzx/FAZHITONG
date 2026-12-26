@@ -11,6 +11,10 @@ public class ContractRecord {
     private Long id;
     private Long userId;
     private Long enterpriseId;
+    private Long contractId;
+    private Integer revision;
+    private String reviewMode;
+    private String dimension;
     private String title;
     private String fileUrl;
     private String riskReport;

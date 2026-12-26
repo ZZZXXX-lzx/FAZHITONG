@@ -1,8 +1,12 @@
-@echo  off
-:: natapp 启动脚本（由安装程序自动生成）
-:: 双击此文件即可启动 natapp 隧道
-::
-:: 加入系统服务（开机自启）参考: "D:\FAZHITONG\natapp\natapp.exe" -authtoken=a39102552e3cebc6 -service help
-:: 运行多条隧道: 仿照此文件，将 authtoken 替换为其他隧道的 token，另存为新文件运行
-"D:\FAZHITONG\natapp\natapp.exe" -authtoken=a39102552e3cebc6
-pause
+@echo off
+setlocal
+if not defined NATAPP_AUTHTOKEN (
+    echo Set NATAPP_AUTHTOKEN in this terminal before starting NATAPP.
+    exit /b 1
+)
+set NATAPP_AUTHTOKEN | findstr /R /X "NATAPP_AUTHTOKEN=[a-zA-Z0-9][a-zA-Z0-9]*" >nul
+if errorlevel 1 (
+    echo Invalid NATAPP_AUTHTOKEN.
+    exit /b 1
+)
+"%~dp0natapp.exe" -authtoken="%NATAPP_AUTHTOKEN%"

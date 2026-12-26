@@ -1,5 +1,6 @@
 package com.fazhitong.user.controller;
 
+import com.fazhitong.common.security.Access;
 import com.fazhitong.common.dto.ApiResult;
 import com.fazhitong.common.dto.PageParam;
 import com.fazhitong.common.dto.PageResult;
@@ -24,13 +25,17 @@ public class ReviewController {
      * 提交评价
      */
     @PostMapping
-    public ApiResult<Review> create(@RequestBody Review review) {
+    public ApiResult<Review> create(@RequestBody Review review, @RequestAttribute("authenticatedUserId") Long userId) {
+        review.setId(null);
+        review.setCreateTime(null);
+        review.setUserId(userId);
         return ApiResult.success(reviewService.create(review));
     }
 
     /**
      * 查询某对象的评价列表（分页，status=1）
      */
+    @Access(Access.Level.PUBLIC)
     @GetMapping("/list")
     public ApiResult<PageResult<Review>> list(
             @RequestParam String targetType,
@@ -44,7 +49,7 @@ public class ReviewController {
      */
     @GetMapping("/my")
     public ApiResult<PageResult<Review>> my(
-            @RequestParam Long userId,
+            @RequestAttribute("authenticatedUserId") Long userId,
             PageParam pageParam) {
         return ApiResult.success(reviewService.myReviews(userId, pageParam));
     }
@@ -52,6 +57,7 @@ public class ReviewController {
     /**
      * 评价汇总（平均分+总数）
      */
+    @Access(Access.Level.PUBLIC)
     @GetMapping("/summary")
     public ApiResult<Map<String, Object>> summary(
             @RequestParam String targetType,
@@ -62,6 +68,7 @@ public class ReviewController {
     /**
      * 管理员操作评价状态（隐藏/显示）
      */
+    @Access(Access.Level.ADMIN)
     @PostMapping("/{id}/status")
     public ApiResult<Review> updateStatus(
             @PathVariable Long id,

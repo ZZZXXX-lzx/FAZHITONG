@@ -4,18 +4,19 @@
 
     <el-card>
       <div style="margin-bottom: 16px; display: flex; gap: 12px; align-items: center">
-        <el-select v-model="filterType" placeholder="筛选类型" clearable style="width: 160px" @change="fetchList">
+        <el-select v-model="filterType" placeholder="筛选类型" clearable style="width: 160px" @change="search">
           <el-option label="Bug反馈" value="BUG" />
           <el-option label="功能建议" value="SUGGESTION" />
           <el-option label="投诉" value="COMPLAINT" />
           <el-option label="其他" value="OTHER" />
         </el-select>
-        <el-select v-model="filterStatus" placeholder="筛选状态" clearable style="width: 160px" @change="fetchList">
+        <el-select v-model="filterStatus" :value-on-clear="null" placeholder="筛选状态" clearable style="width: 160px" @change="search">
           <el-option label="待处理" :value="0" />
           <el-option label="已回复" :value="1" />
         </el-select>
       </div>
 
+      <el-alert v-if="failed" type="error" :closable="false">加载失败 <el-button link @click="search">重试</el-button></el-alert>
       <el-table :data="list" stripe v-loading="loading">
         <el-table-column label="类型" width="100">
           <template #default="{ row }">
@@ -80,17 +81,18 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useRoute } from 'vue-router'
+import { usePagedList } from '@/utils/usePagedList'
 import { feedbackApi } from '@/api'
 
-const list = ref([])
-const total = ref(0)
-const page = ref(1)
-const size = ref(20)
-const loading = ref(false)
+const route = useRoute()
 const filterType = ref('')
-const filterStatus = ref('')
+const filterStatus = ref(['0','1'].includes(route.query.status) ? Number(route.query.status) : null)
+const { rows: list, total, page, size, loading, failed, load: onPageChange, search } = usePagedList(
+  feedbackApi.list, () => ({ type: filterType.value || undefined, status: filterStatus.value ?? undefined }),
+)
 
 const replyDialogVisible = ref(false)
 const submitting = ref(false)
@@ -112,32 +114,6 @@ function typeColor(type) {
   return typeMap[type]?.color || 'info'
 }
 
-async function fetchList() {
-  loading.value = true
-  try {
-    const params = { page: page.value, size: size.value }
-    if (filterType.value) params.type = filterType.value
-    if (filterStatus.value !== '') params.status = filterStatus.value
-    const res = await feedbackApi.list(params)
-    let data = res.list || []
-    // client-side filter as fallback if backend doesn't support all filters
-    if (filterType.value) data = data.filter(item => item.type === filterType.value)
-    if (filterStatus.value !== '') data = data.filter(item => item.status === filterStatus.value)
-    list.value = data
-    total.value = res.total || 0
-  } catch {
-    list.value = []
-    total.value = 0
-  } finally {
-    loading.value = false
-  }
-}
-
-function onPageChange(p) {
-  page.value = p
-  fetchList()
-}
-
 function openReplyDialog(row) {
   currentFeedback.value = row
   replyContent.value = row.reply || ''
@@ -145,6 +121,7 @@ function openReplyDialog(row) {
 }
 
 async function handleReply() {
+  if (submitting.value) return
   if (!replyContent.value.trim()) {
     ElMessage.warning('请输入回复内容')
     return
@@ -156,6 +133,7 @@ async function handleReply() {
     currentFeedback.value.status = 1
     currentFeedback.value.reply = replyContent.value.trim()
     replyDialogVisible.value = false
+    await onPageChange()
   } catch {
     ElMessage.error('回复失败')
   } finally {
@@ -169,9 +147,6 @@ function formatTime(time) {
   return String(time)
 }
 
-onMounted(() => {
-  fetchList()
-})
 </script>
 
 <style scoped>

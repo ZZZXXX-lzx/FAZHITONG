@@ -1,170 +1,106 @@
-# 法智通法律服务平台
+# 法智通法律服务平台 1.1.0
 
-法智通是一站式法律服务平台，面向个人、律师与企业用户，提供 AI 法律咨询、合同智能审查、法律文书生成、法规检索、企业合规体检、律师服务、案例与知识库等功能。
+法智通为个人、律师和企业提供法规与案例检索、咨询、文书起草、客户及案件管理、合同审查和合规台账。管理端负责用户与资质审核、内容维护、反馈处理和运营统计。
 
-## 技术栈
+[升级和回滚说明](docs/upgrade-1.1.md) · [部署说明](fazhitong-docs/09-deployment.html) · [产品路线](docs/product-upgrade-roadmap.md)
 
-| 层级 | 技术 |
-|------|------|
-| 后端 | Spring Boot 3.2.0、Spring Cloud Gateway 2023.0.0、MyBatis-Plus 3.5.5、JWT (jjwt 0.12.3) |
-| 数据库 | MySQL 8.x |
-| 前端 | Vue 3.4、Vite 5、Element Plus 2.4、Pinia 2.1、Vue Router 4.2 |
-| 文档生成 | docx（前端生成标准 Word 文档） |
-| AI 能力 | OpenAI 兼容协议，支持 DeepSeek / 通义千问 / Moonshot Kimi / 智谱 GLM / OpenAI |
-| 桌面/移动 | Electron、Capacitor、PWA |
+## 本地启动
 
-## 目录结构
+以下命令均在仓库根目录执行。需要 JDK 17 或更高版本、Node.js 22.12 或更高版本、npm、Python 3.9 或更高版本、MySQL 8 和 `mysql` 命令行客户端。仓库包含 Maven Wrapper，首次构建需要下载 Maven 和依赖。Windows 可将 `python3` 替换为 `python`。
 
-```
-FAZHITONG
-├── backend/                     # 后端（Maven 多模块）
-│   ├── pom.xml                  # 父工程（com.fazhitong:fazhitong-backend）
-│   ├── common/                  # 公共模块（AI 客户端、JWT、统一返回、异常处理）
-│   ├── gateway/                 # API 网关（8080）
-│   ├── auth-service/            # 认证服务（8081）
-│   ├── user-service/            # 用户服务（8082）
-│   ├── document-service/        # 文书服务（8083）
-│   ├── consultation-service/    # 咨询服务（8084）
-│   ├── contract-service/        # 合同服务（8085）
-│   ├── case-service/            # 案例/法规服务（8086）
-│   ├── payment-service/         # 支付服务（8087）
-│   ├── run-all.bat              # 一键打包 + 启动全部后端
-│   ├── start-all.bat            # 一键启动（先自动清理端口）
-│   ├── stop-all.bat             # 一键停止全部后端
-│   └── build.bat                # 一键打包
-├── frontend/
-│   ├── pc-portal/               # 用户端前端（3000，含 Electron/Capacitor/PWA）
-│   └── admin/                   # 管理端前端（3001）
-├── docs/                        # 数据库初始化与种子数据 SQL
-│   ├── init-database.sql        # 建库建表 + 基础数据
-│   ├── seed-data.sql            # 业务示例数据
-│   ├── seed-templates.sql       # 文书模板（第一批）
-│   ├── seed-templates-2.sql     # 文书模板（第二批）
-│   └── seed-regulations.sql     # 法规数据
-├── pom.xml                      # 最外层聚合工程（仅用于 IDEA 从项目根识别）
-└── .env.example                 # 环境变量示例
+### 1. 准备配置
+
+```sh
+cp .env.example .env
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-## 环境要求
+将生成值填入 `.env` 的 `JWT_SECRET`，另行设置 `DB_USERNAME`、`DB_PASSWORD` 和首次创建管理员所需的 `ADMIN_INITIAL_PASSWORD`。数据库账号需要能够访问目标库，建表和迁移时还需相应的建库、建表、改表和索引权限。已有同名配置以进程环境变量为准。不要提交 `.env`。
 
-| 依赖 | 版本要求 | 说明 |
-|------|----------|------|
-| JDK | 17 或 21（推荐 21） | **不要用 JDK 22+**，Lombok 不兼容会报 `TypeTag :: UNKNOWN` |
-| Maven | 3.8+ | 打包构建使用 |
-| MySQL | 8.x | 默认账号 root，密码见下方说明 |
-| Node.js | 18+ | 前端开发使用 |
-| npm | 9+ | 前端依赖安装 |
+- 默认通过 `127.0.0.1:3306` 访问 `fazhitong` 库。未将 MySQL 客户端加入 PATH 时填写 `MYSQL_BIN`。
+- 所有服务共用一个至少 32 字节的随机 JWT 密钥。首次创建管理员使用独立的 12 到 72 字节随机密码。没有管理员时，认证服务才会用它创建 `admin`。验证登录后移除初始密码配置并重启。
+- `AI_API_KEY` 留空可关闭外部模型。启用前请确认材料可以发送给指定模型服务。会员价格留空时关闭下单，当前没有接入支付渠道。
 
-## 数据库初始化
+### 2. 准备数据库
 
-1. 启动 MySQL，确保 root 账号可用（默认密码 `123456`，如不同请同步修改 `backend/start-all.bat` 第 8 行的 `DB_PASSWORD`）。
-2. 依次执行 `docs/` 下的 SQL：
+**新库**运行以下命令。脚本遇到非空库会停止。若要额外导入模拟律师和案例，在初始化命令末尾加 `--demo`。
 
-```bash
-mysql -u root -p < docs/init-database.sql
-mysql -u root -p fazhitong < docs/seed-data.sql
-mysql -u root -p fazhitong < docs/seed-templates.sql
-mysql -u root -p fazhitong < docs/seed-templates-2.sql
-mysql -u root -p fazhitong < docs/seed-regulations.sql
-mysql -u root -p fazhitong < docs/phase9-regulation-source.sql
+```sh
+python3 scripts/database.py init
+python3 scripts/database.py check
 ```
 
-`init-database.sql` 会自动创建 `fazhitong` 库及全部表并写入基础数据，后续 seed 脚本补充业务示例数据、文书模板与法规库。
+**已有 1.0 库**请先停写、备份并在副本验证，再运行以下命令。不要逐个重放历史 SQL。旧版曾共用企业编号，迁移不会把归属不明的记录分给新账号。请阅读[历史资料处理](docs/upgrade-1.1.md#历史资料处理)。
 
-## 快速启动
-
-### 方式一：脚本一键启动（推荐，无需打开 IDE）
-
-进入 `backend/` 目录，双击即可：
-
-- **首次运行 / 改动后端代码后**：双击 `run-all.bat`，会自动「打包 + 清理端口 + 启动 8 个服务」。
-- **日常重启（已打包）**：先双击 `stop-all.bat` 停止，再双击 `start-all.bat` 启动。
-- 单独重新打包：双击 `build.bat`。
-
-脚本会自动完成以下处理，无需手动操作：
-
-1. 释放 `8080 ~ 8087` 全部端口，避免「Port already in use」。
-2. 使用系统 Maven 打包（已规避 `maven-wrapper.jar` 缺失导致的报错）。
-3. 校验编译产物，缺失时提示先打包。
-
-### 方式二：IntelliJ IDEA 启动（适合调试）
-
-1. `File → Open` 选择 `backend/pom.xml`（或项目根 `pom.xml`），等待 Maven 加载完成。
-2. 关键配置（务必都指向 JDK 21，参考「常见问题」第 1 条）：
-   - `File → Project Structure → Project`：SDK 选 `21`。
-   - `Settings → Build Tools → Maven → Runner`：JRE 选 `Use Project SDK`。
-   - `Settings → Compiler → Java Compiler`：Target bytecode version 设为 `17`。
-3. 右键各模块的 Application 主类运行，或建一个 Compound 组合配置一键启动全部。各服务主类如下：
-
-| 服务 | 主类 |
-|------|------|
-| gateway | `com.fazhitong.gateway.GatewayApplication` |
-| auth | `com.fazhitong.auth.AuthApplication` |
-| user | `com.fazhitong.user.UserApplication` |
-| document | `com.fazhitong.document.DocumentApplication` |
-| consultation | `com.fazhitong.consultation.ConsultationApplication` |
-| contract | `com.fazhitong.contract.ContractApplication` |
-| case | `com.fazhitong.casemgt.CaseApplication` |
-| payment | `com.fazhitong.payment.PaymentApplication` |
-
-Compound 配置步骤：`Run → Edit Configurations → + → Compound`，把上述 8 个 Spring Boot 配置加入即可。
-
-### 方式三：启动前端
-
-后端启动后，再启动前端：
-
-```bash
-cd frontend/pc-portal
-npm install   # 首次运行
-npm run dev   # 用户端，http://localhost:3000
+```sh
+python3 scripts/database.py migrate
+python3 scripts/database.py check
 ```
 
-```bash
-cd frontend/admin
-npm install   # 首次运行
-npm run dev   # 管理端，http://localhost:3001
+### 3. 安装前端依赖并运行
+
+```sh
+npm --prefix frontend/pc-portal ci --ignore-scripts
+npm --prefix frontend/admin ci --ignore-scripts
+python3 scripts/dev.py run --web
 ```
 
-## 端口说明
+等待终端列出服务地址后，打开[用户门户](http://127.0.0.1:3000)或[管理后台](http://127.0.0.1:3001)。门户可注册个人、律师和企业。律师提交资料并经后台审核通过后可承接咨询与委托。
 
-| 服务 | 端口 | 说明 |
-|------|------|------|
-| gateway | 8080 | 统一入口，路由前缀 `/api/**` |
-| auth-service | 8081 | 登录注册、JWT 签发 |
-| user-service | 8082 | 用户、企业、收藏、反馈、通知、评价 |
-| document-service | 8083 | 文书模板、文书生成、文件上传 |
-| consultation-service | 8084 | AI 咨询、律师服务、法律援助 |
-| contract-service | 8085 | 合同模板、合同智能审查 |
-| case-service | 8086 | 案例检索、法规检索、知识库 |
-| payment-service | 8087 | 会员、订单、支付 |
-| pc-portal | 3000 | 用户端前端 |
-| admin | 3001 | 管理端前端 |
-| MySQL | 3306 | 数据库 |
+| 命令 | 用途 |
+| --- | --- |
+| `python3 scripts/dev.py build` | 执行后端 clean verify，生成可执行 JAR |
+| `python3 scripts/dev.py start` | 运行已构建的网关和七个业务服务 |
+| `python3 scripts/dev.py start --web` | 同时运行两个 Vite 开发服务器 |
+| `python3 scripts/dev.py run --web` | 先构建后端，再启动全部开发服务 |
+| `python3 scripts/dev.py stop` | 停止本仓库脚本启动的进程，也可在原终端按 Ctrl+C |
 
-## AI 模型配置
+启动前会校验数据库结构、前端依赖、JAR 和端口。日志位于 `.runtime/`。端口冲突时先核对现有进程，脚本不会代为终止占用端口的其他程序。
 
-AI 功能（法律咨询、合同审查、文书起草）使用 OpenAI 兼容协议。未配置密钥时自动降级为规则引擎，不影响系统运行。
+### 4. 构建和预览
 
-复制 `.env.example` 为 `.env`，填入以下变量：
-
-```env
-AI_API_KEY=sk-xxxxxxxx
-AI_BASE_URL=https://api.deepseek.com/v1
-AI_MODEL=deepseek-chat
+```sh
+npm --prefix frontend/pc-portal run build
+npm --prefix frontend/admin run build
+python3 scripts/dev.py start --preview
 ```
 
-支持的厂商：DeepSeek、通义千问（兼容模式）、Moonshot Kimi、智谱 GLM、OpenAI 等。
+预览使用两端 `dist/` 里的生产构建和本机 Java 服务。运行前先停止占用相同端口的开发服务。对外部署时由 HTTPS 反向代理提供静态文件和 `/api/` 转发。两个前端都使用 History 路由，非 API 页面需要回退到各自的 `index.html`。
 
-## 常见问题
+## 验证
 
-1. **编译报 `com.sun.tools.javac.code.TypeTag :: UNKNOWN`**：Lombok 与 JDK 版本不兼容，把项目 SDK 从 JDK 26 切换到 JDK 21 即可（`Project Structure → Project → SDK`）。
+```sh
+python3 scripts/dev.py build
+npm --prefix frontend/pc-portal test
+npm --prefix electron-app test
+```
 
-2. **启动报 `Port 80xx was already in use`**：端口被残留进程占用，双击 `backend/stop-all.bat` 释放端口后重新启动；IDEA 里则先在 Run 面板停掉同名旧实例。
+前端测试覆盖门户与后台。下列集成和浏览器用例会创建账号、模板、合同等数据，并临时修改平台展示名称。**仅在独立、可丢弃的测试库执行**。先关闭外部模型，启动测试服务及两个站点，再在测试终端通过环境变量提供 `FZT_TEST_ADMIN_PASSWORD`。浏览器使用本机 Chrome。若另行安装了 Playwright Chromium，可设置 `PLAYWRIGHT_CHANNEL=chromium`。调整了端口时请在测试终端导出相应的 `PC_PORTAL_PORT`、`ADMIN_PORT`、`GATEWAY_PORT`。
 
-3. **运行 `mvnw.cmd` 报找不到 `maven-wrapper.jar`**：本项目 wrapper 不完整，请改用系统 Maven（直接运行 `mvn` 命令），`build.bat` 已做此处理。
+```sh
+npm --prefix frontend/e2e ci --ignore-scripts
+FZT_TEST_MODE=isolated python3 scripts/integration_test.py
+FZT_TEST_MODE=isolated npm --prefix frontend/e2e test
+```
 
-4. **IDEA 里看不到根 pom / 模块**：IDEA 若以项目根 `FAZHITONG` 打开，请 `File → Open` 直接选择 `backend/pom.xml`，或选择根目录的聚合 `pom.xml`。
+PowerShell 可先运行 `$env:FZT_TEST_MODE = "isolated"`，然后单独执行上述两个测试命令。
 
-5. **服务启动后连不上数据库**：检查 MySQL 是否启动、`fazhitong` 库是否已初始化、密码是否与 `backend/start-all.bat` 中 `DB_PASSWORD` 一致。
+## 项目结构
 
-6. **数据库密码不是 `123456`**：修改 `backend/start-all.bat` 第 8 行的 `DB_PASSWORD`，或在 IDEA 运行配置的环境变量中设置 `DB_PASSWORD`。
+| 路径 | 职责 |
+| --- | --- |
+| `backend/` | Java 17、Spring Boot 4.1.4、Spring Cloud 2025.1.6、MyBatis-Plus 3.5.19、JJWT 0.13.0 |
+| `frontend/pc-portal/`、`frontend/admin/` | Vue 3、Vite 8、Element Plus、Pinia、Vue Router |
+| `frontend/shared/`、`frontend/tests/`、`frontend/e2e/` | 两端主题和登录回跳逻辑、页面脚本测试、Playwright 验收用例 |
+| `electron-app/`、`frontend/pc-portal/android/` | Electron 桌面应用和 Capacitor Android 工程，详见[客户端说明](docs/upgrade-1.1.md#桌面和移动客户端) |
+| `scripts/`、`docs/` | 启动、结构校验与迁移、集成测试、SQL 和升级记录 |
+
+| 服务 | 默认端口 | 环境变量 |
+| --- | --- | --- |
+| 用户门户 / 管理后台 | 3000 / 3001 | `PC_PORTAL_PORT` / `ADMIN_PORT` |
+| 网关 | 8080 | `GATEWAY_PORT` |
+| 认证 / 用户 | 8081 / 8082 | `AUTH_PORT` / `USER_PORT` |
+| 文书 / 咨询 | 8083 / 8084 | `DOCUMENT_PORT` / `CONSULTATION_PORT` |
+| 合同 / 案例 / 支付 | 8085 / 8086 / 8087 | `CONTRACT_PORT` / `CASE_PORT` / `PAYMENT_PORT` |
+
+前端通过同源 `/api` 调用网关。默认各服务只监听回环地址。外部模型、电子签章、支付等服务的接入和验收边界见[升级说明](docs/upgrade-1.1.md)。

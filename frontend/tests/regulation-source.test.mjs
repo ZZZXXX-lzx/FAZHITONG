@@ -31,6 +31,7 @@ async function adminPage() {
   const saved = []
   const context = vm.createContext({ URL })
   const mocks = {
+    '@element-plus/icons-vue': { UploadFilled: {} },
     vue: {
       ref: value => ({ value }), reactive: value => value,
       computed: get => ({ get value() { return get() } }), onMounted: () => {},

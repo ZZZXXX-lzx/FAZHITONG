@@ -1,5 +1,7 @@
 package com.fazhitong.user.controller;
 
+import jakarta.validation.Valid;
+import com.fazhitong.common.security.Access;
 import com.fazhitong.common.dto.ApiResult;
 import com.fazhitong.common.dto.PageParam;
 import com.fazhitong.common.dto.PageResult;
@@ -17,12 +19,16 @@ import org.springframework.web.bind.annotation.*;
 public class FeedbackController {
 
     private final FeedbackService feedbackService;
+    public record ReplyInput(String reply) {}
 
     /**
      * 提交反馈
      */
     @PostMapping
-    public ApiResult<Feedback> create(@RequestBody Feedback feedback) {
+    public ApiResult<Feedback> create(@Valid @RequestBody Feedback feedback, @RequestAttribute("authenticatedUserId") Long userId) {
+        feedback.setId(null);
+        feedback.setCreateTime(null);
+        feedback.setUserId(userId);
         return ApiResult.success(feedbackService.create(feedback));
     }
 
@@ -31,7 +37,7 @@ public class FeedbackController {
      */
     @GetMapping("/my")
     public ApiResult<PageResult<Feedback>> my(
-            @RequestParam Long userId,
+            @RequestAttribute("authenticatedUserId") Long userId,
             PageParam pageParam) {
         return ApiResult.success(feedbackService.myFeedbacks(userId, pageParam));
     }
@@ -39,20 +45,24 @@ public class FeedbackController {
     /**
      * 管理员查看所有反馈（分页，可按状态筛选）
      */
+    @Access(Access.Level.ADMIN)
     @GetMapping("/list")
     public ApiResult<PageResult<Feedback>> list(
             @RequestParam(required = false) Integer status,
+            @RequestParam(required = false) String type,
             PageParam pageParam) {
-        return ApiResult.success(feedbackService.list(status, pageParam));
+        return ApiResult.success(feedbackService.list(status, type, pageParam));
     }
 
     /**
      * 管理员回复反馈（同时设置status=1, replyTime=now）
      */
+    @Access(Access.Level.ADMIN)
     @PostMapping("/{id}/reply")
     public ApiResult<Feedback> reply(
             @PathVariable Long id,
-            @RequestParam String reply) {
-        return ApiResult.success(feedbackService.reply(id, reply));
+            @RequestBody(required = false) ReplyInput body,
+            @RequestParam(required = false) String reply) {
+        return ApiResult.success(feedbackService.reply(id, body == null ? reply : body.reply()));
     }
 }

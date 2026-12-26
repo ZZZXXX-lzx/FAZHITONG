@@ -53,6 +53,8 @@
 </template>
 
 <script setup>
+import { toRef } from 'vue'
+import { useAppStore } from '@/store/app'
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { notificationApi } from '@/api'
@@ -65,7 +67,7 @@ const total = ref(0)
 const page = ref(1)
 const size = ref(20)
 const loading = ref(false)
-const unreadCount = ref(0)
+const unreadCount = toRef(useAppStore(), 'unread')
 
 const typeMap = {
   SYSTEM: { label: '系统', color: '' },
@@ -183,7 +185,7 @@ onMounted(() => {
   transition: all 0.2s;
 }
 .notification-card.unread {
-  border-left: 3px solid #409eff;
+  border-left: 3px solid var(--green);
 }
 .notification-row {
   display: flex;

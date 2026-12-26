@@ -2,7 +2,7 @@
   <div class="lawyer-service-page">
     <div class="page-header">
       <h2>律师委托</h2>
-      <p>填写委托信息，专业律师将为您提供服务</p>
+      <p>请确认所选律师和委托事项。提交意向不会自动扣款。</p>
     </div>
 
     <el-card class="form-card">
@@ -10,26 +10,27 @@
         ref="formRef"
         :model="form"
         :rules="rules"
-        label-width="100px"
+        label-position="top"
         @submit.prevent
       >
         <el-form-item label="选择律师" prop="lawyerId">
           <el-select
             v-model="form.lawyerId"
             placeholder="请选择律师"
-            filterable
+            filterable remote :remote-method="fetchLawyers" :loading="searching"
             style="width: 100%"
             @change="onLawyerChange"
           >
             <el-option
               v-for="lawyer in lawyers"
-              :key="lawyer.id"
+              :key="lawyer.userId"
               :label="`${lawyer.nickname}${lawyer.lawFirm ? ' - ' + lawyer.lawFirm : ''}`"
-              :value="lawyer.id"
+              :value="lawyer.userId"
             />
           </el-select>
         </el-form-item>
 
+        <p v-for="price in prices" :key="price.id" class="fzt-sub">{{ price.serviceName }} · {{ price.price }} 元 / {{ price.unit || '次' }}</p>
         <el-form-item label="服务类型" prop="serviceType">
           <el-select v-model="form.serviceType" placeholder="请选择服务类型" style="width: 100%">
             <el-option label="法律咨询" value="CONSULT" />
@@ -41,12 +42,12 @@
         </el-form-item>
 
         <el-form-item label="委托标题" prop="title">
-          <el-input v-model="form.title" placeholder="请简要描述委托事项" />
+          <el-input v-model.trim="form.title" maxlength="256" placeholder="请简要描述委托事项" />
         </el-form-item>
 
         <el-form-item label="详细描述" prop="description">
           <el-input
-            v-model="form.description"
+            v-model.trim="form.description" maxlength="12000"
             type="textarea"
             :rows="6"
             placeholder="请详细描述您的需求、案件背景、期望目标等"
@@ -56,7 +57,7 @@
         <el-form-item label="预算" prop="budget">
           <el-input-number
             v-model="form.budget"
-            :min="0"
+            :min="0" :max="99999999.99"
             :precision="2"
             placeholder="元"
             style="width: 200px"
@@ -103,25 +104,35 @@ const rules = {
   description: [{ required: true, message: '请输入详细描述', trigger: 'blur' }],
 }
 
-async function fetchLawyers() {
+const prices = ref([])
+const searching = ref(false)
+let lookup = 0
+let priceLookup = 0
+
+async function fetchLawyers(keyword = '') {
+  const request = ++lookup
+  searching.value = true
   try {
-    const res = await lawyerServiceApi.lawyers({ page: 1, size: 100 })
+    const res = await lawyerServiceApi.lawyers({ page: 1, size: 50, keyword: keyword.trim() || undefined })
+    if (request !== lookup) return
     lawyers.value = res.list || []
-    // If lawyerId from query, auto-select
-    if (route.query.lawyerId) {
-      form.lawyerId = Number(route.query.lawyerId)
-    }
   } catch {
-    lawyers.value = []
-  }
+    if (request === lookup) lawyers.value = []
+  } finally { if (request === lookup) searching.value = false }
 }
 
-function onLawyerChange() {
-  // placeholder for potential future logic
+async function onLawyerChange() {
+  const request = ++priceLookup
+  prices.value = []
+  if (!form.lawyerId) return
+  try {
+    const data = await lawyerServiceApi.prices(form.lawyerId)
+    if (request === priceLookup) prices.value = data || []
+  } catch { /* A price list is optional. */ }
 }
 
 async function handleSubmit() {
-  if (!formRef.value) return
+  if (submitting.value || !formRef.value) return
   try {
     await formRef.value.validate()
   } catch {
@@ -130,8 +141,8 @@ async function handleSubmit() {
   submitting.value = true
   try {
     await lawyerServiceApi.create({ ...form })
-    ElMessage.success('委托提交成功！律师将尽快与您联系')
-    router.push('/lawyers')
+    ElMessage.success('委托已提交，可在我的委托中跟踪进度')
+    router.replace('/entrustments')
   } catch {
     ElMessage.error('提交失败，请稍后重试')
   } finally {
@@ -139,8 +150,17 @@ async function handleSubmit() {
   }
 }
 
-onMounted(() => {
-  fetchLawyers()
+onMounted(async () => {
+  const search = typeof route.query.keyword === 'string' ? route.query.keyword : ''
+  await fetchLawyers(search)
+  const userId = Number(route.query.lawyerId)
+  if (lawyers.value.some(item => item.userId === userId)) {
+    form.lawyerId = userId
+    onLawyerChange()
+  } else if (userId) {
+    ElMessage.warning('该律师暂不可选，请重新搜索')
+    await fetchLawyers()
+  }
 })
 </script>
 

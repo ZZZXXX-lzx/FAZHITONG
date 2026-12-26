@@ -457,7 +457,7 @@ onBeforeUnmount(() => {
   height: 12px;
   border-radius: 50%;
 }
-.dot-domain { background: #409eff; }
+.dot-domain { background: var(--green); }
 .dot-reg { background: #67c23a; }
 .dot-concept { background: #e6a23c; }
 .stats-line { color: #555; font-weight: 500; }
@@ -514,7 +514,7 @@ onBeforeUnmount(() => {
   opacity: 0.7;
 }
 .edge-hl {
-  stroke: #409eff;
+  stroke: var(--green);
   stroke-width: 2;
   opacity: 1;
 }
@@ -524,7 +524,7 @@ onBeforeUnmount(() => {
   stroke-width: 2;
   transition: stroke-width 0.15s;
 }
-.cat0 { fill: #409eff; }
+.cat0 { fill: var(--green); }
 .cat1 { fill: #67c23a; }
 .cat2 { fill: #e6a23c; }
 .node-hl {

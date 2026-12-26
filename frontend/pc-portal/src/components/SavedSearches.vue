@@ -4,7 +4,7 @@
       <strong>常用检索</strong>
       <span class="saved-hint">仅保存在当前浏览器，按登录账号区分</span>
       <el-button v-if="account" size="small" :disabled="!canSave || prompting" @click="saveCurrent">保存已提交条件</el-button>
-      <router-link v-else to="/login">登录后保存常用检索</router-link>
+      <router-link v-else :to="{ path: '/login', query: { redirect: $route.fullPath } }">登录后保存常用检索</router-link>
     </div>
     <p v-if="storageError" class="saved-error" role="status">{{ storageError }}</p>
     <div v-if="account && items.length" class="saved-list">
@@ -118,7 +118,7 @@ onBeforeUnmount(() => window.removeEventListener('storage', onStorage))
 .saved-searches { margin: 18px 0; padding: 14px 16px; border: 1px solid #e4e7ed; border-radius: 10px; background: #fff; }
 .saved-header, .saved-list, .saved-item { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .saved-header strong { color: #303133; }
-.saved-header a { color: #1a56db; font-size: 13px; }
+.saved-header a { color: var(--green); font-size: 13px; }
 .saved-hint { color: #909399; font-size: 12px; line-height: 1.6; }
 .saved-list { margin-top: 12px; }
 .saved-item { gap: 2px; max-width: 100%; }

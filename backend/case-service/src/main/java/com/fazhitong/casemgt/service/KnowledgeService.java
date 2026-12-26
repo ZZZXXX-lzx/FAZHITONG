@@ -1,5 +1,6 @@
 package com.fazhitong.casemgt.service;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fazhitong.casemgt.entity.KnowledgeArticle;
@@ -65,11 +66,13 @@ public class KnowledgeService {
      */
     public KnowledgeArticle getArticle(Long id) {
         KnowledgeArticle article = articleMapper.selectById(id);
-        if (article == null) {
-            throw new BusinessException("文章不存在");
+        if (article == null || !Integer.valueOf(1).equals(article.getStatus())) {
+            throw new BusinessException(404, "文章不存在或已下架");
         }
+        articleMapper.update(null, new LambdaUpdateWrapper<KnowledgeArticle>()
+                .eq(KnowledgeArticle::getId, id)
+                .setSql("view_count = COALESCE(view_count, 0) + 1"));
         article.setViewCount(article.getViewCount() == null ? 1 : article.getViewCount() + 1);
-        articleMapper.updateById(article);
         return article;
     }
 

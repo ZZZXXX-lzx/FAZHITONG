@@ -22,7 +22,7 @@ public class NotificationService {
 
     /**
      * 分页查询通知列表
-     * 按isRead倒序，再按createTime倒序
+     * 按isRead升序，再按createTime倒序
      *
      * @param userId 用户ID
      * @param type   通知类型（可选）
@@ -41,8 +41,8 @@ public class NotificationService {
         if (isRead != null) {
             wrapper.eq(Notification::getIsRead, isRead);
         }
-        // 先按isRead倒序，再按createTime倒序
-        wrapper.orderByDesc(Notification::getIsRead);
+        // 先按isRead升序，再按createTime倒序
+        wrapper.orderByAsc(Notification::getIsRead);
         wrapper.orderByDesc(Notification::getCreateTime);
         Page<Notification> page = notificationMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
@@ -70,12 +70,12 @@ public class NotificationService {
      *
      * @param id 通知ID
      */
-    public void markAsRead(Long id) {
+    public void markAsRead(Long id, Long userId) {
         if (id == null) {
             throw new BusinessException("通知ID不能为空");
         }
         Notification notification = notificationMapper.selectById(id);
-        if (notification == null) {
+        if (notification == null || !userId.equals(notification.getUserId())) {
             throw new BusinessException("通知不存在");
         }
         notification.setIsRead(1);
@@ -129,12 +129,12 @@ public class NotificationService {
      *
      * @param id 通知ID
      */
-    public void delete(Long id) {
+    public void delete(Long id, Long userId) {
         if (id == null) {
             throw new BusinessException("通知ID不能为空");
         }
         Notification notification = notificationMapper.selectById(id);
-        if (notification == null) {
+        if (notification == null || !userId.equals(notification.getUserId())) {
             throw new BusinessException("通知不存在");
         }
         notificationMapper.deleteById(id);

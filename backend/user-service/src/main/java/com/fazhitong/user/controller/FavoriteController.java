@@ -22,7 +22,10 @@ public class FavoriteController {
      * 收藏（唯一约束防重复）
      */
     @PostMapping
-    public ApiResult<Favorite> create(@RequestBody Favorite favorite) {
+    public ApiResult<Favorite> create(@RequestBody Favorite favorite, @RequestAttribute("authenticatedUserId") Long userId) {
+        favorite.setId(null);
+        favorite.setCreateTime(null);
+        favorite.setUserId(userId);
         return ApiResult.success(favoriteService.create(favorite));
     }
 
@@ -31,7 +34,7 @@ public class FavoriteController {
      */
     @DeleteMapping
     public ApiResult<Void> remove(
-            @RequestParam Long userId,
+            @RequestAttribute("authenticatedUserId") Long userId,
             @RequestParam String targetType,
             @RequestParam Long targetId) {
         favoriteService.remove(userId, targetType, targetId);
@@ -43,7 +46,7 @@ public class FavoriteController {
      */
     @GetMapping("/list")
     public ApiResult<PageResult<Favorite>> list(
-            @RequestParam Long userId,
+            @RequestAttribute("authenticatedUserId") Long userId,
             @RequestParam(required = false) String targetType,
             PageParam pageParam) {
         return ApiResult.success(favoriteService.list(userId, targetType, pageParam));
@@ -54,7 +57,7 @@ public class FavoriteController {
      */
     @GetMapping("/check")
     public ApiResult<Boolean> check(
-            @RequestParam Long userId,
+            @RequestAttribute("authenticatedUserId") Long userId,
             @RequestParam String targetType,
             @RequestParam Long targetId) {
         return ApiResult.success(favoriteService.check(userId, targetType, targetId));
@@ -65,7 +68,7 @@ public class FavoriteController {
      */
     @GetMapping("/count")
     public ApiResult<Long> count(
-            @RequestParam Long userId,
+            @RequestAttribute("authenticatedUserId") Long userId,
             @RequestParam(required = false) String targetType) {
         return ApiResult.success(favoriteService.count(userId, targetType));
     }

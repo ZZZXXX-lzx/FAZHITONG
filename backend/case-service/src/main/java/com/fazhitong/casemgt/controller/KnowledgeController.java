@@ -1,5 +1,6 @@
 package com.fazhitong.casemgt.controller;
 
+import com.fazhitong.common.security.Access;
 import com.fazhitong.casemgt.entity.KnowledgeArticle;
 import com.fazhitong.casemgt.entity.KnowledgeCategory;
 import com.fazhitong.casemgt.service.KnowledgeService;
@@ -11,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+@Access(Access.Level.ADMIN)
 @RestController
 @RequestMapping("/case/knowledge")
 @RequiredArgsConstructor
@@ -21,6 +23,7 @@ public class KnowledgeController {
     /**
      * 分类列表
      */
+    @Access(Access.Level.PUBLIC)
     @GetMapping("/categories")
     public ApiResult<List<KnowledgeCategory>> categories() {
         return ApiResult.success(knowledgeService.listCategories());
@@ -29,6 +32,7 @@ public class KnowledgeController {
     /**
      * 分页文章
      */
+    @Access(Access.Level.PUBLIC)
     @GetMapping("/articles")
     public ApiResult<PageResult<KnowledgeArticle>> articles(
             @RequestParam(required = false) Long categoryId,
@@ -41,9 +45,17 @@ public class KnowledgeController {
     /**
      * 文章详情
      */
+    @Access(Access.Level.PUBLIC)
     @GetMapping("/articles/{id}")
     public ApiResult<KnowledgeArticle> article(@PathVariable Long id) {
         return ApiResult.success(knowledgeService.getArticle(id));
+    }
+
+    @GetMapping("/admin/articles")
+    public ApiResult<PageResult<KnowledgeArticle>> adminArticles(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Integer status, PageParam pageParam) {
+        return ApiResult.success(knowledgeService.adminListArticles(keyword, status, pageParam));
     }
 
     /**

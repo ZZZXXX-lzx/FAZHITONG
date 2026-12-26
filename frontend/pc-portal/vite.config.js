@@ -1,71 +1,61 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
-import path from 'path'
+import path from 'node:path'
+import Components from 'unplugin-vue-components/vite'
+import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 
-export default defineConfig({
-  plugins: [
-    vue(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'pwa-192x192.svg', 'pwa-512x512.svg'],
-      manifest: {
-        name: '法智通 - 智能法律服务平台',
-        short_name: '法智通',
-        description: 'AI驱动的一站式法律解决方案',
-        theme_color: '#1a56db',
-        background_color: '#1a56db',
-        display: 'standalone',
-        orientation: 'portrait-primary',
-        start_url: '/',
-        scope: '/',
-        icons: [
-          { src: '/pwa-192x192.svg', sizes: '192x192', type: 'image/svg+xml' },
-          { src: '/pwa-512x512.svg', sizes: '512x512', type: 'image/svg+xml' },
-          { src: '/pwa-512x512.svg', sizes: '512x512', type: 'image/svg+xml', purpose: 'maskable' },
-        ],
-      },
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-        runtimeCaching: [
-          {
-            // Never replay authenticated responses across user sessions.
-            urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
-            handler: 'NetworkOnly',
-          },
-        ],
-      },
-    }),
-  ],
-  resolve: {
-    alias: {
-      '@': path.resolve(__dirname, 'src'),
-    },
-  },
-  build: {
-    chunkSizeWarningLimit: 1000,
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes('node_modules')) {
-            if (id.includes('element-plus') || id.includes('@element-plus')) return 'element-plus'
-            if (id.includes('docx') || id.includes('file-saver') || id.includes('jszip')) return 'docx'
-            if (id.includes('vue') || id.includes('vue-router') || id.includes('pinia')) return 'vue-vendor'
-            return 'vendor'
-          }
+export default defineConfig(({ mode, command }) => {
+  const env = loadEnv(mode, path.resolve(import.meta.dirname, '../..'), ['GATEWAY_PORT', 'PC_PORTAL_PORT'])
+  const proxy = {
+    '/api': { target: 'http://127.0.0.1:' + (env.GATEWAY_PORT || 8080), changeOrigin: true },
+  }
+  const server = { host: '127.0.0.1', port: Number(env.PC_PORTAL_PORT || 3000), strictPort: true, proxy }
+  return {
+    plugins: [
+      vue(),
+      Components({ dts: false, resolvers: [ElementPlusResolver({ importStyle: command === 'serve' ? false : 'css' })] }),
+      mode !== 'desktop' && mode !== 'mobile' && VitePWA({
+        registerType: 'autoUpdate',
+        includeAssets: ['favicon.svg', 'pwa-192x192.svg', 'pwa-512x512.svg'],
+        manifest: {
+          name: '法智通 - 智能法律服务平台',
+          short_name: '法智通',
+          description: 'AI驱动的一站式法律解决方案',
+          theme_color: '#07594f',
+          background_color: '#07594f',
+          display: 'standalone',
+          orientation: 'portrait-primary',
+          start_url: '/',
+          scope: '/',
+          icons: [
+            { src: '/pwa-192x192.svg', sizes: '192x192', type: 'image/svg+xml' },
+            { src: '/pwa-512x512.svg', sizes: '512x512', type: 'image/svg+xml' },
+            { src: '/pwa-512x512.svg', sizes: '512x512', type: 'image/svg+xml', purpose: 'maskable' },
+          ],
         },
+        workbox: {
+          navigateFallbackDenylist: [/^\/api(?:\/|$)/],
+          globPatterns: ['**/*.{js,css,html,jpg,svg,png,ico,woff2}'],
+          runtimeCaching: [
+            {
+              // Never replay authenticated responses across user sessions.
+              urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+              handler: 'NetworkOnly',
+            },
+          ],
+        },
+      }),
+    ],
+    resolve: {
+      alias: {
+        '@': path.resolve(import.meta.dirname, 'src'),
       },
     },
-  },
-  server: {
-    host: '0.0.0.0',
-    port: 3000,
-    allowedHosts: true,
-    proxy: {
-      '/api': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-      },
+    optimizeDeps: {
+      include: ['element-plus/es', 'element-plus/es/locale/lang/zh-cn', '@element-plus/icons-vue', 'docx', 'diff'],
     },
-  },
+    server: { ...server, fs: { allow: [import.meta.dirname, path.resolve(import.meta.dirname, '../shared')] } },
+    preview: { host: server.host, proxy },
+  }
 })

@@ -27,49 +27,35 @@ public class PaymentService {
     private final OrderMapper orderMapper;
     private final MemberMapper memberMapper;
 
-    public Order createOrder(Long userId, String orderType, BigDecimal amount) {
+    public Order createOrder(Long userId, String orderType, String plan) {
+        if (!"MEMBER".equals(orderType)) throw new BusinessException("不支持的订单类型");
+        String configured = switch (plan) {
+            case "STANDARD" -> System.getenv("MEMBER_STANDARD_PRICE");
+            case "PRO" -> System.getenv("MEMBER_PRO_PRICE");
+            default -> throw new BusinessException("无效的会员套餐");
+        };
+        if (configured == null || configured.isBlank()) throw new BusinessException("会员价格尚未配置");
+        if (!configured.matches("[0-9]{1,8}([.][0-9]{1,2})?")) {
+            throw new BusinessException("会员价格配置无效");
+        }
+        BigDecimal amount = new BigDecimal(configured);
+        if (amount.signum() <= 0) throw new BusinessException("会员价格配置无效");
         Order order = new Order();
         order.setUserId(userId);
         order.setOrderNo("FBT" + UUID.randomUUID().toString().substring(0, 16).toUpperCase());
         order.setOrderType(orderType);
+        order.setMemberPlan(plan);
         order.setAmount(amount);
         order.setStatus(0);
         orderMapper.insert(order);
         return order;
     }
 
-    public Order pay(Long orderId) {
+    /** 未接入支付渠道前禁止客户端改变支付状态，亦不授予会员权益。 */
+    public Order pay(Long orderId, Long userId) {
         Order order = orderMapper.selectById(orderId);
-        if (order == null) throw new BusinessException("订单不存在");
-        if (order.getStatus() != 0) throw new BusinessException("订单已支付");
-        order.setStatus(1);
-        order.setPayTime(LocalDateTime.now());
-        orderMapper.updateById(order);
-        // activate member if it's a member purchase
-        if ("MEMBER".equals(order.getOrderType())) {
-            activateMember(order.getUserId(), order.getAmount());
-        }
-        return order;
-    }
-
-    private void activateMember(Long userId, BigDecimal amount) {
-        Member member = memberMapper.selectOne(
-                new LambdaQueryWrapper<Member>().eq(Member::getUserId, userId));
-        if (member == null) {
-            member = new Member();
-            member.setUserId(userId);
-            member.setMemberType(amount.compareTo(new BigDecimal("6999")) >= 0 ? "PRO" : "STANDARD");
-            member.setExpireDate(LocalDateTime.now().plusYears(1));
-            member.setStatus(1);
-            memberMapper.insert(member);
-        } else {
-            member.setMemberType(amount.compareTo(new BigDecimal("6999")) >= 0 ? "PRO" : "STANDARD");
-            member.setExpireDate(member.getExpireDate().isBefore(LocalDateTime.now())
-                    ? LocalDateTime.now().plusYears(1)
-                    : member.getExpireDate().plusYears(1));
-            member.setStatus(1);
-            memberMapper.updateById(member);
-        }
+        if (order == null || !userId.equals(order.getUserId())) throw new BusinessException("订单不存在");
+        throw new BusinessException("支付渠道尚未接入，暂不支持支付");
     }
 
     public PageResult<Order> listOrders(Long userId, PageParam pageParam) {

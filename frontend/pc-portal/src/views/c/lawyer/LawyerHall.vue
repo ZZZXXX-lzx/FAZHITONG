@@ -1,12 +1,12 @@
 <template>
   <div class="lawyer-hall">
     <div class="page-header">
-      <h2>找律师</h2>
-      <p>专业律师团队，为您提供优质法律服务</p>
+      <div class="fzt-actions"><h2>找律师</h2><router-link to="/entrustments">我的委托</router-link></div>
+      <p>按专长或律所搜索已通过平台审核的律师</p>
     </div>
 
     <el-card class="search-box">
-      <el-form :inline="true">
+      <el-form :inline="true" @submit.prevent="search">
         <el-form-item>
           <el-input
             v-model="keyword"
@@ -14,11 +14,11 @@
             clearable
             style="width: 300px"
             @clear="search"
-            @keyup.enter="search"
+
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="search">搜索</el-button>
+          <el-button type="primary" native-type="submit">搜索</el-button>
         </el-form-item>
       </el-form>
     </el-card>
@@ -26,7 +26,7 @@
     <div class="lawyer-grid" v-loading="loading">
       <el-card
         v-for="lawyer in lawyers"
-        :key="lawyer.id"
+        :key="lawyer.userId"
         class="lawyer-card"
         shadow="hover"
       >
@@ -38,21 +38,17 @@
         <div class="lawyer-info">
           <div class="lawyer-name">{{ lawyer.nickname }}</div>
           <div class="lawyer-detail">
-            <span class="detail-item" v-if="lawyer.licenseNo">
-              <el-icon><Document /></el-icon>
-              执业证号：{{ lawyer.licenseNo }}
-            </span>
             <span class="detail-item" v-if="lawyer.lawFirm">
               <el-icon><OfficeBuilding /></el-icon>
               {{ lawyer.lawFirm }}
             </span>
-            <span class="detail-item" v-if="lawyer.practiceYears">
-              执业年限：{{ lawyer.practiceYears }}年
+            <span class="detail-item" v-if="lawyer.yearsExp">
+              执业年限：{{ lawyer.yearsExp }}年
             </span>
           </div>
-          <div class="lawyer-fields" v-if="lawyer.specialties">
+          <div class="lawyer-fields" v-if="lawyer.specialty">
             <el-tag
-              v-for="field in parseSpecialties(lawyer.specialties)"
+              v-for="field in parseSpecialties(lawyer.specialty)"
               :key="field"
               size="small"
               type="success"
@@ -89,7 +85,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { Document, OfficeBuilding } from '@element-plus/icons-vue'
+import { OfficeBuilding } from '@element-plus/icons-vue'
 import { lawyerServiceApi } from '@/api'
 
 const router = useRouter()
@@ -101,7 +97,9 @@ const page = ref(1)
 const size = ref(12)
 const loading = ref(false)
 
+let requestId = 0
 async function fetchLawyers() {
+  const current = ++requestId
   loading.value = true
   try {
     const params = {
@@ -110,13 +108,15 @@ async function fetchLawyers() {
     }
     if (keyword.value.trim()) params.keyword = keyword.value.trim()
     const res = await lawyerServiceApi.lawyers(params)
+    if (current !== requestId) return
     lawyers.value = res.list || []
     total.value = res.total || 0
   } catch {
+    if (current !== requestId) return
     lawyers.value = []
     total.value = 0
   } finally {
-    loading.value = false
+    if (current === requestId) loading.value = false
   }
 }
 
@@ -131,7 +131,7 @@ function onPageChange(p) {
 }
 
 function goEntrust(lawyer) {
-  router.push({ path: '/lawyer-service', query: { lawyerId: lawyer.id, lawyerName: lawyer.nickname } })
+  router.push({ path: '/lawyer-service', query: { lawyerId: lawyer.userId, keyword: lawyer.nickname || lawyer.lawFirm } })
 }
 
 function parseSpecialties(specialties) {

@@ -2,7 +2,7 @@
   <div class="lawyer-home">
     <div class="page-header">
       <h2>律师工作台</h2>
-      <p>高效办案工具 · AI辅助法律文书</p>
+      <p>跟进咨询、客户委托与案件进展</p>
       <el-button size="small" :loading="overviewLoading || consultLoading" @click="refresh">刷新工作台</el-button>
     </div>
     <el-alert v-if="overviewError" :title="overviewError" type="warning" :closable="false" show-icon />
@@ -19,12 +19,13 @@
           <template #header>
             <strong>法律咨询</strong>
             <el-radio-group v-model="consultTab" size="small" style="margin-left:12px" @change="watchTab">
-              <el-radio-button label="pending">公共待回复</el-radio-button>
-              <el-radio-button label="mine">我的咨询</el-radio-button>
+              <el-radio-button value="pending">公共待回复</el-radio-button>
+              <el-radio-button value="mine">我的咨询</el-radio-button>
             </el-radio-group>
           </template>
           <div v-loading="consultLoading">
-          <el-alert v-if="consultError" :title="consultError" type="error" :closable="false" />
+          <p v-if="needsApproval" class="fzt-sub">律师资料通过审核后可接收咨询及委托。<router-link to="/lawyer/profile">查看审核状态</router-link></p>
+          <el-alert v-else-if="consultError" :title="consultError" type="error" :closable="false" />
           <div v-else-if="!consultLoading && consultList.length === 0" style="color:#999;padding:20px 0;text-align:center">暂无咨询</div>
           <div v-for="item in consultList" :key="item.id" class="consult-item">
             <p><strong>{{ item.title }}</strong>
@@ -44,13 +45,14 @@
       </el-col>
       <el-col :xs="24" :sm="8">
         <el-card>
-          <template #header><strong>AI 智能工具</strong></template>
+          <template #header><strong>办案工具</strong></template>
           <div class="tool-actions">
-          <el-button style="width:100%;margin-bottom:12px" @click="$router.push('/lawyer/templates')">AI 文书生成</el-button>
+          <el-button style="width:100%;margin-bottom:12px" @click="$router.push('/lawyer/templates')">文书起草</el-button>
           <el-button style="width:100%;margin-bottom:12px" @click="$router.push('/cases')">案例检索</el-button>
           <el-button style="width:100%;margin-bottom:12px" @click="$router.push('/lawyer/cases')">案件管理</el-button>
           <el-button style="width:100%;margin-bottom:12px" @click="$router.push('/lawyer/clients')">客户管理</el-button>
           <el-button style="width:100%;margin-bottom:12px" @click="$router.push('/lawyer/team')">团队管理</el-button>
+          <el-button style="width:100%;margin-bottom:12px" @click="$router.push('/lawyer/entrustments')">收到的委托</el-button>
           <el-button style="width:100%" @click="$router.push('/lawyer/profile')">律师资料管理</el-button>
           </div>
         </el-card>
@@ -108,10 +110,11 @@
 <script setup>
 import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
-import { consultationApi } from '@/api'
+import { consultationApi, userApi } from '@/api'
 import { useUserStore } from '@/store/user'
 
 const userStore = useUserStore()
+const needsApproval = ref(false)
 const consultTab = ref('pending')
 const consultList = ref([])
 const consultTotal = ref(0)
@@ -182,6 +185,12 @@ async function loadConsultations() {
   if (!owner) { consultError.value = '登录信息不完整，请重新登录'; consultLoading.value = false; return }
   consultLoading.value = true
   try {
+    if (userStore.userType === 'LAWYER') {
+      const info = await userApi.lawyer(owner)
+      if (!active || version !== consultVersion || currentScope !== scope.value) return
+      needsApproval.value = info?.status !== 1
+      if (needsApproval.value) return
+    }
     const params = { page: consultPage.value, size: 10 }
     const data = consultTab.value === 'pending'
       ? await consultationApi.pending(params) : await consultationApi.lawyer(owner, params)
@@ -215,6 +224,7 @@ watch(() => scope.value, () => {
   answerContent.value = ''
   answerSubmitting.value = false
   consultPage.value = 1
+  needsApproval.value = false
   consultTab.value = 'pending'
   return refresh()
 }, { immediate: true })
@@ -239,7 +249,8 @@ async function handleView(item) {
   detailItem.value = null
   detailDialog.value = false
   try {
-    const data = await consultationApi.getById(item.id)
+    const data = item.status === 0 && item.consultationType === 'LAWYER' && item.question
+      ? item : await consultationApi.getById(item.id)
     if (!active || version !== detailVersion || currentScope !== scope.value) return
     detailItem.value = data
     detailDialog.value = true

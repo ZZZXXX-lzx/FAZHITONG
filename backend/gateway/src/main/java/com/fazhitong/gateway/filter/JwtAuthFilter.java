@@ -1,81 +1,70 @@
 package com.fazhitong.gateway.filter;
 
 import com.fazhitong.common.utils.JwtUtils;
-import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtException;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
-import java.util.List;
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
 
 @Component
 public class JwtAuthFilter implements GlobalFilter, Ordered {
-
-    /** 免登录接口 */
-    private static final List<String> AUTH_WHITE_LIST = List.of(
-            "/api/auth/login",
-            "/api/auth/register"
-    );
-
-    /** 公开只读内容：知识库、案例、文书模板、律师大厅、评价 */
-    private static final List<String> PUBLIC_GET_PREFIXES = List.of(
-            "/api/case/",
-            "/api/document/",
+    private static final Set<String> PUBLIC_READS = Set.of(
+            "/api/document/categories", "/api/document/templates",
             "/api/consultation/lawyer-service/lawyers",
-            "/api/consultation/lawyer-service/prices",
-            "/api/user/review/",
-            "/api/user/system-config"
+            "/api/user/review/list", "/api/user/review/summary", "/api/user/system-config"
     );
+    private final JwtUtils tokens;
+
+    public JwtAuthFilter(JwtUtils tokens) {
+        this.tokens = tokens;
+    }
+
+    static boolean isPublic(HttpMethod method, String path) {
+        if (HttpMethod.OPTIONS.equals(method)) return true;
+        if (HttpMethod.POST.equals(method)) {
+            return path.equals("/api/auth/login") || path.equals("/api/auth/register");
+        }
+        // 业务服务在实际匹配到的处理方法上再次检查权限。
+        return HttpMethod.GET.equals(method) && (PUBLIC_READS.contains(path)
+                || path.matches("/api/document/templates/[0-9]+")
+                || path.matches("/api/consultation/lawyer-service/prices/[0-9]+")
+                || path.matches("/api/case/(stats|search|[0-9]+|kg/(domains|graph|related))")
+                || path.matches("/api/case/knowledge/(categories|articles(/[0-9]+)?)")
+                || path.matches("/api/case/regulation/(search|resolve|[0-9]+(/(detail|articles))?)"));
+    }
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         ServerHttpRequest request = exchange.getRequest();
-        String path = request.getURI().getPath();
-        HttpMethod method = request.getMethod();
-
-        // CORS 预检直接放行
-        if (HttpMethod.OPTIONS.equals(method)) {
-            return chain.filter(exchange);
+        if (!isPublic(request.getMethod(), request.getURI().getPath())) {
+            try {
+                tokens.authenticate(request.getHeaders().getFirst(HttpHeaders.AUTHORIZATION));
+            } catch (JwtException | IllegalArgumentException e) {
+                var response = exchange.getResponse();
+                response.setStatusCode(HttpStatus.UNAUTHORIZED);
+                response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+                byte[] body = "{\"code\":401,\"msg\":\"请先登录\",\"data\":null}".getBytes(StandardCharsets.UTF_8);
+                return response.writeWith(Mono.just(response.bufferFactory().wrap(body)));
+            }
         }
-
-        // 免登录接口放行
-        if (AUTH_WHITE_LIST.stream().anyMatch(path::startsWith)) {
-            return chain.filter(exchange);
-        }
-
-        // 公开只读接口放行（仅 GET）
-        if (HttpMethod.GET.equals(method)
-                && PUBLIC_GET_PREFIXES.stream().anyMatch(path::startsWith)) {
-            return chain.filter(exchange);
-        }
-
-        // 其余接口校验 JWT
-        String authHeader = request.getHeaders().getFirst("Authorization");
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            return unauthorized(exchange);
-        }
-        try {
-            Claims claims = JwtUtils.parse(authHeader.substring(7));
-            ServerHttpRequest mutated = request.mutate()
-                    .header("X-User-Id", String.valueOf(claims.get("userId")))
-                    .header("X-User-Type", String.valueOf(claims.get("role")))
-                    .header("X-Username", String.valueOf(claims.get("username")))
-                    .build();
-            return chain.filter(exchange.mutate().request(mutated).build());
-        } catch (Exception e) {
-            return unauthorized(exchange);
-        }
-    }
-
-    private Mono<Void> unauthorized(ServerWebExchange exchange) {
-        exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
-        return exchange.getResponse().setComplete();
+        ServerHttpRequest clean = request.mutate().headers(headers -> {
+            headers.remove("X-User-Id");
+            headers.remove("X-User-Type");
+            headers.remove("X-Username");
+        }).build();
+        exchange.getResponse().getHeaders().setCacheControl("no-store");
+        return chain.filter(exchange.mutate().request(clean).build());
     }
 
     @Override

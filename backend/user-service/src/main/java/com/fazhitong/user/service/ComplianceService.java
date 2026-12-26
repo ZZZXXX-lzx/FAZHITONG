@@ -1,5 +1,6 @@
 package com.fazhitong.user.service;
 
+import org.springframework.transaction.annotation.Transactional;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fazhitong.common.exception.BusinessException;
 import com.fazhitong.user.entity.ComplianceAnswer;
@@ -8,7 +9,7 @@ import com.fazhitong.user.entity.ComplianceReport;
 import com.fazhitong.user.mapper.ComplianceAnswerMapper;
 import com.fazhitong.user.mapper.ComplianceQuestionMapper;
 import com.fazhitong.user.mapper.ComplianceReportMapper;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -98,14 +99,26 @@ public class ComplianceService {
     /**
      * 保存答案。submit=false 存草稿，submit=true 触发评分并生成报告。
      */
-    public Map<String, Object> submitAnswers(Long enterpriseId, List<Map<String, String>> answers, boolean submit) {
+    public record Answer(Long questionId, String answer) {}
+
+    @Transactional
+    public Map<String, Object> submitAnswers(Long enterpriseId, List<Answer> answers, boolean submit) {
         if (enterpriseId == null) {
             throw new BusinessException("企业信息缺失");
         }
+        if (answers == null || answers.isEmpty()) throw new BusinessException("请先选择答案");
+        Set<Long> questionIds = questionMapper.selectList(new LambdaQueryWrapper<ComplianceQuestion>()
+                .select(ComplianceQuestion::getId).eq(ComplianceQuestion::getStatus, 1))
+                .stream().map(ComplianceQuestion::getId).collect(Collectors.toSet());
+        if (submit && (answers.size() != questionIds.size() || answers.stream()
+                .noneMatch(a -> a != null && !"NA".equals(a.answer())))) {
+            throw new BusinessException("请完成全部题目并至少选择一项适用问题");
+        }
         int targetStatus = submit ? 1 : 0;
-        for (Map<String, String> item : answers) {
-            Long questionId = Long.valueOf(item.get("questionId"));
-            String answer = item.get("answer");
+        for (Answer item : answers) {
+            if (item == null || !questionIds.remove(item.questionId())) throw new BusinessException("题目已变更或重复");
+            Long questionId = item.questionId();
+            String answer = item.answer();
             if (!"YES".equals(answer) && !"NO".equals(answer) && !"NA".equals(answer)) {
                 throw new BusinessException("非法的答案选项");
             }
@@ -160,11 +173,11 @@ public class ComplianceService {
             String domain = q.getDomain() == null ? "LABOR" : q.getDomain();
             int weight = q.getWeight() == null ? 5 : q.getWeight();
             String ans = answerMap.get(q.getId());
-            int[] agg = domainAgg.computeIfAbsent(domain, k -> new int[2]);
             if ("NA".equals(ans)) {
                 // 不适用不计入分母
                 continue;
             }
+            int[] agg = domainAgg.computeIfAbsent(domain, k -> new int[2]);
             agg[1] += weight;
             if ("YES".equals(ans)) {
                 agg[0] += weight;
@@ -217,18 +230,13 @@ public class ComplianceService {
         report.put("highRiskItems", highRiskItems);
         report.put("suggestions", suggestions);
 
-        // 落库
-        try {
-            ComplianceReport cr = new ComplianceReport();
-            cr.setEnterpriseId(enterpriseId);
-            cr.setReportType("QUESTIONNAIRE");
-            cr.setScore(totalScore);
-            cr.setReportData(objectMapper.writeValueAsString(report));
-            cr.setStatus(1);
-            reportMapper.insert(cr);
-        } catch (Exception ignored) {
-            // 落库失败不影响返回报告
-        }
+        ComplianceReport cr = new ComplianceReport();
+        cr.setEnterpriseId(enterpriseId);
+        cr.setReportType("QUESTIONNAIRE");
+        cr.setScore(totalScore);
+        cr.setReportData(objectMapper.writeValueAsString(report));
+        cr.setStatus(1);
+        reportMapper.insert(cr);
         return report;
     }
 
@@ -240,10 +248,10 @@ public class ComplianceService {
                 new LambdaQueryWrapper<ComplianceReport>()
                         .eq(ComplianceReport::getEnterpriseId, enterpriseId)
                         .eq(ComplianceReport::getStatus, 1)
-                        .orderByDesc(ComplianceReport::getCreateTime)
+                        .orderByDesc(ComplianceReport::getId)
                         .last("LIMIT 1"));
         if (report == null) {
-            throw new BusinessException("暂无合规报告");
+            return null;
         }
         try {
             Map<String, Object> data = objectMapper.readValue(report.getReportData(), Map.class);

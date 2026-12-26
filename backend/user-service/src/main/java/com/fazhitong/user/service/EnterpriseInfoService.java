@@ -1,5 +1,7 @@
 package com.fazhitong.user.service;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import org.springframework.transaction.annotation.Transactional;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fazhitong.common.dto.PageParam;
@@ -20,36 +22,44 @@ public class EnterpriseInfoService {
     private final EnterpriseInfoMapper enterpriseInfoMapper;
 
     public EnterpriseInfo getByUserId(Long userId) {
-        EnterpriseInfo info = enterpriseInfoMapper.selectOne(
-                new LambdaQueryWrapper<EnterpriseInfo>().eq(EnterpriseInfo::getUserId, userId));
-        if (info == null) {
-            throw new BusinessException("企业信息不存在");
-        }
-        return info;
+        return enterpriseInfoMapper.selectOne(new LambdaQueryWrapper<EnterpriseInfo>()
+                .eq(EnterpriseInfo::getUserId, userId));
     }
 
+    @Transactional
     public EnterpriseInfo submit(EnterpriseInfo info) {
-        EnterpriseInfo existing = enterpriseInfoMapper.selectOne(
-                new LambdaQueryWrapper<EnterpriseInfo>().eq(EnterpriseInfo::getUserId, info.getUserId()));
-        if (existing != null) {
-            info.setId(existing.getId());
-            info.setStatus(0);
-            enterpriseInfoMapper.updateById(info);
-        } else {
-            info.setStatus(0);
+        EnterpriseInfo existing = getByUserId(info.getUserId());
+        info.setStatus(0);
+        if (existing == null) {
+            info.setId(null);
+            info.setRevision(1);
             enterpriseInfoMapper.insert(info);
+        } else {
+            if (info.getRevision() != null && !info.getRevision().equals(existing.getRevision())) {
+                throw new BusinessException(409, "资料已变更，请刷新页面后再提交");
+            }
+            info.setId(existing.getId());
+            info.setRevision(existing.getRevision() + 1);
+            int changed = enterpriseInfoMapper.update(info, new LambdaUpdateWrapper<EnterpriseInfo>()
+                    .eq(EnterpriseInfo::getId, existing.getId())
+                    .eq(EnterpriseInfo::getRevision, existing.getRevision()));
+            if (changed != 1) throw new BusinessException(409, "资料已变更，请刷新页面后再提交");
         }
-        return info;
+        return enterpriseInfoMapper.selectById(info.getId());
     }
 
-    public EnterpriseInfo audit(Long id, int status) {
+    @Transactional
+    public EnterpriseInfo audit(Long id, int status, Integer revision) {
+        if (status != 1 && status != -1) throw new BusinessException("请选择通过或驳回");
         EnterpriseInfo info = enterpriseInfoMapper.selectById(id);
-        if (info == null) {
-            throw new BusinessException("企业信息不存在");
-        }
-        info.setStatus(status);
-        enterpriseInfoMapper.updateById(info);
-        return info;
+        if (info == null) throw new BusinessException(404, "企业资料不存在");
+        int changed = enterpriseInfoMapper.update(null, new LambdaUpdateWrapper<EnterpriseInfo>()
+                .eq(EnterpriseInfo::getId, id)
+                .eq(EnterpriseInfo::getStatus, 0)
+                .eq(EnterpriseInfo::getRevision, revision == null ? info.getRevision() : revision)
+                .set(EnterpriseInfo::getStatus, status));
+        if (changed != 1) throw new BusinessException(409, "资料已变更或已审核，请刷新后核对");
+        return enterpriseInfoMapper.selectById(id);
     }
 
     public PageResult<EnterpriseInfo> list(Integer status, PageParam pageParam) {
@@ -57,7 +67,7 @@ public class EnterpriseInfoService {
         if (status != null) {
             wrapper.eq(EnterpriseInfo::getStatus, status);
         }
-        wrapper.orderByDesc(EnterpriseInfo::getCreateTime);
+        wrapper.orderByDesc(EnterpriseInfo::getCreateTime).orderByDesc(EnterpriseInfo::getId);
         Page<EnterpriseInfo> page = enterpriseInfoMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());

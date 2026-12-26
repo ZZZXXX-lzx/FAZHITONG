@@ -146,7 +146,7 @@
               :on-remove="() => (importFile = null)"
               style="width:100%"
             >
-              <el-icon style="font-size:40px;color:#c0c4cc"><upload-filled /></el-icon>
+              <el-icon style="font-size:40px;color:#c0c4cc"><UploadFilled /></el-icon>
               <div>拖拽文件到此处，或点击选择</div>
               <div class="el-upload__tip" slot="tip" style="font-size:12px">支持 .xlsx / .xls / .csv，每行一条（或一段全文），同一法规名称自动合并。</div>
             </el-upload>
@@ -176,6 +176,7 @@
 </template>
 
 <script setup>
+import { UploadFilled } from '@element-plus/icons-vue'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { regulationApi } from '@/api'

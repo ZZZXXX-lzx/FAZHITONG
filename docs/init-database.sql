@@ -420,6 +420,4 @@ INSERT INTO `knowledge_article` (`category_id`, `title`, `summary`, `content`, `
 (7, '商标侵权的认定标准', '商标侵权的构成要件和救济方式', '商标侵权行为包括：未经商标注册人许可在同一种或类似商品上使用相同或近似商标、销售侵犯注册商标专用权的商品等。权利人可要求停止侵权、赔偿损失。', '商标,知识产权,侵权', '法智通'),
 (8, '刑事拘留的最长期限', '刑事诉讼中拘留期限的法律规定', '公安机关对被拘留的人，认为需要逮捕的，应当在拘留后三日内提请检察院审查批准。特殊情况下可以延长一至四日。对流窜作案、多次作案、结伙作案的重大嫌疑分子可以延长至三十日。', '刑事拘留,刑诉法,期限', '法智通');
 
--- 管理员账号 (密码: admin123, BCrypt加密)
-INSERT INTO `user` (`account`, `password`, `nickname`, `user_type`, `status`) VALUES
-('admin', '$2a$10$bHXcLAjYcwXJt3yjXE9DhOddWnRTUuoPbiUpIfhuVM0lN6UcwvAsS', '系统管理员', 'ADMIN', 1);
+-- 初始管理员由 auth-service 按 ADMIN_INITIAL_PASSWORD 配置创建。

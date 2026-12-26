@@ -1,37 +1,39 @@
 <template>
   <div class="investment-manage">
+    <router-link to="/enterprise">‹ 企业工作台</router-link>
     <div class="page-header">
       <h2>投融资管理</h2>
       <p>企业融资轮次 · 对外投资台账</p>
     </div>
 
     <el-row :gutter="16" style="margin-bottom:16px">
-      <el-col :xs="12" :sm="6"><el-card shadow="never"><div class="stat"><span class="num">{{ summary.financingAmount }}</span><span class="lbl">累计融资（万元）</span></div></el-card></el-col>
-      <el-col :xs="12" :sm="6"><el-card shadow="never"><div class="stat"><span class="num">{{ summary.financingCount }}</span><span class="lbl">融资轮次</span></div></el-card></el-col>
-      <el-col :xs="12" :sm="6"><el-card shadow="never"><div class="stat"><span class="num">{{ summary.investmentAmount }}</span><span class="lbl">对外投资（万元）</span></div></el-card></el-col>
-      <el-col :xs="12" :sm="6"><el-card shadow="never"><div class="stat"><span class="num">{{ summary.investmentCount }}</span><span class="lbl">投资笔数</span></div></el-card></el-col>
+      <el-col :xs="12" :sm="6"><el-card shadow="never"><div class="stat"><span class="num">{{ summary.financingAmount ?? '—' }}</span><span class="lbl">已完成融资（万元）</span></div></el-card></el-col>
+      <el-col :xs="12" :sm="6"><el-card shadow="never"><div class="stat"><span class="num">{{ summary.financingCount ?? '—' }}</span><span class="lbl">融资轮次</span></div></el-card></el-col>
+      <el-col :xs="12" :sm="6"><el-card shadow="never"><div class="stat"><span class="num">{{ summary.investmentAmount ?? '—' }}</span><span class="lbl">已完成投资（万元）</span></div></el-card></el-col>
+      <el-col :xs="12" :sm="6"><el-card shadow="never"><div class="stat"><span class="num">{{ summary.investmentCount ?? '—' }}</span><span class="lbl">投资笔数</span></div></el-card></el-col>
     </el-row>
 
     <el-card>
       <template #header>
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+          <div class="ledger-filter">
             <strong>投融资台账</strong>
-            <el-select v-model="filterType" placeholder="类型" clearable style="width:140px;margin-left:12px" @change="load">
+            <el-select v-model="filterType" placeholder="类型" clearable style="width:140px;margin-left:12px" @change="load(1)">
               <el-option label="融资" value="FINANCING" />
               <el-option label="对外投资" value="INVESTMENT" />
             </el-select>
-            <el-select v-model="filterStatus" placeholder="状态" clearable style="width:140px;margin-left:12px" @change="load">
+            <el-select v-model="filterStatus" placeholder="状态" clearable style="width:140px;margin-left:12px" @change="load(1)">
               <el-option label="计划中" value="PLANNED" />
               <el-option label="进行中" value="IN_PROGRESS" />
               <el-option label="已完成" value="COMPLETED" />
               <el-option label="已终止" value="TERMINATED" />
             </el-select>
           </div>
-          <el-button type="primary" @click="showCreate = true">新增记录</el-button>
+          <el-button type="primary" @click="resetForm(); showCreate = true">新增记录</el-button>
         </div>
       </template>
 
+      <el-alert v-if="failed" type="error" :closable="false">记录加载失败 <el-button link type="primary" @click="load()">重试</el-button></el-alert>
       <el-table :data="records" stripe v-loading="loading">
         <el-table-column label="类型" width="100">
           <template #default="{ row }">{{ typeText(row.type) }}</template>
@@ -62,15 +64,17 @@
           </template>
         </el-table-column>
       </el-table>
+      <el-pagination v-if="total > pageSize" background layout="total, prev, pager, next" :pager-count="5"
+        :total="total" :current-page="page" :page-size="pageSize" @current-change="load" style="margin-top: 16px" />
     </el-card>
 
     <!-- 新增/编辑 -->
     <el-dialog v-model="showCreate" :title="editingId ? '编辑投融资记录' : '新增投融资记录'" width="560px">
-      <el-form :model="form" label-width="100px">
+      <el-form :model="form" label-position="top">
         <el-form-item label="类型">
           <el-radio-group v-model="form.type">
-            <el-radio-button label="FINANCING">融资</el-radio-button>
-            <el-radio-button label="INVESTMENT">对外投资</el-radio-button>
+            <el-radio-button value="FINANCING">融资</el-radio-button>
+            <el-radio-button value="INVESTMENT">对外投资</el-radio-button>
           </el-radio-group>
         </el-form-item>
         <el-form-item label="轮次">
@@ -102,14 +106,11 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useLedger, ledgerDate } from '../useLedger'
 import { contractApi } from '@/api'
-import { useUserStore } from '@/store/user'
 
-const userStore = useUserStore()
-const records = ref([])
-const loading = ref(false)
 const filterType = ref('')
 const filterStatus = ref('')
 const showCreate = ref(false)
@@ -119,29 +120,6 @@ const editingId = ref(null)
 const rounds = ['天使轮', 'Pre-A', 'A轮', 'B轮', 'C轮', 'D轮', '战略投资', '其他']
 const form = reactive({ type: 'FINANCING', round: '', investor: '', amount: null, valuation: null, equityRatio: null, investDate: '', status: 'PLANNED', remark: '' })
 
-const summary = computed(() => {
-  let financingAmount = 0, financingCount = 0, investmentAmount = 0, investmentCount = 0
-  for (const r of records.value) {
-    const amt = Number(r.amount) || 0
-    if (r.type === 'INVESTMENT') {
-      investmentAmount += amt
-      investmentCount++
-    } else {
-      financingAmount += amt
-      financingCount++
-    }
-  }
-  return {
-    financingAmount: financingAmount.toFixed(2),
-    financingCount,
-    investmentAmount: investmentAmount.toFixed(2),
-    investmentCount,
-  }
-})
-
-function enterpriseId() {
-  return userStore.userInfo?.enterpriseId || 1
-}
 function typeText(t) {
   return { FINANCING: '融资', INVESTMENT: '对外投资' }[t] || t
 }
@@ -155,19 +133,10 @@ function fmt(v) {
   return v != null ? Number(v).toFixed(2) : '-'
 }
 
-onMounted(load)
-
-async function load() {
-  loading.value = true
-  try {
-    const data = await contractApi.investmentList({ enterpriseId: enterpriseId(), type: filterType.value || undefined, status: filterStatus.value || undefined, page: 1, size: 100 })
-    records.value = data.list || []
-  } catch {
-    ElMessage.error('加载失败')
-  } finally {
-    loading.value = false
-  }
-}
+const { records, loading, failed, page, pageSize, total, summary, load } = useLedger(
+  contractApi.investmentList,
+  () => ({ type: filterType.value || undefined, status: filterStatus.value || undefined }), true,
+)
 
 function openEdit(row) {
   editingId.value = row.id
@@ -189,9 +158,10 @@ async function save() {
     ElMessage.warning('请至少填写投资方或轮次')
     return
   }
+  if (saving.value) return
   saving.value = true
   try {
-    const payload = { ...form, enterpriseId: enterpriseId() }
+    const payload = { ...form, investDate: ledgerDate(form.investDate) }
     if (editingId.value) {
       await contractApi.investmentUpdate({ ...payload, id: editingId.value })
     } else {
@@ -209,7 +179,7 @@ async function save() {
 }
 
 async function remove(row) {
-  await ElMessageBox.confirm('确认删除该投融资记录？', '提示', { type: 'warning' })
+  if (!await ElMessageBox.confirm('确认删除该投融资记录？', '提示', { type: 'warning' }).then(() => true, () => false)) return
   try {
     await contractApi.investmentDelete(row.id)
     ElMessage.success('删除成功')
@@ -221,11 +191,19 @@ async function remove(row) {
 </script>
 
 <style scoped>
+.ledger-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.page-header { margin-top: 12px; }
+.el-row .el-col { margin-bottom: 10px; }
+@media(max-width: 620px) {
+  .ledger-filter :deep(.el-select) { margin-left: 0 !important; }
+  .ledger-filter strong { flex-basis: 100%; }
+}
+
 .investment-manage { max-width: 1200px; margin: 0 auto; padding: 32px 20px; }
 .page-header { margin-bottom: 24px; }
 .page-header h2 { font-size: 24px; }
 .page-header p { color: #666; margin-top: 4px; }
 .stat { text-align: center; }
-.stat .num { font-size: 22px; font-weight: 700; color: #1a56db; display: block; }
+.stat .num { font-size: 22px; font-weight: 700; color: var(--green); display: block; }
 .stat .lbl { font-size: 12px; color: #999; margin-top: 4px; display: block; }
 </style>

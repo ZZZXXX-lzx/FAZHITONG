@@ -1,8 +1,9 @@
 <template>
-  <router-view />
+  <el-config-provider :locale="zhCn">
+    <router-view :key="$route.name === 'Register' ? 'register' : 'main'" />
+  </el-config-provider>
 </template>
 
-<style>
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-</style>
+<script setup>
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
+</script>

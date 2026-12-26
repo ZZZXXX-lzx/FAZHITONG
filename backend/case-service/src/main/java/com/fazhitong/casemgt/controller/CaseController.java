@@ -1,5 +1,6 @@
 package com.fazhitong.casemgt.controller;
 
+import com.fazhitong.common.security.Access;
 import com.fazhitong.common.dto.ApiResult;
 import com.fazhitong.common.dto.PageParam;
 import com.fazhitong.common.dto.PageResult;
@@ -10,6 +11,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
+@Access(Access.Level.PUBLIC)
 @RestController
 @RequestMapping("/case")
 @RequiredArgsConstructor
@@ -35,9 +37,14 @@ public class CaseController {
                 caseService.search(keyword, causeName, courtName, caseYear, lawArticle, courtLevel, pageParam));
     }
 
+    @Access(Access.Level.AUTHENTICATED)
+    @PostMapping("/{id}/analysis")
+    public ApiResult<Map<String, String>> analyze(@PathVariable Long id) {
+        return ApiResult.success(caseService.analyze(id));
+    }
+
     @GetMapping("/{id}")
     public ApiResult<CaseGovernment> getById(@PathVariable Long id) {
         return ApiResult.success(caseService.getById(id));
     }
 }
-

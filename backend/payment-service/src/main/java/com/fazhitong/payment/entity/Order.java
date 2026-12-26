@@ -13,6 +13,7 @@ public class Order {
     private Long userId;
     private String orderNo;
     private String orderType;
+    private String memberPlan;
     private BigDecimal amount;
     private Integer status;
     @TableField(fill = FieldFill.INSERT)
