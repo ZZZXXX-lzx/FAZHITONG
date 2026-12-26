@@ -2,7 +2,8 @@
   <section class="saved-searches" aria-label="常用检索">
     <div class="saved-header">
       <strong>常用检索</strong>
-      <span class="saved-hint">仅保存在当前浏览器，按登录账号区分</span>
+      <router-link v-if="account" to="/research">研究资料夹 ›</router-link>
+      <span class="saved-hint">本机保存的条件按登录账号区分</span>
       <el-button v-if="account" size="small" :disabled="!canSave || prompting" @click="saveCurrent">保存已提交条件</el-button>
       <router-link v-else :to="{ path: '/login', query: { redirect: $route.fullPath } }">登录后保存常用检索</router-link>
     </div>
@@ -14,6 +15,8 @@
       </div>
     </div>
     <p v-else-if="account && !storageError" class="saved-hint">提交筛选条件后保存，下次点击名称即可重新检索。</p>
+    <AccountSearches v-if="account" :key="userStore.token + ':' + account + ':' + kind"
+      :kind="kind" :fields="fields" :filters="filters" :local-items="items" @apply="emit('apply', $event)" />
   </section>
 </template>
 
@@ -21,6 +24,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useUserStore } from '@/store/user'
+import AccountSearches from './AccountSearches.vue'
 import { readSearchState } from '@/utils/searchQuery'
 import { savedSearchKey, readSavedSearches, saveSearch, removeSavedSearch } from '@/utils/savedSearches'
 
@@ -119,7 +123,7 @@ onBeforeUnmount(() => window.removeEventListener('storage', onStorage))
 .saved-header, .saved-list, .saved-item { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .saved-header strong { color: #303133; }
 .saved-header a { color: var(--green); font-size: 13px; }
-.saved-hint { color: #909399; font-size: 12px; line-height: 1.6; }
+.saved-hint { color: var(--muted); font-size: 12px; line-height: 1.6; }
 .saved-list { margin-top: 12px; }
 .saved-item { gap: 2px; max-width: 100%; }
 .saved-item :deep(.el-button:first-child) { max-width: 260px; }

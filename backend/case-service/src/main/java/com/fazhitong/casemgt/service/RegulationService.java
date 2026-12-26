@@ -3,6 +3,8 @@ package com.fazhitong.casemgt.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.fazhitong.common.exception.BusinessException;
 import com.fazhitong.casemgt.entity.Regulation;
 import com.fazhitong.casemgt.entity.RegulationArticle;
 import com.fazhitong.casemgt.mapper.RegulationArticleMapper;
@@ -296,38 +298,90 @@ public class RegulationService {
     public Regulation create(Regulation regulation) {
         regulation.setSourceUrl(RegulationSourceUrl.normalize(regulation.getSourceUrl()));
         if (regulation.getStatus() == null) regulation.setStatus("");
-        // 只保存法规主表信息，新建后由专门接口追加条文
         regulation.setId(null);
+        regulation.setRevision(1);
         regulationMapper.insert(regulation);
         return regulation;
     }
 
-    public Regulation update(Regulation regulation) {
-        // Omitted fields stay null (MyBatis skips them); an explicit empty string clears the link.
-        regulation.setSourceUrl(RegulationSourceUrl.normalize(regulation.getSourceUrl()));
-        regulationMapper.updateById(regulation);
-        return regulation;
+    private BusinessException changed() {
+        return new BusinessException(409, "法规或条文已变更，请刷新后重试");
+    }
+
+    private void requireRevision(Integer revision) {
+        if (revision == null || revision < 1) throw new BusinessException(400, "请从最新的法规列表重新打开记录");
     }
 
     @Transactional
-    public void delete(Long id) {
+    public Regulation update(Regulation regulation) {
+        requireRevision(regulation.getRevision());
+        if (regulation.getId() == null) throw new BusinessException(400, "缺少法规编号");
+        // Omitted fields stay null (MyBatis skips them); an explicit empty string clears the link.
+        regulation.setSourceUrl(RegulationSourceUrl.normalize(regulation.getSourceUrl()));
+        regulation.setCreateTime(null);
+        int rows = regulationMapper.update(regulation, new LambdaUpdateWrapper<Regulation>()
+                .eq(Regulation::getId, regulation.getId()).eq(Regulation::getRevision, regulation.getRevision())
+                .setSql("revision=revision+1"));
+        if (rows != 1) throw changed();
+        return regulationMapper.selectById(regulation.getId());
+    }
+
+    @Transactional
+    public void delete(Long id, Integer revision) {
+        requireRevision(revision);
+        if (regulationMapper.selectOne(new LambdaQueryWrapper<Regulation>()
+                .select(Regulation::getId).eq(Regulation::getId, id).eq(Regulation::getRevision, revision)
+                .last("FOR UPDATE")) == null) throw changed();
         articleMapper.delete(new LambdaQueryWrapper<RegulationArticle>()
                 .eq(RegulationArticle::getRegulationId, id));
         regulationMapper.deleteById(id);
     }
 
-    public void createArticle(RegulationArticle article) {
-        article.setId(null);
-        articleMapper.insert(article);
+    // Always lock the parent first. Even a change to a child must invalidate a pending delete of the entire law.
+    private void touchParent(Long id) {
+        if (regulationMapper.update(null, new LambdaUpdateWrapper<Regulation>()
+                .eq(Regulation::getId, id).setSql("revision=revision+1")) != 1) {
+            throw new BusinessException(404, "法规不存在或已删除");
+        }
     }
 
-    public void updateArticle(RegulationArticle article) {
-        articleMapper.updateById(article);
+    private Long lockArticleParent(Long id) {
+        var current = articleMapper.selectById(id);
+        if (current == null) throw changed();
+        touchParent(current.getRegulationId());
+        return current.getRegulationId();
     }
 
     @Transactional
-    public void deleteArticle(Long articleId) {
-        articleMapper.deleteById(articleId);
+    public void createArticle(RegulationArticle article) {
+        touchParent(article.getRegulationId());
+        article.setId(null);
+        article.setRevision(1);
+        articleMapper.insert(article);
+    }
+
+    @Transactional
+    public void updateArticle(RegulationArticle article) {
+        requireRevision(article.getRevision());
+        Long parent = lockArticleParent(article.getId());
+        article.setRegulationId(parent);
+        article.setCreateTime(null);
+        if (articleMapper.update(article, new LambdaUpdateWrapper<RegulationArticle>()
+                .eq(RegulationArticle::getId, article.getId())
+                .eq(RegulationArticle::getRegulationId, parent)
+                .eq(RegulationArticle::getRevision, article.getRevision())
+                .setSql("revision=revision+1")) != 1) throw changed();
+        article.setRevision(article.getRevision() + 1);
+    }
+
+    @Transactional
+    public void deleteArticle(Long articleId, Integer revision) {
+        requireRevision(revision);
+        Long parent = lockArticleParent(articleId);
+        if (articleMapper.delete(new LambdaQueryWrapper<RegulationArticle>()
+                .eq(RegulationArticle::getId, articleId)
+                .eq(RegulationArticle::getRevision, revision)
+                .eq(RegulationArticle::getRegulationId, parent)) != 1) throw changed();
     }
 
     /** 批量导入法规，支持每条法规内嵌 articles 条文列表 */
@@ -340,10 +394,12 @@ public class RegulationService {
             List<RegulationArticle> articles = regulation.getArticles();
             regulation.setId(null);
             regulation.setArticles(null);
+            regulation.setRevision(1);
             regulationMapper.insert(regulation);
             if (articles != null) {
                 for (RegulationArticle article : articles) {
                     article.setId(null);
+                    article.setRevision(1);
                     article.setRegulationId(regulation.getId());
                     articleMapper.insert(article);
                 }
@@ -409,6 +465,7 @@ public class RegulationService {
                 result.setCreatedRegulations(result.getCreatedRegulations() + 1);
                 result.setProvisions(result.getProvisions() + articles.size());
             } else {
+                if (!articles.isEmpty()) touchParent(existing.getId());
                 for (RegulationArticle a : articles) {
                     a.setId(null);
                     a.setRegulationId(existing.getId());

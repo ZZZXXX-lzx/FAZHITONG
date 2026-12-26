@@ -19,6 +19,15 @@ test('只定位唯一的完整引用，不猜测缺失、重复或重叠的条�
   }
 })
 
+test('按浏览器换行定位签约条款，保留原文并拒绝换行格式不同的重复项', () => {
+  const original = '标题\r\n\r\n第三条\r\n交付。甲方  付款。\r\n签字'
+  const hit = locateQuote(original, '第三条\n交付。')
+  assert.equal(hit.quote, '第三条\r\n交付。')
+  assert.equal(hit.before + hit.quote + hit.after, original)
+  assert.equal(locateQuote(original, '甲方 付款'), null)
+  assert.equal(locateQuote('付款\r\n期限、付款\n期限', '付款\n期限'), null)
+})
+
 test('到期提醒包含今天及未来第 30 天，区分过期与未填日期', () => {
   assert.deepEqual([undefined, null, -1, 0, 1, 30, 31].map(expiresIn), ['', '', '已到期', '今天到期', '1 天后到期', '30 天后到期', ''])
 })

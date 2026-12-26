@@ -33,6 +33,12 @@ public class LawyerClientController {
         return ApiResult.success(clientService.list(lawyerId, keyword, pageParam));
     }
 
+    @GetMapping("/{id}")
+    public ApiResult<LawyerClientService.ClientLabel> label(@PathVariable Long id,
+            @RequestAttribute("authenticatedUserId") Long lawyerId) {
+        return ApiResult.success(clientService.label(id, lawyerId));
+    }
+
     @PutMapping
     public ApiResult<LawyerClient> update(@Valid @RequestBody LawyerClient c, @RequestAttribute("authenticatedUserId") Long lawyerId) {
         c.setLawyerId(lawyerId);

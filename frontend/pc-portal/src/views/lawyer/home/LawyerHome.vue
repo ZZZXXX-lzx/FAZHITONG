@@ -1,21 +1,23 @@
 <template>
   <div class="lawyer-home">
-    <div class="page-header">
-      <h2>律师工作台</h2>
-      <p>跟进咨询、客户委托与案件进展</p>
-      <el-button size="small" :loading="overviewLoading || consultLoading" @click="refresh">刷新工作台</el-button>
+    <div class="fzt-heading">
+      <div><h1>律师工作台</h1><p>跟进待办、文书、咨询与案件</p></div>
+      <el-button :loading="overviewLoading || consultLoading || panelsLoading" aria-label="刷新工作台" @click="refreshPanels">刷新</el-button>
     </div>
     <el-alert v-if="overviewError" :title="overviewError" type="warning" :closable="false" show-icon />
     <div class="stat-grid" v-loading="overviewLoading">
-      <el-card v-for="item in statCards" :key="item.label" shadow="hover" class="stat-card">
-        <div class="stat-num">{{ item.value ?? '—' }}</div>
-        <div class="stat-label">{{ item.label }}</div>
-        <el-button text type="primary" @click="$router.push(item.to)">查看</el-button>
-      </el-card>
+      <router-link v-for="item in statCards" :key="item.label" :to="item.to" class="stat-card fzt-panel">
+        <span>{{ item.label }}</span>
+        <strong>{{ item.value ?? '—' }}</strong>
+      </router-link>
+    </div>
+    <div v-if="lawyerId" :key="scope" class="work-row">
+      <LawyerTasks ref="taskPanel" />
+      <RecentDocuments ref="docPanel" />
     </div>
     <el-row :gutter="24">
       <el-col :xs="24" :sm="8">
-        <el-card>
+        <el-card shadow="never">
           <template #header>
             <strong>法律咨询</strong>
             <el-radio-group v-model="consultTab" size="small" style="margin-left:12px" @change="watchTab">
@@ -44,7 +46,7 @@
         </el-card>
       </el-col>
       <el-col :xs="24" :sm="8">
-        <el-card>
+        <el-card shadow="never">
           <template #header><strong>办案工具</strong></template>
           <div class="tool-actions">
           <el-button style="width:100%;margin-bottom:12px" @click="$router.push('/lawyer/templates')">文书起草</el-button>
@@ -58,14 +60,15 @@
         </el-card>
       </el-col>
       <el-col :xs="24" :sm="8">
-        <el-card>
+        <el-card shadow="never">
           <template #header><strong>最近建立的案件</strong></template>
           <div v-loading="overviewLoading">
             <p v-if="recentError" class="load-error">{{ recentError }}</p>
             <el-empty v-else-if="!overviewLoading && recentCases.length === 0" description="暂无案件" :image-size="60" />
             <div v-for="item in recentCases" :key="item.id" class="consult-item">
-              <el-button link type="primary" @click="$router.push({ path: '/lawyer/cases', query: { keyword: item.caseName } })">{{ item.caseName }}</el-button>
+              <router-link :to="{ name: 'CaseWorkspace', params: { id: item.id } }">{{ item.caseName }} · #{{ item.id }}</router-link>
               <p>{{ caseStatus(item.status) }} · {{ item.clientName || '未填写当事人' }}</p>
+              <p v-if="item.linkedClientName && item.linkedClientName !== item.clientName" class="fzt-sub">客户现名 · {{ item.linkedClientName }}</p>
               <p class="stat-label">{{ formatTime(item.createTime) }}</p>
             </div>
           </div>
@@ -112,8 +115,11 @@ import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import { consultationApi, userApi } from '@/api'
 import { useUserStore } from '@/store/user'
+import LawyerTasks from './LawyerTasks.vue'
+import RecentDocuments from './RecentDocuments.vue'
 
 const userStore = useUserStore()
+const taskPanel = ref(null), docPanel = ref(null), panelsLoading = ref(false)
 const needsApproval = ref(false)
 const consultTab = ref('pending')
 const consultList = ref([])
@@ -213,6 +219,12 @@ async function loadConsultations() {
 function watchTab() { consultPage.value = 1; return loadConsultations() }
 function changeConsultPage(page) { consultPage.value = page; return loadConsultations() }
 function refresh() { return Promise.allSettled([loadOverview(), loadConsultations()]) }
+async function refreshPanels() {
+  if (panelsLoading.value) return
+  panelsLoading.value = true
+  await Promise.allSettled([refresh(), taskPanel.value?.load(), docPanel.value?.load()])
+  panelsLoading.value = false
+}
 
 watch(() => scope.value, () => {
   detailVersion++
@@ -282,20 +294,28 @@ async function submitAnswer() {
 </script>
 
 <style scoped>
-.lawyer-home { max-width: 1200px; margin: 0 auto; padding: 32px 20px; }
-.page-header { margin-bottom: 24px; }
-.page-header h2 { font-size: 24px; }
-.page-header p { color: #666; }
-.consult-item { padding: 12px 0; border-bottom: 1px solid #f0f0f0; }
+.lawyer-home { width: min(1200px, calc(100% - 36px)); margin: 32px auto; }
+.work-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 24px; margin-bottom: 24px; }
+.consult-item { padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .consult-item:last-child { border-bottom: none; }
 .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 20px; }
-.stat-card { text-align: center; }
-.stat-num { font-size: 26px; font-weight: 700; }
-.stat-label { color: #999; font-size: 13px; margin-top: 6px; }
+.stat-card { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; padding: 15px 20px; color: var(--muted); }
+.stat-card:hover { border-color: var(--green); }
+.stat-card strong { font-size: 25px; color: var(--deep); }
+.stat-label { color: var(--muted); font-size: 13px; margin-top: 6px; }
+.lawyer-home :deep(.el-pagination) { flex-wrap: wrap; }
 .load-error { color: #b45309; font-size: 13px; }
 .tool-actions { display: grid; gap: 12px; }
 .tool-actions :deep(.el-button) { margin: 0 !important; }
+.consult-item .stat-label { font-size: 12px; }
+.fzt-sub a { white-space: nowrap; }
 @media (max-width: 768px) {
-  .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  .lawyer-home { margin-top: 20px; }
+  .work-row { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
+  .stat-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
+  .stat-card { padding: 10px 14px; font-size: 13px; }
+  .tool-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .tool-actions :deep(.el-button) { min-height: 36px; font-size: 13px; padding: 6px; }
+  .lawyer-home :deep(.el-col) { margin-bottom: 14px; }
 }
 </style>

@@ -9,6 +9,7 @@ import com.fazhitong.user.service.OperationLogService;
 import com.fazhitong.user.service.RolePermissionService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -23,6 +24,7 @@ public class RolePermissionController {
     private final RolePermissionService rolePermissionService;
     private final OperationLogService operationLogService;
 
+    @Transactional
     @PostMapping
     public ApiResult<Role> create(@RequestBody Role role,
             @RequestAttribute("currentUser") CurrentUser user,
@@ -33,6 +35,7 @@ public class RolePermissionController {
         return ApiResult.success(r);
     }
 
+    @Transactional
     @PutMapping
     public ApiResult<Role> update(@RequestBody Role role,
             @RequestAttribute("currentUser") CurrentUser user,
@@ -44,6 +47,7 @@ public class RolePermissionController {
         return ApiResult.success(r);
     }
 
+    @Transactional
     @DeleteMapping("/{id}")
     public ApiResult<Void> delete(@PathVariable Long id,
             @RequestAttribute("currentUser") CurrentUser user,
@@ -64,6 +68,7 @@ public class RolePermissionController {
         return ApiResult.success(rolePermissionService.roleDetail(id));
     }
 
+    @Transactional
     @PutMapping("/{id}/permissions")
     public ApiResult<Void> assign(@PathVariable Long id, @RequestBody List<Long> permissionIds,
             @RequestAttribute("currentUser") CurrentUser user,

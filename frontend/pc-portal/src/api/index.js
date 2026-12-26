@@ -20,15 +20,22 @@ export const userApi = {
   systemConfig: () => request.get('/user/system-config'),
 }
 
+export const savedSearchApi = {
+  list: (kind) => request.get('/user/saved-searches', { params: { kind } }),
+  create: (data) => request.post('/user/saved-searches', data),
+  remove: (id) => request.delete('/user/saved-searches/' + id),
+}
+
 export const documentApi = {
   categories: () => request.get('/document/categories'),
   templates: (params) => request.get('/document/templates', { params }),
   getTemplate: (id) => request.get(`/document/templates/${id}`),
   generate: (params) => request.post('/document/generate', params.data, { params: { templateId: params.templateId } }),
-  records: (userId) => request.get('/document/records', { params: { userId } }),
+  records: (params) => request.get('/document/records/page', { params }),
+  record: (id) => request.get(`/document/records/${id}`),
   aiDraft: (type, description) => request.post('/document/ai-draft', { type, description }, { params: { includeSource: true } }),
   saveDraft: (payload) => request.post('/document/drafts', payload),
-  deleteRecord: (id, userId) => request.delete(`/document/records/${id}`, { params: { userId } }),
+  deleteRecord: (id) => request.delete(`/document/records/${id}`),
 }
 
 export const consultationApi = {
@@ -39,12 +46,19 @@ export const consultationApi = {
   pending: (params) => request.get('/consultation/pending', { params }),
   all: (params) => request.get('/consultation/all', { params }),
   getById: (id) => request.get(`/consultation/${id}`),
+  tasks: (params) => request.get('/consultation/tasks', { params }),
+  applyChecklist: (caseId, items) => request.post('/consultation/tasks/case/' + caseId + '/checklist', { items }),
+  createTask: (data) => request.post('/consultation/tasks', data),
+  editTask: ({ id, revision }, data) => request.put(`/consultation/tasks/${id}`, data, { params: { revision } }),
+  setTaskDone: ({ id, revision }, done) => request.put(`/consultation/tasks/${id}/done`, null, { params: { revision, done } }),
+  deleteTask: ({ id, revision }) => request.delete(`/consultation/tasks/${id}`, { params: { revision } }),
   caseList: (params) => request.get('/consultation/case/list', { params }),
   caseCreate: (data) => request.post('/consultation/case', data),
   caseUpdate: (data) => request.put('/consultation/case', data),
   caseTransition: (id, action) => request.post(`/consultation/case/${id}/transition`, null, { params: { action } }),
   caseDelete: (id) => request.delete(`/consultation/case/${id}`),
   caseStats: (lawyerId) => request.get('/consultation/case/stats', { params: { lawyerId } }),
+  clientById: (id) => request.get('/consultation/client/' + id),
   clientList: (params) => request.get('/consultation/client/list', { params }),
   clientCreate: (data) => request.post('/consultation/client', data),
   clientUpdate: (data) => request.put('/consultation/client', data),
@@ -53,6 +67,28 @@ export const consultationApi = {
   teamCreate: (data) => request.post('/consultation/team', data),
   teamUpdate: (data) => request.put('/consultation/team', data),
   teamDelete: (id) => request.delete(`/consultation/team/${id}`),
+}
+
+const matter = id => '/consultation/case/' + id + '/workspace'
+export const matterApi = {
+  overview: id => request.get(matter(id)),
+  activities: (id, params) => request.get(matter(id) + '/activities', { params }),
+  addNote: (id, content) => request.post(matter(id) + '/notes', { content }),
+  updateNote: (id, note, content) => request.put(matter(id) + '/notes/' + note.id, { content }, { params: { revision: note.revision } }),
+  deleteNote: (id, note) => request.delete(matter(id) + '/notes/' + note.id, { params: { revision: note.revision } }),
+  documents: (id, params) => request.get(matter(id) + '/documents', { params }),
+  link: (id, recordId) => request.post(matter(id) + '/documents/' + recordId),
+  unlink: (id, recordId) => request.delete(matter(id) + '/documents/' + recordId),
+}
+
+const plans = '/contract/enterprise/obligations'
+export const obligationApi = {
+  board: params => request.get(plans, { params }),
+  summary: () => request.get(plans + '/summary'),
+  history: (id, params) => request.get(plans + '/' + id + '/history', { params }),
+  create: (contract, data) => request.post(plans, data, { params: { contractId: contract.id, contractRevision: contract.revision } }),
+  edit: ({ id, revision }, data) => request.put(plans + '/' + id, data, { params: { revision } }),
+  transition: ({ id, revision }, data) => request.post(plans + '/' + id + '/transition', data, { params: { revision } }),
 }
 
 export const contractApi = {
@@ -71,6 +107,7 @@ export const contractApi = {
   latestReview: (id, revision) => request.get(`/contract/enterprise/${id}/versions/${revision}/review`),
   transition: (id, revision, action, signerName) => request.post(`/contract/enterprise/${id}/transition`, null, { params: { revision, action, signerName } }),
   expiring: (days = 30) => request.get('/contract/enterprise/expiring', { params: { days } }),
+  deadlines: (params) => request.get('/contract/enterprise/deadlines', { params }),
   ipList: (params) => request.get('/contract/ip/list', { params }),
   ipCreate: (data) => request.post('/contract/ip', data),
   ipUpdate: (data) => request.put('/contract/ip', data),
@@ -85,6 +122,20 @@ export const contractApi = {
   legalReviewUpdate: (data) => request.put('/contract/legal-review', data),
   legalReviewDelete: (id) => request.delete(`/contract/legal-review/${id}`),
   legalReviewReview: (id, data) => request.post(`/contract/legal-review/${id}/review`, data),
+}
+
+const library = '/case/research'
+export const researchApi = {
+  list: params => request.get(library, { params }),
+  folders: () => request.get(library + '/folders'),
+  find: params => request.get(library + '/find', { params }),
+  save: (params, body) => request.post(library, body, { params }),
+  edit: ({ id, revision }, body) => request.put(library + '/' + id, body, { params: { revision } }),
+  remove: ({ id, revision }) => request.delete(library + '/' + id, { params: { revision } }),
+  source: id => request.get(library + '/' + id + '/source'),
+  acknowledge: ({ id, revision }, stamp) => request.put(library + '/' + id + '/acknowledge', { stamp }, { params: { revision } }),
+  link: (id, caseId) => request.post(library + '/' + id + '/cases/' + caseId),
+  unlink: (id, caseId) => request.delete(library + '/' + id + '/cases/' + caseId),
 }
 
 export const caseApi = {

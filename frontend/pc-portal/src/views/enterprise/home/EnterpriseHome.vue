@@ -2,7 +2,7 @@
   <div class="workspace">
     <div class="fzt-heading">
       <div><h1>企业工作台</h1><p>管理合同、合规与企业法律事务</p></div>
-      <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+      <el-button :icon="Refresh" :loading="loading || deadlines?.loading || plans?.loading" @click="refresh">刷新</el-button>
     </div>
     <section class="stats" v-loading="loading">
       <router-link v-for="[key, label, to] in stats" :key="key" :to="to">
@@ -10,6 +10,8 @@
       </router-link>
     </section>
 
+    <ObligationSummary ref="plans" :key="user.token + user.userInfo.userId" />
+    <EnterpriseDeadlines ref="deadlines" :key="user.token" />
     <div class="columns">
       <section class="fzt-panel">
         <h2>法务管理</h2>
@@ -56,11 +58,15 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
+import { useBusinessDay } from '@/composables/useBusinessDay'
 import { enterpriseServices } from '@/config/services'
 import { useUserStore } from '@/store/user'
 import { contractApi, userApi } from '@/api'
+import ObligationSummary from '../obligations/ObligationSummary.vue'
+import EnterpriseDeadlines from './EnterpriseDeadlines.vue'
 
 const user = useUserStore()
+const deadlines = ref(null), plans = ref(null)
 const loading = ref(false)
 const saving = ref(false)
 const editing = ref(false)
@@ -78,6 +84,9 @@ const fields = [
   ['enterpriseScale', '企业规模', 32], ['contactName', '联系人', 64], ['contactPhone', '联系电话', 20],
 ]
 
+function refresh() {
+  return Promise.allSettled([load(), deadlines.value?.load(), plans.value?.load()])
+}
 async function load() {
   if (loading.value) return
   loading.value = true
@@ -102,6 +111,7 @@ async function submit() {
   } catch { /* Keep edits available. */ }
   finally { saving.value = false }
 }
+useBusinessDay(() => { deadlines.value?.load(); plans.value?.load() })
 onMounted(load)
 </script>
 

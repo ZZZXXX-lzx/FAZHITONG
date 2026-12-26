@@ -79,6 +79,17 @@ public class DocumentController {
         return ApiResult.success(documentService.generate(userId, templateId, fields));
     }
 
+    @GetMapping("/records/page")
+    public ApiResult<PageResult<DocumentService.Summary>> recordsPage(
+            @RequestAttribute("authenticatedUserId") Long userId, PageParam page) {
+        return ApiResult.success(documentService.myRecords(userId, page));
+    }
+
+    @GetMapping("/records/{id}")
+    public ApiResult<DocumentRecord> record(@PathVariable Long id, @RequestAttribute("authenticatedUserId") Long userId) {
+        return ApiResult.success(documentService.getRecord(id, userId));
+    }
+
     @GetMapping("/records")
     public ApiResult<List<DocumentRecord>> myRecords(@RequestAttribute("authenticatedUserId") Long userId) {
         return ApiResult.success(documentService.myRecords(userId));

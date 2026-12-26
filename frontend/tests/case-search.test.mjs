@@ -28,6 +28,7 @@ async function page(searchApi, query = {}, detail = {}) {
     },
     '@/utils/searchQuery': searchQuery,
     '@/components/SavedSearches.vue': { default: {} },
+    '@/views/c/research/ResearchEditor.vue': { default: {} },
     '@/utils/highlight': highlight,
     '@/utils/device': { useMobile: () => ({ value: false }) },
     '@/store/user': { useUserStore: () => ({ isLoggedIn: true }) },

@@ -34,11 +34,11 @@ async function adminPage() {
     '@element-plus/icons-vue': { UploadFilled: {} },
     vue: {
       ref: value => ({ value }), reactive: value => value,
-      computed: get => ({ get value() { return get() } }), onMounted: () => {},
+      computed: get => ({ get value() { return get() } }), onMounted: () => {}, onBeforeUnmount: () => {},
     },
     'element-plus': { ElMessage: { success() {}, error() {}, warning() {} }, ElMessageBox: {} },
     '@/api': { regulationApi: {
-      search: async () => ({ list: [], total: 0 }),
+      maintenance: async () => ({ counts: {}, records: { list: [], total: 0 } }),
       create: async payload => saved.push(payload),
       update: async payload => saved.push(payload),
     } },

@@ -2,11 +2,10 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { contractApi } from '@/api'
 
 // Keep list filters separate from workspace-wide totals, including beyond the first page.
-export function useLedger(fetchPage, getFilters, withSummary = false) {
+export function useLedger(fetchPage, getFilters, withSummary = false, pageSize = 20) {
   const records = ref([])
   const total = ref(0)
   const page = ref(1)
-  const pageSize = 20
   const summary = ref({})
   const loading = ref(false)
   const failed = ref(false)

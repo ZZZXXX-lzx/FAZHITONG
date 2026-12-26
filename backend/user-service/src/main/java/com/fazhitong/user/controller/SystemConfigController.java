@@ -7,6 +7,7 @@ import com.fazhitong.user.service.OperationLogService;
 import com.fazhitong.user.service.SystemConfigService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -26,6 +27,7 @@ public class SystemConfigController {
     }
 
     @Access(Access.Level.ADMIN)
+    @Transactional
     @PutMapping
     public ApiResult<Void> save(@RequestBody Map<String, String> config,
             @RequestAttribute("currentUser") CurrentUser user,

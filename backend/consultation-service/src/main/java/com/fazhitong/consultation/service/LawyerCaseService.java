@@ -25,13 +25,16 @@ public class LawyerCaseService {
     private final LawyerCaseMapper caseMapper;
 
     private final LawyerClientMapper clientMapper;
+    private final CaseWorkspaceService workspace;
 
     private void linkClient(LawyerCase c) {
+        c.setLinkedClientName(null);
         if (c.getClientId() == null) return;
         LawyerClient client = clientMapper.selectOne(new LambdaQueryWrapper<LawyerClient>()
                 .eq(LawyerClient::getLawyerId, c.getLawyerId())
                 .eq(LawyerClient::getId, c.getClientId()).last("FOR UPDATE"));
         if (client == null) throw new BusinessException(404, "所选客户不存在");
+        c.setLinkedClientName(client.getClientName());
         c.setClientName(client.getClientName());
     }
 
@@ -42,22 +45,14 @@ public class LawyerCaseService {
         c.setStatus("IN_PROGRESS");
         c.setCloseTime(null);
         caseMapper.insert(c);
+        workspace.record(c.getLawyerId(), c.getId(), "CASE", "创建案件");
         return c;
     }
 
-    public PageResult<LawyerCase> list(Long lawyerId, String status, String keyword, Long clientId, PageParam pageParam) {
-        LambdaQueryWrapper<LawyerCase> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(LawyerCase::getLawyerId, lawyerId);
-        if (clientId != null) wrapper.eq(LawyerCase::getClientId, clientId);
-        if (status != null && !status.isBlank()) wrapper.eq(LawyerCase::getStatus, status);
-        if (keyword != null && !keyword.isBlank()) {
-            wrapper.and(w -> w.like(LawyerCase::getCaseName, keyword)
-                    .or().like(LawyerCase::getClientName, keyword)
-                    .or().like(LawyerCase::getCaseType, keyword));
-        }
-        wrapper.orderByDesc(LawyerCase::getCreateTime).orderByDesc(LawyerCase::getId);
-        Page<LawyerCase> page = caseMapper.selectPage(
-                new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
+    public PageResult<LawyerCase> list(Long lawyerId, String status, String keyword, Long clientId, Long caseId, PageParam pageParam) {
+        var page = caseMapper.list(new Page<>(pageParam.getPage(), pageParam.getSize()), lawyerId,
+                status == null || status.isBlank() ? null : status,
+                keyword == null || keyword.isBlank() ? null : keyword.strip(), clientId, caseId);
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
     }
 
@@ -71,13 +66,27 @@ public class LawyerCaseService {
         var scope = new LambdaQueryWrapper<LawyerCase>()
                 .eq(LawyerCase::getId, c.getId())
                 .eq(LawyerCase::getLawyerId, c.getLawyerId());
+        if (c.getClientId() != null) {
+            // Editing a note after a directory rename must not silently rewrite the original party.
+            var previous = caseMapper.selectOne(new LambdaQueryWrapper<LawyerCase>()
+                    .select(LawyerCase::getClientId, LawyerCase::getClientName)
+                    .eq(LawyerCase::getLawyerId, c.getLawyerId())
+                    .eq(LawyerCase::getId, c.getId()).last("FOR UPDATE"));
+            if (previous != null && c.getClientId().equals(previous.getClientId())) {
+                c.setClientName(previous.getClientName());
+            }
+        }
         if (caseMapper.update(c, scope) != 1) {
             throw new BusinessException(404, "案件不存在");
         }
-        return caseMapper.selectOne(scope);
+        workspace.record(c.getLawyerId(), c.getId(), "CASE", "更新案件资料");
+        LawyerCase saved = caseMapper.selectOne(scope);
+        saved.setLinkedClientName(c.getLinkedClientName());
+        return saved;
     }
 
     /** 状态流转：结案 / 归档 / 重新承办 */
+    @Transactional
     public LawyerCase transition(Long id, String action, Long lawyerId) {
         var update = new LambdaUpdateWrapper<LawyerCase>()
                 .eq(LawyerCase::getId, id).eq(LawyerCase::getLawyerId, lawyerId);
@@ -95,6 +104,11 @@ public class LawyerCaseService {
         if (caseMapper.update(null, update) != 1) {
             throw new BusinessException(409, "案件不存在或状态已变化，请刷新");
         }
+        workspace.record(lawyerId, id, "CASE", switch (action) {
+            case "CLOSE" -> "案件结案";
+            case "ARCHIVE" -> "案件归档";
+            default -> "重新承办";
+        });
         return caseMapper.selectById(id);
     }
 

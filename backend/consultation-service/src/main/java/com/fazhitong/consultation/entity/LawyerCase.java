@@ -22,6 +22,9 @@ public class LawyerCase {
     private String caseName;
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Long clientId;
+    /** Current directory name. clientName remains the party name recorded with the case. */
+    @TableField(exist = false)
+    private String linkedClientName;
     /** 当事人名称，删除客户后保留本次办案时的快照。 */
     @Size(max = 128)
     private String clientName;

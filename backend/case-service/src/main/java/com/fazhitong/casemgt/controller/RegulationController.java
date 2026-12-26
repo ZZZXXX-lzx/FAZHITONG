@@ -4,6 +4,7 @@ import com.fazhitong.common.security.Access;
 import com.fazhitong.casemgt.entity.Regulation;
 import com.fazhitong.casemgt.entity.RegulationArticle;
 import com.fazhitong.casemgt.service.RegulationService;
+import com.fazhitong.casemgt.service.RegulationMaintenance;
 import com.fazhitong.casemgt.dto.RegulationImportRow;
 import com.fazhitong.casemgt.dto.ImportResult;
 import com.fazhitong.casemgt.util.RegulationFileParser;
@@ -24,6 +25,14 @@ import java.util.List;
 public class RegulationController {
 
     private final RegulationService regulationService;
+    private final RegulationMaintenance maintenance;
+
+    @GetMapping("/maintenance")
+    public ApiResult<RegulationMaintenance.Result> maintenance(@RequestParam(defaultValue = "") String keyword,
+            @RequestParam(defaultValue = "") String lawType, @RequestParam(defaultValue = "ALL") String issue,
+            PageParam page) {
+        return ApiResult.success(maintenance.list(keyword, lawType, issue, page));
+    }
 
     @Access(Access.Level.PUBLIC)
     @GetMapping("/search")
@@ -71,8 +80,8 @@ public class RegulationController {
     }
 
     @DeleteMapping("/{id}")
-    public ApiResult<Void> delete(@PathVariable Long id) {
-        regulationService.delete(id);
+    public ApiResult<Void> delete(@PathVariable Long id, @RequestParam(required = false) Integer revision) {
+        regulationService.delete(id, revision);
         return ApiResult.success();
     }
 
@@ -93,8 +102,8 @@ public class RegulationController {
     }
 
     @DeleteMapping("/articles/{articleId}")
-    public ApiResult<Void> deleteArticle(@PathVariable Long articleId) {
-        regulationService.deleteArticle(articleId);
+    public ApiResult<Void> deleteArticle(@PathVariable Long articleId, @RequestParam(required = false) Integer revision) {
+        regulationService.deleteArticle(articleId, revision);
         return ApiResult.success();
     }
 

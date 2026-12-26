@@ -1,32 +1,62 @@
 <template>
   <div>
-    <h2 style="margin-bottom: 20px">法规管理</h2>
-
-    <el-card>
-      <div style="margin-bottom: 16px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center">
-        <el-input v-model="keyword" placeholder="搜索标题/关键词/条文内容" clearable style="width: 260px" @input="fetchList" />
-        <el-select v-model="filterType" placeholder="法规类型" clearable style="width: 160px" @change="fetchList">
+    <div class="fzt-heading">
+      <div>
+        <h2>法规管理</h2>
+        <p>按当前检索范围检查缺少的字段。已录入的来源和效力状态仍需人工核对。</p>
+      </div>
+      <div class="fzt-actions">
+        <el-button @click="openImportDialog">批量导入</el-button>
+        <el-button type="primary" @click="openRegDialog(null)">新增法规</el-button>
+      </div>
+    </div>
+    <div class="quality" aria-label="法规录入情况">
+      <button v-for="[code, label, key] in issues" :key="code" type="button" :aria-pressed="issue === code"
+        @click="selectIssue(code)">
+        <span>{{ label }}</span><strong>{{ counts?.[key] ?? '—' }}</strong>
+      </button>
+    </div>
+    <el-card shadow="never">
+      <form class="filters fzt-actions" @submit.prevent="searchNow">
+        <el-input v-model="keyword" placeholder="搜索标题/关键词/条文内容" clearable maxlength="200" @input="queueSearch" />
+        <el-select v-model="filterType" placeholder="法规类型" clearable @change="searchNow">
           <el-option v-for="t in lawTypes" :key="t" :label="t" :value="t" />
         </el-select>
-        <el-button type="primary" @click="openRegDialog(null)">新增法规</el-button>
-        <el-button @click="openImportDialog">批量导入</el-button>
-      </div>
+        <el-button native-type="submit" type="primary">查询</el-button>
+        <el-button @click="resetFilters">重置</el-button>
+        <span v-if="!loading && !failed" class="fzt-sub">共 {{ total }} 部</span>
+      </form>
+      <el-alert v-if="failed" type="error" title="法规列表读取失败" :closable="false">
+        <el-button link type="primary" @click="fetchList">重新加载</el-button>
+      </el-alert>
 
-      <el-table :data="list" stripe v-loading="loading">
-        <el-table-column prop="title" label="法规名称" min-width="260" />
-        <el-table-column label="类型" width="100">
+      <el-table :data="list" stripe v-loading="loading" :empty-text="failed ? '暂时无法显示法规' : '暂无匹配法规'">
+        <el-table-column label="法规名称与制定机关" min-width="235">
+          <template #default="{ row }">
+            <strong>{{ row.title }}</strong>
+            <p class="fzt-sub">{{ row.issuingAuthority?.trim() || '制定机关未填' }}</p>
+          </template>
+        </el-table-column>
+        <el-table-column label="法规类型" width="112">
           <template #default="{ row }">
             <el-tag size="small" :type="typeTag(row.lawType)">{{ row.lawType || '类型未标注' }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="issuingAuthority" label="制定机关" min-width="150" show-overflow-tooltip />
-        <el-table-column prop="publishDate" label="发布日期" width="110" />
-        <el-table-column label="状态" width="90">
+        <el-table-column label="发布日期" width="118">
+          <template #default="{ row }">{{ row.publishDate || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="原文链接" min-width="132">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.status === '现行有效' ? 'success' : 'info'">{{ row.status || '状态未标注' }}</el-tag>
+            <a v-if="row.link" :href="row.link.href" :title="row.link.href" class="source-link" target="_blank" rel="noopener noreferrer">{{ row.link.host }} ↗</a>
+            <span v-else class="missing">{{ row.sourceUrl?.trim() ? '需检查链接' : '未录入' }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="效力状态" width="106">
+          <template #default="{ row }">
+            <el-tag size="small" :type="row.status === '现行有效' ? 'success' : 'info'">{{ row.status?.trim() || '未标注' }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="207" fixed="right">
           <template #default="{ row }">
             <el-button link type="success" @click="openArticles(row)">条文({{ row.articleCount || 0 }})</el-button>
             <el-button link type="primary" @click="openRegDialog(row)">编辑</el-button>
@@ -48,10 +78,10 @@
     </el-card>
 
     <!-- 法规编辑 -->
-    <el-dialog v-model="regDialogVisible" :title="editingRegId ? '编辑法规' : '新增法规'" width="640px">
-      <el-form ref="regFormRef" :model="regForm" :rules="regRules" label-width="90px">
+    <el-dialog v-model="regDialogVisible" :title="editingRegId ? '编辑法规' : '新增法规'" width="min(640px, 95vw)" :close-on-click-modal="false" :show-close="!submitting" :close-on-press-escape="!submitting">
+      <el-form :disabled="submitting" ref="regFormRef" :model="regForm" :rules="regRules" label-width="90px">
         <el-form-item label="法规名称" prop="title">
-          <el-input v-model="regForm.title" placeholder="请输入完整法规名称" />
+          <el-input v-model="regForm.title" maxlength="256" placeholder="请输入完整法规名称" />
         </el-form-item>
         <el-form-item label="法规类型" prop="lawType">
           <el-select v-model="regForm.lawType" placeholder="请选择类型" style="width: 100%">
@@ -59,7 +89,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="制定机关" prop="issuingAuthority">
-          <el-input v-model="regForm.issuingAuthority" placeholder="如：全国人民代表大会" />
+          <el-input v-model="regForm.issuingAuthority" maxlength="128" placeholder="如：全国人民代表大会" />
         </el-form-item>
         <el-row :gutter="12">
           <el-col :span="12">
@@ -74,36 +104,39 @@
           </el-col>
         </el-row>
         <el-form-item label="效力状态" prop="status">
-          <el-select v-model="regForm.status" clearable placeholder="未标注" style="width: 100%">
+          <el-select v-model="regForm.status" clearable :value-on-clear="() => ''" placeholder="未标注" style="width: 100%">
             <el-option label="现行有效" value="现行有效" />
             <el-option label="已修订" value="已修订" />
             <el-option label="失效" value="失效" />
           </el-select>
         </el-form-item>
         <el-form-item label="关键词" prop="keywords">
-          <el-input v-model="regForm.keywords" placeholder="多个关键词用英文逗号分隔" />
+          <el-input v-model="regForm.keywords" maxlength="256" placeholder="多个关键词用英文逗号分隔" />
         </el-form-item>
         <el-form-item label="原文链接" prop="sourceUrl">
           <el-input v-model="regForm.sourceUrl" maxlength="2048" placeholder="请输入发布机关原文页面的完整 HTTP(S) 地址" clearable />
-          <div class="source-hint">请核对来源及法规版本；录入链接不会自动将法规标为已核验。</div>
+          <div class="source-hint">请核对来源及法规版本。录入链接不会自动将法规标为已核验。</div>
         </el-form-item>
         <el-form-item label="内容摘要" prop="content">
           <el-input v-model="regForm.content" type="textarea" :rows="4" placeholder="法规简介/摘要" />
         </el-form-item>
       </el-form>
+      <el-alert v-if="regConflict" title="法规或条文已更新。输入已保留，请复制需要的内容，关闭后重新打开。" type="warning" :closable="false" />
       <template #footer>
-        <el-button @click="regDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="submitReg">确定</el-button>
+        <el-button :disabled="submitting" @click="regDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submitting" :disabled="regConflict" @click="submitReg">确定</el-button>
       </template>
     </el-dialog>
 
     <!-- 条文管理 -->
-    <el-drawer v-model="articlesDrawer" :title="currentReg?.title || '条文管理'" size="640px">
+    <el-drawer v-model="articlesDrawer" :title="currentReg?.title || '条文管理'" size="min(640px, 96vw)" @close="closeArticles">
       <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center">
-        <el-button type="primary" size="small" @click="openArticleDialog(null)">新增条文</el-button>
+        <el-button type="primary" size="small" :disabled="articlesLoading || articlesFailed" @click="openArticleDialog(null)">新增条文</el-button>
         <el-input v-model="articleKeyword" placeholder="在本法规内搜条文" clearable size="small" style="width: 180px" />
       </div>
-      <el-empty v-if="filteredArticles.length === 0" description="暂无匹配条文" />
+      <el-skeleton v-if="articlesLoading" animated :rows="5" />
+      <el-button v-else-if="articlesFailed" link type="primary" @click="openArticles(currentReg)">加载失败，点击重试</el-button>
+      <el-empty v-else-if="filteredArticles.length === 0" description="暂无匹配条文" />
       <el-card v-for="a in filteredArticles" :key="a.id" shadow="never" style="margin-bottom: 10px">
         <div style="display: flex; justify-content: space-between; align-items: center">
           <strong>{{ a.articleNo || '条文' }}</strong>
@@ -117,18 +150,19 @@
     </el-drawer>
 
     <!-- 条文编辑 -->
-    <el-dialog v-model="articleDialogVisible" :title="editingArticleId ? '编辑条文' : '新增条文'" width="640px">
-      <el-form :model="articleForm" label-width="90px">
+    <el-dialog v-model="articleDialogVisible" :title="editingArticleId ? '编辑条文' : '新增条文'" width="min(640px, 95vw)" :close-on-click-modal="false" :show-close="!submittingArticle" :close-on-press-escape="!submittingArticle">
+      <el-form :disabled="submittingArticle" :model="articleForm" label-width="90px">
         <el-form-item label="条文序号">
-          <el-input v-model="articleForm.articleNo" placeholder="如：第一条 / 第二章" />
+          <el-input v-model="articleForm.articleNo" maxlength="64" placeholder="如：第一条 / 第二章" />
         </el-form-item>
         <el-form-item label="条文内容">
           <el-input v-model="articleForm.content" type="textarea" :rows="8" placeholder="请输入条文全文" />
         </el-form-item>
       </el-form>
+      <el-alert v-if="articleConflict" title="条文已变化。输入已保留，请复制需要的内容，关闭后重新打开。" type="warning" :closable="false" />
       <template #footer>
-        <el-button @click="articleDialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submittingArticle" @click="submitArticle">确定</el-button>
+        <el-button :disabled="submittingArticle" @click="articleDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="submittingArticle" :disabled="articleConflict" @click="submitArticle">确定</el-button>
       </template>
     </el-dialog>
 
@@ -177,7 +211,7 @@
 
 <script setup>
 import { UploadFilled } from '@element-plus/icons-vue'
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { regulationApi } from '@/api'
 
@@ -198,31 +232,66 @@ function typeTag(t) {
   return 'success'
 }
 
-async function fetchList() {
-  loading.value = true
-  try {
-    const params = { page: page.value, size: size.value }
-    if (keyword.value.trim()) params.keyword = keyword.value.trim()
-    if (filterType.value) params.lawType = filterType.value
-    const res = await regulationApi.search(params)
-    list.value = res.list.map((r) => ({ ...r, articleCount: r.articleCount || 0 }))
-    total.value = res.total || 0
-    // 补充条文数量
-    list.value.forEach((r) => countArticles(r))
-  } catch {
-    list.value = []
-    total.value = 0
-  } finally {
-    loading.value = false
-  }
+const issues = [
+  ['ALL', '全部法规', 'total'], ['SOURCE', '缺原文链接', 'missingSource'], ['STATUS', '缺效力状态', 'missingStatus'],
+  ['AUTHORITY', '缺制定机关', 'missingAuthority'], ['ARTICLES', '尚无条文', 'noArticles'],
+]
+const issue = ref('ALL'), counts = ref(null), failed = ref(false)
+let requestId = 0, typing, drawerRequest = 0
+let active = true
+
+function sourceLink(value) {
+  const href = typeof value === 'string' ? value.trim() : ''
+  if (!href) return null
+  let valid = true
+  validateSourceUrl(null, href, error => { valid = !error })
+  return valid ? new URL(href) : null
 }
 
-async function countArticles(r) {
+function queueSearch() {
+  clearTimeout(typing)
+  requestId++
+  loading.value = true
+  typing = setTimeout(searchNow, 240)
+}
+function searchNow() {
+  page.value = 1
+  return fetchList()
+}
+function selectIssue(key) {
+  issue.value = key
+  return searchNow()
+}
+function resetFilters() {
+  keyword.value = filterType.value = ''
+  return selectIssue('ALL')
+}
+
+async function fetchList() {
+  if (!active) return
+  if (typing) clearTimeout(typing)
+  const request = ++requestId
+  loading.value = true
+  failed.value = false
   try {
-    const arr = await regulationApi.articles(r.id)
-    r.articleCount = (arr || []).length
+    const params = { page: page.value, size: size.value, issue: issue.value }
+    if (keyword.value.trim()) params.keyword = keyword.value.trim()
+    if (filterType.value) params.lawType = filterType.value
+    const result = await regulationApi.maintenance(params)
+    if (request !== requestId) return
+    const last = Math.max(1, Math.ceil(result.records.total / size.value))
+    if (page.value > last) { page.value = last; return fetchList() }
+    counts.value = result.counts
+    list.value = result.records.list.map(row => ({ ...row, link: sourceLink(row.sourceUrl) }))
+    total.value = result.records.total
   } catch {
-    r.articleCount = 0
+    if (request !== requestId) return
+    list.value = []
+    total.value = 0
+    counts.value = null
+    failed.value = true
+  } finally {
+    if (request === requestId) loading.value = false
   }
 }
 
@@ -231,11 +300,19 @@ function onPageChange(p) {
   fetchList()
 }
 
+onBeforeUnmount(() => {
+  active = false
+  requestId++
+  drawerRequest++
+  clearTimeout(typing)
+})
+
 // ---------- 法规增删改 ----------
 const regDialogVisible = ref(false)
 const submitting = ref(false)
 const regFormRef = ref(null)
 const editingRegId = ref(null)
+const regRevision = ref(null), regConflict = ref(false)
 const regForm = reactive({
   title: '', lawType: '法律', issuingAuthority: '', publishDate: '',
   effectiveDate: '', status: '', keywords: '', content: '', sourceUrl: '',
@@ -260,6 +337,9 @@ function validateSourceUrl(rule, value, callback) {
 }
 
 function openRegDialog(row) {
+  if (submitting.value) return
+  regConflict.value = false
+  regRevision.value = row?.revision
   editingRegId.value = row ? row.id : null
   Object.assign(regForm, {
     title: row?.title || '', lawType: row?.lawType || '法律', issuingAuthority: row?.issuingAuthority || '',
@@ -270,16 +350,17 @@ function openRegDialog(row) {
 }
 
 async function submitReg() {
-  if (!regFormRef.value) return
+  if (!regFormRef.value || submitting.value || regConflict.value) return
   try {
     await regFormRef.value.validate()
   } catch {
     return
   }
+  if (!active || submitting.value) return
   submitting.value = true
   try {
     if (editingRegId.value) {
-      await regulationApi.update({ id: editingRegId.value, ...regForm })
+      await regulationApi.update({ id: editingRegId.value, ...regForm, status: regForm.status || '', revision: regRevision.value })
       ElMessage.success('编辑成功')
     } else {
       await regulationApi.create({ ...regForm })
@@ -287,21 +368,22 @@ async function submitReg() {
     }
     regDialogVisible.value = false
     fetchList()
-  } catch {
-    ElMessage.error('操作失败')
+  } catch (error) {
+    if ([404, 409].includes(error.response?.status)) { regConflict.value = true; fetchList() }
   } finally {
     submitting.value = false
   }
 }
 
 async function deleteReg(row) {
-  await ElMessageBox.confirm(`确定删除法规「${row.title}」吗？其下全部条文将一并删除。`, '提示', { type: 'warning' })
   try {
-    await regulationApi.remove(row.id)
+    await ElMessageBox.confirm(`确定删除法规「${row.title}」吗？其下全部条文将一并删除。`, '提示', { type: 'warning' })
+    if (!active) return
+    await regulationApi.remove(row.id, row.revision)
     ElMessage.success('已删除')
     fetchList()
-  } catch {
-    ElMessage.error('删除失败')
+  } catch (error) {
+    if ([404, 409].includes(error?.response?.status)) fetchList()
   }
 }
 
@@ -316,23 +398,44 @@ const filteredArticles = computed(() => {
   return allArticles.value.filter((a) => (a.articleNo || '').includes(k) || (a.content || '').includes(k))
 })
 
+const articlesLoading = ref(false), articlesFailed = ref(false)
+function closeArticles() {
+  drawerRequest++
+  currentReg.value = null
+  allArticles.value = []
+  articleKeyword.value = ''
+}
 async function openArticles(row) {
+  if (!active || !row) return
+  const request = ++drawerRequest
+  allArticles.value = []
+  articlesLoading.value = true
+  articlesFailed.value = false
   currentReg.value = row
   articlesDrawer.value = true
-  articleKeyword.value = ''
   try {
-    allArticles.value = (await regulationApi.articles(row.id)) || []
+    const articles = await regulationApi.articles(row.id)
+    if (request === drawerRequest) allArticles.value = articles || []
   } catch {
-    allArticles.value = []
-  }
+    if (request === drawerRequest) articlesFailed.value = true
+  } finally { if (request === drawerRequest) articlesLoading.value = false }
+}
+
+function refreshArticles(row) {
+  fetchList()
+  if (row && articlesDrawer.value && currentReg.value?.id === row.id) openArticles(row)
 }
 
 const articleDialogVisible = ref(false)
 const submittingArticle = ref(false)
 const editingArticleId = ref(null)
-const articleForm = reactive({ articleNo: '', content: '' })
+const articleForm = reactive({ articleNo: '', content: '', revision: null })
+const articleConflict = ref(false)
 
 function openArticleDialog(article) {
+  if (submittingArticle.value) return
+  articleConflict.value = false
+  articleForm.revision = article?.revision
   editingArticleId.value = article ? article.id : null
   articleForm.articleNo = article?.articleNo || ''
   articleForm.content = article?.content || ''
@@ -340,6 +443,9 @@ function openArticleDialog(article) {
 }
 
 async function submitArticle() {
+  if (submittingArticle.value || articleConflict.value) return
+  const parent = currentReg.value
+  if (!parent) return
   if (!articleForm.content.trim()) {
     ElMessage.warning('请输入条文内容')
     return
@@ -354,26 +460,27 @@ async function submitArticle() {
       ElMessage.success('条文已添加')
     }
     articleDialogVisible.value = false
-    await openArticles(currentReg.value)
-    countArticles(currentReg.value)
-    fetchList()
-  } catch {
-    ElMessage.error('操作失败')
+    refreshArticles(parent)
+  } catch (error) {
+    if ([404, 409].includes(error.response?.status)) {
+      articleConflict.value = true
+      refreshArticles(parent)
+    }
   } finally {
     submittingArticle.value = false
   }
 }
 
 async function deleteArticle(article) {
-  await ElMessageBox.confirm(`确定删除条文「${article.articleNo || '未命名'}」吗？`, '提示', { type: 'warning' })
+  const parent = currentReg.value
   try {
-    await regulationApi.deleteArticle(article.id)
+    await ElMessageBox.confirm(`确定删除条文「${article.articleNo || '未命名'}」吗？`, '提示', { type: 'warning' })
+    if (!active || parent?.id !== currentReg.value?.id) return
+    await regulationApi.deleteArticle(article.id, article.revision)
     ElMessage.success('已删除')
-    await openArticles(currentReg.value)
-    countArticles(currentReg.value)
-    fetchList()
-  } catch {
-    ElMessage.error('删除失败')
+    refreshArticles(parent)
+  } catch (error) {
+    if ([404, 409].includes(error?.response?.status)) refreshArticles(parent)
   }
 }
 
@@ -455,5 +562,22 @@ onMounted(fetchList)
 </script>
 
 <style scoped>
+.quality { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+.quality button { display: grid; gap: 6px; text-align: left; font-size: 14px; padding: 16px 20px; color: var(--muted); background: #fff; border-radius: 12px; border: 1px solid var(--line); }
+.quality button[aria-pressed=true] { background: var(--deep); color: #c6e1d9; border-color: var(--deep); }
+.quality button:hover { border-color: var(--green); }
+.quality strong { font-size: 26px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.quality button[aria-pressed=true] strong { color: white; }
+.filters { margin-bottom: 16px; }
+.filters .el-input { width: min(280px, 100%); }
+.filters .el-select { width: 155px; }
+.missing { color: #955210; font-size: 13px; }
+.source-link { font-size: 13px; overflow-wrap: anywhere; }
+.source-link:hover { text-decoration: underline; }
+@media(max-width: 850px) {
+  .quality { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+  .quality button { font-size: 13px; padding: 10px; gap: 3px; }
+  .quality strong { font-size: 21px; }
+}
 .source-hint { margin-top: 6px; color: #909399; font-size: 12px; line-height: 1.6; }
 </style>

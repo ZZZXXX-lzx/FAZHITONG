@@ -74,6 +74,7 @@ async function page(getDetail, search = async () => ({ total: 0 }), query = {}) 
     '@/utils/regulation': regulation,
     '@/utils/searchQuery': searchQuery,
     '@/components/SavedSearches.vue': { default: {} },
+    '@/views/c/research/ResearchEditor.vue': { default: {} },
     '@/api': { regulationApi: { getDetail, search } },
   }
   const module = new vm.SourceTextModule(`${source}\nexport {

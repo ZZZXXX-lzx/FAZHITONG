@@ -7,6 +7,8 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fazhitong.common.dto.PageParam;
 import com.fazhitong.common.dto.PageResult;
 import com.fazhitong.common.exception.BusinessException;
+import com.fazhitong.common.utils.BusinessDate;
+import com.fazhitong.contract.dto.Deadline;
 import com.fazhitong.contract.entity.ContractVersion;
 import com.fazhitong.contract.entity.EnterpriseContract;
 import com.fazhitong.contract.mapper.ContractVersionMapper;
@@ -169,9 +171,17 @@ public class ContractWorkspace {
         }
     }
 
+    public PageResult<Deadline> deadlines(Long workspace, int days, PageParam params) {
+        if (days < 0 || days > 366) throw new BusinessException(400, "提醒天数须在 0 到 366 之间");
+        LocalDate today = BusinessDate.today();
+        var page = contracts.deadlines(new Page<>(params.getPage(), params.getSize()),
+                workspace, today, today.plusDays(days + 1L));
+        return PageResult.of(page.getRecords(), page.getTotal(), params.getPage(), params.getSize());
+    }
+
     public List<EnterpriseContract> expiring(Long workspace, int days) {
         if (days < 0 || days > 366) throw new BusinessException("提醒天数须在 0 到 366 之间");
-        LocalDate today = LocalDate.now();
+        LocalDate today = BusinessDate.today();
         List<EnterpriseContract> list = contracts.selectList(new LambdaQueryWrapper<EnterpriseContract>()
                 .eq(EnterpriseContract::getEnterpriseId, workspace)
                 .in(EnterpriseContract::getStatus, "SIGNED", "PENDING_SIGN")
@@ -183,7 +193,7 @@ public class ContractWorkspace {
 
     private static void remainingDays(EnterpriseContract contract) {
         if (contract.getExpireDate() != null) {
-            contract.setDaysToExpire((int) ChronoUnit.DAYS.between(LocalDate.now(), contract.getExpireDate()));
+            contract.setDaysToExpire((int) ChronoUnit.DAYS.between(BusinessDate.today(), contract.getExpireDate()));
         }
     }
 }

@@ -58,16 +58,17 @@ export const caseApi = {
 }
 
 export const regulationApi = {
+  maintenance: params => request.get('/case/regulation/maintenance', { params }),
   search: (params) => request.get('/case/regulation/search', { params }),
   getById: (id) => request.get(`/case/regulation/${id}`),
   getDetail: (id) => request.get(`/case/regulation/${id}/detail`),
   articles: (id) => request.get(`/case/regulation/${id}/articles`),
   create: (data) => request.post('/case/regulation', data),
   update: (data) => request.put('/case/regulation', data),
-  remove: (id) => request.delete(`/case/regulation/${id}`),
+  remove: (id, revision) => request.delete(`/case/regulation/${id}`, { params: { revision } }),
   addArticle: (id, data) => request.post(`/case/regulation/${id}/articles`, data),
   updateArticle: (articleId, data) => request.put(`/case/regulation/articles/${articleId}`, data),
-  deleteArticle: (articleId) => request.delete(`/case/regulation/articles/${articleId}`),
+  deleteArticle: (articleId, revision) => request.delete(`/case/regulation/articles/${articleId}`, { params: { revision } }),
   importRegulations: (list) => request.post('/case/regulation/import', list),
   importFile: (formData) => request.post('/case/regulation/import-file', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
@@ -105,5 +106,7 @@ export const lawyerServiceApi = {
   finish: (id) => request.post(`/consultation/lawyer-service/${id}/finish`),
 }
 export const operationLogApi = {
+  types: () => request.get('/user/operation-log/types'),
   list: (params) => request.get('/user/operation-log/list', { params }),
+  export: (filters) => request.post('/user/operation-log/export', filters),
 }

@@ -9,7 +9,11 @@ const request = axios.create({
 })
 
 request.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token')
+  const { token } = useUserStore()
+  // A different tab can switch accounts before this tab receives its storage event.
+  if ((localStorage.getItem('token') || '') !== token) {
+    return Promise.reject(new Error('登录账号已变更，请刷新页面'))
+  }
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
@@ -34,7 +38,7 @@ request.interceptors.response.use(
         ElMessage.error(error.response?.data?.msg || '请求未获授权，请检查登录信息')
         return Promise.reject(error)
       }
-      if (!store.token || authorization !== `Bearer ${store.token}`) {
+      if (!store.token || authorization !== `Bearer ${store.token}` || localStorage.getItem('token') !== store.token) {
         return Promise.reject(error)
       }
       store.logout()

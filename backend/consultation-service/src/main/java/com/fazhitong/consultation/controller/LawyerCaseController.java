@@ -33,8 +33,9 @@ public class LawyerCaseController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Long clientId,
+            @RequestParam(required = false) Long caseId,
             PageParam pageParam) {
-        return ApiResult.success(caseService.list(lawyerId, status, keyword, clientId, pageParam));
+        return ApiResult.success(caseService.list(lawyerId, status, keyword, clientId, caseId, pageParam));
     }
 
     @PutMapping

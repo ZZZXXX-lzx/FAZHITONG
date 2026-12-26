@@ -13,7 +13,7 @@
 import {
   Document, ChatDotRound, Search, Notebook, DocumentChecked, Reading,
   User, Tools, ScaleToOriginal, OfficeBuilding, Connection, Umbrella,
-  Postcard, EditPen, Files, CircleCheck, Folder, Coin, UserFilled,
+  Postcard, EditPen, Calendar, Files, CircleCheck, Folder, Coin, UserFilled,
 } from '@element-plus/icons-vue'
 
 /** 通用服务（所有角色可见） */
@@ -21,6 +21,7 @@ export const commonServices = [
   { icon: Document, color: '#1a56db', bg: '#e8effc', title: '文书生成', desc: '按模板填写或起草，导出 Word 文档', path: '/documents', perm: 'DOCUMENT' },
   { icon: ChatDotRound, color: '#0d9488', bg: '#e0f4f1', title: '法律咨询', desc: '在线提问，查看智能答复或律师回复', path: '/consultation', perm: 'CONSULTATION' },
   { icon: Search, color: '#2563eb', bg: '#e6edfe', title: '案例检索', desc: '按案由、法院与关键词检索案例', path: '/cases', perm: 'CASE_SEARCH' },
+  { icon: Folder, color: '#09685b', bg: '#e6f3ed', title: '研究资料夹', desc: '归集案例、法规和条文批注', path: '/research', roles: ['USER', 'LAWYER', 'ENTERPRISE'] },
   { icon: Notebook, color: '#1a56db', bg: '#e8effc', title: '法律法规库', desc: '按名称、条文与效力层级查询', path: '/regulations', perm: 'REGULATION' },
   { icon: DocumentChecked, color: '#b45309', bg: '#fbf0dd', title: '合同模板', desc: '查找交易、租赁与用工合同范本', path: '/templates', perm: 'CONTRACT' },
   { icon: Reading, color: '#0e9f6e', bg: '#e2f6ec', title: '法律知识库', desc: '法律法规、法律常识、专业解读', path: '/knowledge', perm: 'KNOWLEDGE' },
@@ -48,6 +49,7 @@ export const lawyerServices = [
 export const enterpriseServices = [
   { icon: OfficeBuilding, color: '#0d9488', bg: '#e0f4f1', title: '尽职调查', desc: '整理尽调材料与风险清单', path: '/due-diligence', roles: ['ENTERPRISE'], perm: 'ENTERPRISE' },
   { icon: Files, color: '#2563eb', bg: '#e6edfe', title: '合同管理', desc: '版本对比、审查与归档', path: '/enterprise/contracts', roles: ['ENTERPRISE'], perm: 'CONTRACT' },
+  { icon: Calendar, color: '#09685b', bg: '#e4f3ee', title: '合同履约', desc: '跟踪收付、交付、验收与续约', path: '/enterprise/obligations', roles: ['ENTERPRISE'], perm: 'CONTRACT' },
   { icon: CircleCheck, color: '#0e9f6e', bg: '#e2f6ec', title: '合规体检', desc: '企业合规风险智能检测', path: '/enterprise/compliance', roles: ['ENTERPRISE'], perm: 'COMPLIANCE' },
   { icon: OfficeBuilding, color: '#b45309', bg: '#fbf0dd', title: '知识产权', desc: '商标、专利、著作权台账管理', path: '/enterprise/ip', roles: ['ENTERPRISE'], perm: 'ENTERPRISE' },
   { icon: Coin, color: '#d97706', bg: '#fdf1dd', title: '投融资管理', desc: '融资轮次与对外投资台账', path: '/enterprise/investment', roles: ['ENTERPRISE'], perm: 'ENTERPRISE' },

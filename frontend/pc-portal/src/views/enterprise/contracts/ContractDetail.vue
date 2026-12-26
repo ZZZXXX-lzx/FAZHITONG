@@ -1,6 +1,7 @@
 <template>
   <div class="detail">
-    <router-link class="return" :to="{ path: '/enterprise/contracts', query: route.query }">‹ 合同管理</router-link>
+    <router-link v-if="route.query.from === 'obligations'" class="return" :to="returnToBoard(route.query)">‹ 合同履约清单</router-link>
+    <router-link v-else class="return" :to="{ path: '/enterprise/contracts', query: route.query }">‹ 合同管理</router-link>
     <el-skeleton v-if="loading" :rows="9" animated />
     <div v-else-if="!contract" class="fzt-panel">暂时无法打开合同 <el-button link type="primary" @click="load">重新加载</el-button></div>
     <template v-else>
@@ -23,6 +24,8 @@
       <section class="metadata fzt-panel">
         <div v-for="[label, value] in metadata" :key="label"><small>{{ label }}</small>{{ value || '—' }}</div>
       </section>
+      <ObligationBoard v-if="signed" ref="plans" :key="user.token + ':' + contract.id"
+        :contract="contract" @locate="locatePlan" />
       <div class="columns">
         <section class="fzt-panel document">
           <div class="fzt-heading">
@@ -50,7 +53,11 @@
               <el-button link type="primary" @click="closeComparison">结束对比</el-button>
             </div>
             <div v-else-if="located" class="legend">已定位到选中条款 <el-button link type="primary" @click="located = null">清除高亮</el-button></div>
-            <div v-loading="comparing" class="text" role="region" aria-label="版本正文" tabindex="0">
+            <div v-if="signed && isCurrent && !diff" class="quote-action fzt-actions">
+              <span class="fzt-sub">选中一段原文，可直接建立履约节点。</span>
+              <el-button type="primary" link @mousedown.prevent @click="extractPlan">摘录新建节点</el-button>
+            </div>
+            <div ref="body" v-loading="comparing" class="text" role="region" aria-label="版本正文" tabindex="0">
               <template v-if="diff"><template v-for="(part, i) in diff.parts" :key="i"><ins v-if="part.added">{{ part.value }}</ins><del v-else-if="part.removed">{{ part.value }}</del><span v-else>{{ part.value }}</span></template></template>
               <template v-else-if="located">{{ located.before }}<mark ref="highlight">{{ located.quote }}</mark>{{ located.after }}</template>
               <template v-else>{{ snapshot.content }}</template>
@@ -106,10 +113,16 @@ import { useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { EditPen } from '@element-plus/icons-vue'
 import { contractApi } from '@/api'
-import { compareText, dateTime, dimensions, locateQuote, statuses, statusColor } from '@/utils/contracts'
+import { compareText, dateTime, dimensions, locateQuote, quoteLines, statuses, statusColor } from '@/utils/contracts'
 import ReviewResult from './ReviewResult.vue'
+import ObligationBoard from '../obligations/ObligationBoard.vue'
+import { returnToBoard } from '@/utils/obligations'
+import { useUserStore } from '@/store/user'
 
 const route = useRoute()
+const user = useUserStore()
+const plans = ref(null), body = ref(null)
+const signed = computed(() => ['SIGNED', 'ARCHIVED'].includes(contract.value?.status))
 const id = computed(() => route.params.id)
 const contract = ref(null)
 const history = ref([])
@@ -220,6 +233,26 @@ async function locate(quote) {
   highlight.value?.scrollIntoView({ block: 'center' })
 }
 
+async function locatePlan(item) {
+  if (item.contractId !== contract.value?.id || !item.clause) return
+  const request = loadId
+  if (item.contractRevision !== revision.value || !snapshot.value) await select(item.contractRevision)
+  if (request !== loadId || revision.value !== item.contractRevision || !snapshot.value) return
+  if (!locateQuote(snapshot.value.content, item.clause)) return ElMessage.warning('原文未能唯一定位，请核对签署版本')
+  await locate(item.clause)
+}
+
+function extractPlan() {
+  const range = window.getSelection()
+  if (!range?.rangeCount || !body.value?.contains(range.getRangeAt(0).commonAncestorContainer) || range.isCollapsed) {
+    return ElMessage.warning('请先在签署版正文中选中需要跟进的条款')
+  }
+  const quote = quoteLines(range.toString().trim())
+  if (!quote || quote.length > 500) return ElMessage.warning('请选择 1 至 500 个字符')
+  if (!locateQuote(snapshot.value.content, quote)) return ElMessage.warning('摘录无法唯一定位，请调整选择范围')
+  plans.value?.add(quote)
+}
+
 async function review() {
   if (reviewing.value || !snapshot.value) return
   const request = selection
@@ -316,7 +349,16 @@ async function transition(action) {
 function unload(event) {
   if (dirty()) { event.preventDefault(); event.returnValue = true }
 }
-watch(id, load, { immediate: true })
+watch([id, () => user.token], ([, token], previous) => {
+  if (previous && token !== previous[1]) {
+    editing.value = conflict.value = saving.value = busy.value = false
+    draft.value = note.value = ''
+    snapshot.value = result.value = contract.value = null
+    history.value = []
+  }
+  if (token) load()
+  else { ++loadId; ++selection; ++comparison }
+}, { immediate: true })
 onBeforeRouteLeave(canLeave)
 onBeforeRouteUpdate(canLeave)
 window.addEventListener('beforeunload', unload)
@@ -329,6 +371,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.quote-action { justify-content: space-between; margin: 10px 0; }
 .detail { width: min(1200px, calc(100% - 48px)); margin: 24px auto 48px; overflow-wrap: anywhere; }
 .return { font-size: 14px; display: inline-block; margin-bottom: 12px; }
 .metadata { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; font-size: 14px; padding-block: 18px; }

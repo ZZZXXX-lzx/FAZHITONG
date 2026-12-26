@@ -19,6 +19,11 @@
 
     <div class="mine-menu">
       <div class="mine-group-title">常用功能</div>
+      <router-link to="/research" class="mine-cell">
+        <el-icon class="mc-icon"><Folder /></el-icon>
+        <span class="mc-label">研究资料夹</span>
+        <el-icon class="mc-arrow"><ArrowRight /></el-icon>
+      </router-link>
       <router-link to="/entrustments" class="mine-cell">
         <el-icon class="mc-icon"><Folder /></el-icon>
         <span class="mc-label">我的委托</span>

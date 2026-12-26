@@ -103,6 +103,7 @@ async function component(prompt = async () => ({ value: '常用条件' }), local
     defineEmits: () => (...args) => emitted.push(args),
   })
   const mocks = {
+    './AccountSearches.vue': { default: {} },
     vue: {
       ref: value => ({ value }), computed: get => ({ get value() { return get() } }),
       watch: (get, callback, options) => { watches.push(callback); if (options.immediate) callback() },

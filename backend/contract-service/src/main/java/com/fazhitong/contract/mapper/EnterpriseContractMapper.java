@@ -3,10 +3,30 @@ package com.fazhitong.contract.mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import java.util.Map;
+import java.time.LocalDate;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fazhitong.contract.dto.Deadline;
 import com.fazhitong.contract.entity.EnterpriseContract;
 
 public interface EnterpriseContractMapper extends BaseMapper<EnterpriseContract> {
+    // One page in date order across both ledgers. The exclusive end includes the entire last day.
+    @Select("""
+            SELECT 'CONTRACT' AS kind, id, title, status, expire_date AS expireDate,
+                   DATEDIFF(expire_date, #{today}) AS daysToExpire
+            FROM enterprise_contract
+            WHERE enterprise_id=#{workspace} AND status IN ('SIGNED','PENDING_SIGN')
+              AND expire_date >= #{today} AND expire_date < #{until}
+            UNION ALL
+            SELECT 'IP', id, name, status, DATE(expire_date), DATEDIFF(expire_date, #{today})
+            FROM ip_record
+            WHERE enterprise_id=#{workspace} AND status='GRANTED'
+              AND expire_date >= #{today} AND expire_date < #{until}
+            ORDER BY expireDate, kind, id DESC
+            """)
+    Page<Deadline> deadlines(Page<Deadline> page, @Param("workspace") Long workspace,
+                             @Param("today") LocalDate today, @Param("until") LocalDate until);
+
     // Aggregate each ledger separately so a join cannot multiply amounts or counts.
     @Select("""
             SELECT c.*, p.*, r.*, i.*

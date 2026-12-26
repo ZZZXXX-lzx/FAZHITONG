@@ -11,7 +11,10 @@ import com.fazhitong.user.entity.Role;
 import com.fazhitong.user.service.UserService;
 import com.fazhitong.user.service.LawyerInfoService;
 import com.fazhitong.user.service.EnterpriseInfoService;
+import com.fazhitong.user.service.OperationLogService;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
@@ -27,6 +30,7 @@ public class UserController {
     private final UserService userService;
     private final LawyerInfoService lawyerInfoService;
     private final EnterpriseInfoService enterpriseInfoService;
+    private final OperationLogService logs;
 
     @Access(Access.Level.AUTHENTICATED)
     @GetMapping("/{id}")
@@ -43,24 +47,35 @@ public class UserController {
         return ApiResult.success(userService.listUsers(keyword, userType, pageParam));
     }
 
+    @Transactional
     @PostMapping
-    public ApiResult<User> create(@RequestBody User user) {
-        return ApiResult.success(userService.create(user));
+    public ApiResult<User> create(@RequestBody User user, @RequestAttribute("currentUser") CurrentUser actor,
+                                  HttpServletRequest request) {
+        User saved = userService.create(user);
+        logs.log(actor.id(), actor.username(), "新增账号 #" + saved.getId(), OperationLogService.clientIp(request), "成功");
+        return ApiResult.success(saved);
     }
 
+    @Transactional
     @PutMapping
-    public ApiResult<User> update(@RequestBody User user, @RequestAttribute("authenticatedUserId") Long userId) {
-        if (userId.equals(user.getId()) && (Integer.valueOf(0).equals(user.getStatus())
+    public ApiResult<User> update(@RequestBody User user, @RequestAttribute("currentUser") CurrentUser actor,
+                                  HttpServletRequest request) {
+        if (actor.id().equals(user.getId()) && (Integer.valueOf(0).equals(user.getStatus())
                 || user.getUserType() != null && !"ADMIN".equals(user.getUserType()))) {
             throw new BusinessException("不能禁用自己或撤销自己的管理员权限");
         }
-        return ApiResult.success(userService.update(user));
+        User saved = userService.update(user);
+        logs.log(actor.id(), actor.username(), "修改账号 #" + saved.getId(), OperationLogService.clientIp(request), "成功");
+        return ApiResult.success(saved);
     }
 
+    @Transactional
     @DeleteMapping("/{id}")
-    public ApiResult<Void> delete(@PathVariable Long id, @RequestAttribute("authenticatedUserId") Long userId) {
-        if (userId.equals(id)) throw new BusinessException("不能删除当前登录账号");
+    public ApiResult<Void> delete(@PathVariable Long id, @RequestAttribute("currentUser") CurrentUser actor,
+                                  HttpServletRequest request) {
+        if (actor.id().equals(id)) throw new BusinessException("不能删除当前登录账号");
         userService.delete(id);
+        logs.log(actor.id(), actor.username(), "删除账号 #" + id, OperationLogService.clientIp(request), "成功");
         return ApiResult.success();
     }
 

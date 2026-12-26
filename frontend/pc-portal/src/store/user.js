@@ -30,8 +30,8 @@ export const useUserStore = defineStore('user', () => {
     localStorage.removeItem('permCodes')
     token.value = data.token
     userInfo.value = { userId: data.userId, nickname: data.nickname, userType: data.userType }
-    localStorage.setItem('token', data.token)
     localStorage.setItem('userInfo', JSON.stringify(userInfo.value))
+    localStorage.setItem('token', data.token)
     loadPerms()
   }
 
@@ -46,7 +46,7 @@ export const useUserStore = defineStore('user', () => {
     pendingPerms = (async () => {
       try {
         const codes = await userApi.perms()
-        if (version !== sessionVersion) return
+        if (version !== sessionVersion || localStorage.getItem('token') !== token.value) return
         permCodes.value = Array.isArray(codes) ? codes : []
         localStorage.setItem('permCodes', JSON.stringify(permCodes.value))
       } catch {
@@ -59,14 +59,17 @@ export const useUserStore = defineStore('user', () => {
   }
 
   function logout() {
+    const previousToken = token.value
     sessionVersion++
     pendingPerms = null
     token.value = ''
     userInfo.value = {}
     permCodes.value = []
-    localStorage.removeItem('token')
-    localStorage.removeItem('userInfo')
-    localStorage.removeItem('permCodes')
+    if (localStorage.getItem('token') === previousToken) {
+      localStorage.removeItem('userInfo')
+      localStorage.removeItem('permCodes')
+      localStorage.removeItem('token')
+    }
   }
 
   return { token, userInfo, isLoggedIn, userType, permCodes, setUser, logout, loadPerms }

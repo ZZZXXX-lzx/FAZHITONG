@@ -129,7 +129,10 @@
     <el-pagination v-if="total > 0" background layout="prev, pager, next, total" :total="total" :page-size="size" :current-page="page" @current-change="onPageChange" style="margin-top:20px;text-align:center" />
     <el-dialog v-model="detailVisible" title="案例详情" :width="mobile ? '94%' : '800px'">
       <template v-if="currentCase">
-        <h3 v-html="highlightTerms(currentCase.causeName)"></h3>
+        <div class="fzt-heading">
+          <h3 v-html="highlightTerms(currentCase.causeName)"></h3>
+          <el-button type="primary" plain size="small" @click="research.open('CASE', currentCase.id, currentCase.causeName)">保存案例或批注</el-button>
+        </div>
         <p><strong>法院：</strong>{{ currentCase.courtName }} <strong>年份：</strong>{{ currentCase.caseYear }}</p>
         <p><strong>关键词：</strong><span v-html="highlightTerms(currentCase.keywords)"></span></p>
         <p><strong>收录来源：</strong>{{ currentCase.source === 'SEED_REF' ? '模拟案例' : (currentCase.source || '未标注，请核对原文') }}</p>
@@ -174,6 +177,7 @@
         </section>
       </template>
     </el-dialog>
+    <ResearchEditor ref="research" />
   </div>
 </template>
 
@@ -186,6 +190,9 @@ import { highlight } from '@/utils/highlight'
 import { useMobile } from '@/utils/device'
 import { readSearchState, searchQuery } from '@/utils/searchQuery'
 import SavedSearches from '@/components/SavedSearches.vue'
+import ResearchEditor from '@/views/c/research/ResearchEditor.vue'
+
+const research = ref(null)
 
 const router = useRouter()
 const route = useRoute()

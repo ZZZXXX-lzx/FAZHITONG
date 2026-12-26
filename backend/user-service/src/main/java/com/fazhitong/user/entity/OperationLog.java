@@ -16,4 +16,8 @@ public class OperationLog {
     private String result;
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createTime;
+
+    public String getActionType() {
+        return OperationType.of(action).label;
+    }
 }

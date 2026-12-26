@@ -26,6 +26,7 @@
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item command="/mine">个人中心</el-dropdown-item>
+                <el-dropdown-item command="/research">研究资料夹</el-dropdown-item>
                 <el-dropdown-item v-if="workspace" :command="workspace.path">{{ workspace.title }}</el-dropdown-item>
                 <el-dropdown-item command="/feedback">意见反馈</el-dropdown-item>
                 <el-dropdown-item divided command="logout">退出登录</el-dropdown-item>

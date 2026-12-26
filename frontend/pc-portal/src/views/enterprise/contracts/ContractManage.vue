@@ -4,6 +4,7 @@
     <div class="fzt-heading">
       <div><h1>合同管理</h1><p>跟踪正文版本、审查记录与签署进度</p></div>
       <div class="fzt-actions">
+        <router-link to="/enterprise/obligations">履约清单 ›</router-link>
         <el-button @click="showQuick = true" :icon="DocumentChecked">快速审查</el-button>
         <el-button type="primary" :icon="Plus" @click="showCreate = true">新建合同</el-button>
       </div>

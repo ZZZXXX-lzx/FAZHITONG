@@ -18,6 +18,7 @@ import com.fazhitong.document.mapper.DocumentCategoryMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -145,6 +146,30 @@ public class DocumentService {
                 .eq(DocumentRecord::getId, id)
                 .eq(DocumentRecord::getUserId, userId));
         return rows > 0;
+    }
+
+    public record Summary(Long id, String docName, Long templateId, LocalDateTime createTime) {}
+
+    public PageResult<Summary> myRecords(Long userId, PageParam params) {
+        int page = params.getPage();
+        int size = params.getSize();
+        Page<DocumentRecord> result = recordMapper.selectPage(new Page<>(page, size),
+                new LambdaQueryWrapper<DocumentRecord>()
+                        .select(DocumentRecord::getId, DocumentRecord::getDocName,
+                                DocumentRecord::getTemplateId, DocumentRecord::getCreateTime)
+                        .eq(DocumentRecord::getUserId, userId)
+                        .orderByDesc(DocumentRecord::getCreateTime).orderByDesc(DocumentRecord::getId));
+        List<Summary> summaries = result.getRecords().stream()
+                .map(r -> new Summary(r.getId(), r.getDocName(), r.getTemplateId(), r.getCreateTime()))
+                .toList();
+        return PageResult.of(summaries, result.getTotal(), page, size);
+    }
+
+    public DocumentRecord getRecord(Long id, Long userId) {
+        DocumentRecord record = recordMapper.selectOne(new LambdaQueryWrapper<DocumentRecord>()
+                .eq(DocumentRecord::getUserId, userId).eq(DocumentRecord::getId, id));
+        if (record == null) throw new BusinessException(404, "文书记录不存在");
+        return record;
     }
 
     public List<DocumentRecord> myRecords(Long userId) {

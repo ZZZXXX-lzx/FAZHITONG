@@ -10,10 +10,17 @@ SCHEMA = (
     "init-database", "phase1-compliance", "phase2-contract", "phase4-lawyer",
     "phase5-investment", "phase6-legal-review", "phase7-team", "phase7-system-config",
     "phase8-operation-log", "seed-regulations", "seed-regulation-articles", "phase10-platform",
+    "phase11-workspaces", "phase12-matters", "phase13-research",
 )
 TENANT_TABLES = (
     "enterprise_contract", "ip_record", "investment_record", "legal_review",
     "compliance_answer", "compliance_report", "contract_record",
+)
+LOOKUP_INDEXES = (
+    ("lawyer_task", "idx_task_case", "case_id,lawyer_id,done,due_date,id"),
+    ("document_record", "idx_document_recent", "user_id,create_time,id"),
+    ("enterprise_contract", "idx_contract_due", "enterprise_id,status,expire_date"),
+    ("ip_record", "idx_ip_due", "enterprise_id,status,expire_date"),
 )
 
 
@@ -78,6 +85,21 @@ class Database:
             "GROUP BY index_name HAVING COUNT(*)=1 AND MAX(column_name)='user_id') AS idx")
         return count != "0"
 
+    def missing_lookup_indexes(self):
+        rows = self.execute(
+            "SELECT table_name, index_name, "
+            "GROUP_CONCAT(IF(sub_part IS NULL, COALESCE(column_name,'*'), '*') ORDER BY seq_in_index) "
+            "FROM information_schema.statistics WHERE table_schema=DATABASE() AND is_visible='YES' "
+            "AND index_type='BTREE' GROUP BY table_name, index_name")
+        existing = [line.split("\t") for line in rows.splitlines()]
+        for table, name, keys in LOOKUP_INDEXES:
+            # Reuse operator-created indexes with an equivalent leading column sequence.
+            if any(t == table and (cols + ",").startswith(keys + ",") for t, _, cols in existing):
+                continue
+            if any(t == table and n == name for t, n, _ in existing):
+                raise SystemExit(f"索引 {table}.{name} 已用于其他字段，请核对并保留原索引")
+            yield table, name, keys
+
     def workspace_bounds(self):
         # Ignore MySQL's cached statistics, especially immediately after ALTER or a new login.
         maximum = self.execute("SELECT GREATEST(1, (SELECT IFNULL(MAX(id),0) FROM enterprise_workspace),"
@@ -120,6 +142,8 @@ class Database:
             ("enterprise_contract", "archive_time", "DATETIME NULL"),
             ("document_record", "doc_name", "VARCHAR(255) NULL"),
             ("regulation", "source_url", "VARCHAR(2048) NULL"),
+            ("regulation", "revision", "INT NOT NULL DEFAULT 1"),
+            ("regulation_article", "revision", "INT NOT NULL DEFAULT 1"),
         ]
         additions.extend(re.findall(r"^ALTER TABLE `?(\w+)`? ADD COLUMN (\w+) (.+);$",
                                    script("phase10-platform"), re.MULTILINE))
@@ -131,6 +155,10 @@ class Database:
         for table in ("enterprise_info", "enterprise_workspace"):
             if not self.has_unique_user(table):
                 self.execute(f"ALTER TABLE {table} ADD UNIQUE KEY uk_enterprise_user (user_id)")
+
+        for table, name, keys in list(self.missing_lookup_indexes()):
+            print("补充索引", table + "." + name)
+            self.execute(f"ALTER TABLE `{table}` ADD INDEX `{name}` ({keys})")
 
         # Legacy clients frequently supplied enterprise_id=1. Never guess the owner.
         maximum, next_id = self.workspace_bounds()
@@ -154,12 +182,36 @@ class Database:
             raise SystemExit("缺少表 " + ", ".join(sorted(expected - tables)))
         required = set(re.findall(r"^ALTER TABLE `?(\w+)`? ADD COLUMN (\w+)",
                                   script("phase10-platform"), re.MULTILINE))
-        required.update({("case_government", "judgment_basis"), ("document_record", "doc_name"),
+        required.update({("regulation", "revision"), ("regulation_article", "revision"),
+                         ("case_government", "judgment_basis"), ("document_record", "doc_name"),
                          ("enterprise_workspace", "user_id"), ("contract_version", "revision"),
                          ("regulation", "source_url"), ("regulation_article", "article_no"),
-                         ("enterprise_contract", "archive_time"), ("lawyer_client", "lawyer_id")})
+                         ("enterprise_contract", "archive_time"), ("lawyer_client", "lawyer_id"),
+                         ("lawyer_task", "lawyer_id"), ("lawyer_task", "case_id"),
+                         ("lawyer_task", "due_date"), ("lawyer_task", "revision"),
+                         ("lawyer_task", "title"), ("lawyer_task", "done"),
+                         ("lawyer_task", "completed_at"), ("lawyer_task", "create_time"),
+                         ("saved_search", "user_id"), ("saved_search", "kind"),
+                         ("saved_search", "name"), ("saved_search", "filters"),
+                         ("saved_search", "create_time"), ("saved_search", "id"), ("lawyer_task", "id")})
+        for table, names in {
+            "lawyer_case_activity": "id lawyer_id case_id kind content revision create_time edit_time",
+            "lawyer_case_document": "case_id record_id create_time",
+            "research_entry": ("id user_id kind target_id saved_title source_stamp folder note revision "
+                               "create_time update_time"),
+            "lawyer_case_reference": "case_id entry_id create_time",
+            "contract_obligation": ("id enterprise_id contract_id contract_revision title category assignee "
+                                    "due_date remind_days amount clause description status completed_on "
+                                    "revision create_time update_time"),
+            "contract_obligation_event": ("id obligation_id revision actor_id action title category assignee "
+                                          "due_date remind_days amount clause description completed_on note create_time"),
+        }.items():
+            required.update((table, column) for column in names.split())
         if required - columns:
             raise SystemExit("缺少字段 " + ", ".join(".".join(item) for item in sorted(required - columns)))
+        missing = [table + "." + name for table, name, _ in self.missing_lookup_indexes()]
+        if missing:
+            raise SystemExit("请先执行 migrate 补充索引 " + ", ".join(missing))
         for table in ("enterprise_info", "enterprise_workspace"):
             if not self.has_unique_user(table):
                 raise SystemExit(f"{table}.user_id 缺少唯一索引，请先执行 migrate")

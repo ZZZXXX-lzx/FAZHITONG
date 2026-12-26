@@ -10,6 +10,8 @@ import java.time.LocalDateTime;
 public class RegulationArticle {
     @TableId(type = IdType.AUTO)
     private Long id;
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    private Integer revision;
     private Long regulationId;
     @TableField("article_no")
     private String articleNo;

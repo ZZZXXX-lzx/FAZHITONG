@@ -19,10 +19,17 @@ app.use(router)
 
 // 应用启动时同步一次用户可见服务模块权限，反映后台角色权限调整
 import { useUserStore } from '@/store/user'
-useUserStore(pinia).loadPerms()
+const userStore = useUserStore(pinia)
+userStore.loadPerms()
 
 // 应用启动时加载全局系统配置（平台名称、客服电话等），并写入页面标题
 import { useAppStore } from '@/store/app'
 useAppStore(pinia).loadConfig()
+
+// A session changed in another tab. Discard account-specific forms and data.
+window.addEventListener('storage', event => {
+  if (event.storageArea !== localStorage || (event.key !== 'token' && event.key !== null)) return
+  if ((localStorage.getItem('token') || '') !== userStore.token) window.location.reload()
+})
 
 app.mount('#app')

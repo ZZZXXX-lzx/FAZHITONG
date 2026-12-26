@@ -5,6 +5,7 @@ import com.fazhitong.common.dto.ApiResult;
 import com.fazhitong.common.dto.PageParam;
 import com.fazhitong.common.dto.PageResult;
 import com.fazhitong.common.security.Access;
+import com.fazhitong.contract.dto.Deadline;
 import com.fazhitong.contract.entity.ContractVersion;
 import com.fazhitong.contract.entity.EnterpriseContract;
 import com.fazhitong.contract.service.ContractService;
@@ -43,6 +44,12 @@ public class EnterpriseContractController {
             @RequestParam(required = false) String keyword, @RequestParam(required = false) String status,
             PageParam pageParam) {
         return ApiResult.success(contracts.list(workspace, keyword, status, pageParam));
+    }
+
+    @GetMapping("/deadlines")
+    public ApiResult<PageResult<Deadline>> deadlines(@RequestAttribute("enterpriseId") Long workspace,
+            @RequestParam(defaultValue = "30") int days, PageParam params) {
+        return ApiResult.success(contracts.deadlines(workspace, days, params));
     }
 
     @GetMapping("/expiring")

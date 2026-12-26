@@ -23,12 +23,22 @@ export function dateTime(time) {
 }
 
 // A quote from a generated report is only a navigation target when it occurs exactly once.
+// Textarea values use LF. Resolve the display offsets back to the untouched contract.
+export const quoteLines = text => text.replace(/\r\n?/g, '\n')
+
+function originalOffset(text, offset) {
+  for (let cr = text.indexOf('\r\n'); cr >= 0 && cr < offset; cr = text.indexOf('\r\n', cr + 2)) offset++
+  return offset
+}
+
 export function locateQuote(text, value) {
-  const quote = value?.trim()
+  const quote = quoteLines(value?.trim() || '')
   if (!quote || !text) return null
-  const start = text.indexOf(quote)
-  if (start < 0 || text.indexOf(quote, start + 1) !== -1) return null
-  return { before: text.slice(0, start), quote, after: text.slice(start + quote.length) }
+  const normalized = quoteLines(text)
+  const index = normalized.indexOf(quote)
+  if (index < 0 || normalized.indexOf(quote, index + 1) !== -1) return null
+  const start = originalOffset(text, index), end = originalOffset(text, index + quote.length)
+  return { before: text.slice(0, start), quote: text.slice(start, end), after: text.slice(end) }
 }
 
 export function compareText(before, after) {

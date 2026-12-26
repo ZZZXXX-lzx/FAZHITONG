@@ -21,6 +21,16 @@ public class LawyerClientService {
     private final LawyerClientMapper clientMapper;
     private final LawyerCaseMapper caseMapper;
 
+    public record ClientLabel(Long id, String clientName) {}
+
+    public ClientLabel label(Long id, Long owner) {
+        var client = clientMapper.selectOne(new LambdaQueryWrapper<LawyerClient>()
+                .select(LawyerClient::getId, LawyerClient::getClientName)
+                .eq(LawyerClient::getId, id).eq(LawyerClient::getLawyerId, owner));
+        if (client == null) throw new BusinessException(404, "客户不存在");
+        return new ClientLabel(client.getId(), client.getClientName());
+    }
+
     public LawyerClient create(LawyerClient c) {
         c.setId(null);
         if (c.getClientType() == null || c.getClientType().isBlank()) {

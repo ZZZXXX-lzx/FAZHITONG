@@ -32,8 +32,9 @@ public class IpRecordController {
             @RequestAttribute("enterpriseId") Long enterpriseId,
             @RequestParam(required = false) String ipType,
             @RequestParam(required = false) String status,
+            @RequestParam(required = false) Long recordId,
             PageParam pageParam) {
-        return ApiResult.success(ipRecordService.list(enterpriseId, ipType, status, pageParam));
+        return ApiResult.success(ipRecordService.list(enterpriseId, ipType, status, recordId, pageParam));
     }
 
     @PutMapping

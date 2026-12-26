@@ -84,6 +84,7 @@
     <el-dialog v-model="detailOpen" :title="detail?.title" :width="mobile ? '94%' : '860px'" top="5vh" destroy-on-close @close="closeDetail">
       <template v-if="detail">
         <div class="detail-meta">
+          <el-button v-if="detail.id" type="primary" plain size="small" @click="research.open('REGULATION', detail.id, detail.title)">保存法规或批注</el-button>
           <el-tag size="small" :type="'primary'">{{ detail.lawType || '类型未标注' }}</el-tag>
           <span>发布机关：{{ detail.issuingAuthority || '未标注' }}</span>
           <span>发布 {{ detail.publishDate || '—' }}</span>
@@ -120,7 +121,11 @@
 
         <div class="article-list">
           <div v-for="a in filteredArticles" :id="'art-' + a.id" :key="a.id" :class="highlightClass(a)">
-            <div class="article-no">{{ a.articleNo }}</div>
+            <div class="article-no">
+              {{ a.articleNo }}
+              <el-button v-if="a.id" link type="primary" size="small" :aria-label="'保存条文 ' + a.articleNo"
+                @click="research.open('ARTICLE', a.id, detail.title + ' · ' + a.articleNo)">保存条文</el-button>
+            </div>
             <div class="article-body" v-html="highlightText(a.content)"></div>
           </div>
         </div>
@@ -132,6 +137,7 @@
         </div>
       </template>
     </el-dialog>
+    <ResearchEditor ref="research" />
   </div>
 </template>
 
@@ -145,6 +151,9 @@ import { useMobile } from '@/utils/device'
 import { regulationStatus, regulationSource, findReferencedArticle } from '@/utils/regulation'
 import { readSearchState, searchQuery, caseSearchReturnPath } from '@/utils/searchQuery'
 import SavedSearches from '@/components/SavedSearches.vue'
+import ResearchEditor from '@/views/c/research/ResearchEditor.vue'
+
+const research = ref(null)
 
 const route = useRoute()
 const router = useRouter()
@@ -481,6 +490,7 @@ onMounted(() => {
 .article-item { display: flex; gap: 14px; padding: 12px 2px; border-bottom: 1px solid #f0f0f0; }
 .article-item.highlight { background: #fff8e9; border-radius: 8px; padding: 12px 8px; box-shadow: inset 3px 0 0 #f5a623; }
 .article-item.highlight .article-body { color: #4a3a10; }
+.article-no .el-button { display: block; margin-top: 5px; }
 .article-no { flex: none; font-weight: 700; color: var(--green); width: 90px; }
 .article-body { line-height: 1.8; color: #333; white-space: pre-wrap; }
 

@@ -11,6 +11,8 @@ import java.util.List;
 public class Regulation {
     @TableId(type = IdType.AUTO)
     private Long id;
+    @TableField(updateStrategy = FieldStrategy.NEVER)
+    private Integer revision;
     private String title;
     private String lawType;
     private String issuingAuthority;

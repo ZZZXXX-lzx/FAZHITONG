@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fazhitong.common.dto.PageParam;
 import com.fazhitong.common.dto.PageResult;
 import com.fazhitong.common.exception.BusinessException;
+import com.fazhitong.common.utils.BusinessDate;
 import com.fazhitong.contract.entity.IpRecord;
 import com.fazhitong.contract.mapper.IpRecordMapper;
 import lombok.RequiredArgsConstructor;
@@ -28,9 +29,10 @@ public class IpRecordService {
         return record;
     }
 
-    public PageResult<IpRecord> list(Long enterpriseId, String ipType, String status, PageParam pageParam) {
+    public PageResult<IpRecord> list(Long enterpriseId, String ipType, String status, Long recordId, PageParam pageParam) {
         LambdaQueryWrapper<IpRecord> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(IpRecord::getEnterpriseId, enterpriseId);
+        if (recordId != null) wrapper.eq(IpRecord::getId, recordId);
         if (ipType != null && !ipType.isBlank()) wrapper.eq(IpRecord::getIpType, ipType);
         if (status != null && !status.isBlank()) wrapper.eq(IpRecord::getStatus, status);
         wrapper.orderByDesc(IpRecord::getCreateTime).orderByDesc(IpRecord::getId);
@@ -63,14 +65,14 @@ public class IpRecordService {
     /** 即将到期的知识产权（默认 90 天内） */
     public List<IpRecord> listExpiring(Long enterpriseId, int days) {
         if (days < 0 || days > 366) throw new BusinessException("提醒天数须在 0 到 366 之间");
-        LocalDateTime threshold = java.time.LocalDate.now().plusDays(days).atTime(java.time.LocalTime.MAX);
+        LocalDateTime today = BusinessDate.today().atStartOfDay();
         List<IpRecord> list = ipRecordMapper.selectList(
                 new LambdaQueryWrapper<IpRecord>()
                         .eq(IpRecord::getEnterpriseId, enterpriseId)
                         .eq(IpRecord::getStatus, "GRANTED")
-                        .isNotNull(IpRecord::getExpireDate)
-                        .between(IpRecord::getExpireDate, LocalDateTime.now().toLocalDate().atStartOfDay(), threshold)
-                        .orderByAsc(IpRecord::getExpireDate));
+                        .ge(IpRecord::getExpireDate, today)
+                        .lt(IpRecord::getExpireDate, today.plusDays(days + 1L))
+                        .orderByAsc(IpRecord::getExpireDate).orderByDesc(IpRecord::getId));
         for (IpRecord r : list) {
             r.setDaysToExpire(daysToExpire(r.getExpireDate()));
         }
@@ -79,6 +81,6 @@ public class IpRecordService {
 
     private Integer daysToExpire(LocalDateTime expireDate) {
         if (expireDate == null) return null;
-        return (int) java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.now(), expireDate.toLocalDate());
+        return (int) java.time.temporal.ChronoUnit.DAYS.between(BusinessDate.today(), expireDate.toLocalDate());
     }
 }

@@ -33,6 +33,8 @@ async function workspace(overrides = {}, manage = false, query = {}, confirm = a
   }]))
   const context = vm.createContext({})
   const mocks = {
+    './LawyerTasks.vue': { default: {} },
+    './RecentDocuments.vue': { default: {} },
     vue: {
       ref: value => ({ value }), reactive: value => value,
       computed: get => ({ get value() { return get() } }),
@@ -47,7 +49,7 @@ async function workspace(overrides = {}, manage = false, query = {}, confirm = a
   const names = manage === 'clients' ? `load, search, changePage, searchCases, linkedCases, keyword, page, total, clients,
     loadError, loading, openCreate, openEdit, form, save, saving, showDialog, remove, deletingIds` : manage ? `load, loadClients, loadStats, clientTotal, stats, filterStatus, keyword, cases,
     search, changePage, page, total, loadError, loading, openCreate, openEdit, form, save, saving,
-    showDialog, transition, busyIds, options, findClients, useClient, clearClient` : `loadOverview, loadConsultations, refresh, statCards,
+    showDialog, transition, busyIds, options, findClients, useClient, clearClient, filterClient, clientError, resolveClient, filterByClient, clearCase` : `loadOverview, loadConsultations, refresh, statCards,
     caseStats, recentCases, clientTotal, overviewError, recentError, consultTab, consultPage, consultList,
     consultError, consultLoading, watchTab, changeConsultPage, handleAnswer, answerContent, submitAnswer,
     answerSubmitting, answerDialog, handleView, detailItem, detailDialog`
@@ -480,4 +482,55 @@ test('client lookup keeps the selected client, drops stale responses and clears 
   for (const callback of cases.watches) await callback()
   assert.equal(cases.form.clientId, null)
   assert.equal(cases.options.value.length, 0)
+})
+
+test('creating a linked case uses the selected client even when they have no cases yet', async () => {
+  const p = await workspace({ clientById: async () => ({ id: 17, clientName: '甲公司' }) }, true, { clientId: '17' })
+  p.openCreate()
+  assert.equal(p.showDialog.value, false)
+  await p.resolveClient()
+  p.openCreate()
+  assert.equal(p.form.clientId, 17)
+  assert.equal(p.form.clientName, '甲公司')
+  assert.equal(p.options.value[0].id, 17)
+})
+
+test('an older client lookup cannot prefill the next client or unscoped case', async () => {
+  const pending = deferred()
+  const p = await workspace({ clientById: id => id === '1' ? pending.promise : { id: 2, clientName: '新客户' } },
+    true, { clientId: '1', caseId: '11' })
+  const old = p.resolveClient()
+  await p.filterByClient(2)
+  await p.resolveClient()
+  pending.resolve({ id: 1, clientName: '旧客户' })
+  await old
+  assert.equal(p.filterClient.value.id, 2)
+  assert.equal(p.route.query.caseId, undefined)
+  await p.clearClient()
+  await p.resolveClient()
+  p.openCreate()
+  assert.equal(p.form.clientId, null)
+  assert.equal(p.form.clientName, '')
+})
+
+test('case edits keep the original party while the directory shows the renamed client', async () => {
+  const p = await workspace({}, true)
+  p.openEdit({ id: 9, caseName: '租赁案', clientId: 4, clientName: '原名称', linkedClientName: '新名称' })
+  assert.equal(p.options.value[0].clientName, '新名称')
+  p.useClient(4)
+  assert.equal(p.form.clientName, '原名称')
+})
+
+test('exact case filters accept one safe positive ID and clear it on demand', async () => {
+  for (const id of [['3'], '0', '-1', '1.5', '9223372036854775807']) {
+    const p = await workspace({}, true, { caseId: id })
+    await p.load()
+    assert.equal(p.calls[0].args[0].caseId, undefined)
+  }
+  const p = await workspace({}, true, { caseId: '3', status: 'IN_PROGRESS' })
+  await p.load()
+  assert.equal(p.calls[0].args[0].caseId, '3')
+  await p.clearCase()
+  assert.equal(p.route.query.caseId, undefined)
+  assert.equal(p.route.query.status, 'IN_PROGRESS')
 })

@@ -21,6 +21,7 @@
         </div>
       </template>
 
+      <el-tag v-if="recordId" closable @close="clearRecord">指定记录 #{{ recordId }}</el-tag>
       <el-alert v-if="failed" type="error" :closable="false">记录加载失败 <el-button link type="primary" @click="load()">重试</el-button></el-alert>
       <el-table :data="records" stripe v-loading="loading">
         <el-table-column label="类型" width="100">
@@ -88,11 +89,20 @@
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
+import { computed, ref, reactive, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useLedger, ledgerDate } from '../useLedger'
 import { contractApi } from '@/api'
 
+const route = useRoute(), router = useRouter()
+const recordId = computed(() => {
+  const id = route.query.recordId
+  return typeof id === 'string' && /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) ? id : undefined
+})
+function clearRecord() {
+  return router.replace({ query: { ...route.query, recordId: undefined } })
+}
 const filterType = ref('')
 const showCreate = ref(false)
 const saving = ref(false)
@@ -111,8 +121,9 @@ function statusTag(s) {
 
 const { records, loading, failed, page, pageSize, total, load } = useLedger(
   contractApi.ipList,
-  () => ({ ipType: filterType.value || undefined }),
+  () => ({ ipType: filterType.value || undefined, recordId: recordId.value }),
 )
+watch(recordId, () => load(1))
 
 function openEdit(row) {
   editingId.value = row.id
@@ -158,7 +169,8 @@ async function remove(row) {
   try {
     await contractApi.ipDelete(row.id)
     ElMessage.success('删除成功')
-    load()
+    if (recordId.value) clearRecord()
+    else load()
   } catch {
     ElMessage.error('删除失败')
   }

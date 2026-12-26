@@ -213,3 +213,33 @@ test('permissions: failed requests can be retried', async () => {
   assert.equal(calls, 2)
   assert.equal(h.storage.get('permCodes'), '["read"]')
 })
+
+test('another tab switching accounts blocks stale writes and preserves the newer session', async () => {
+  const perms = deferred()
+  const h = await harness('pc-portal', { token: 'old' }, () => perms.promise)
+  const pending = h.store.loadPerms()
+  h.storage.set('userInfo', '{"userId":12}')
+  h.storage.set('token', 'new')
+  h.storage.set('permCodes', '["new.permissions"]')
+  await assert.rejects(h.request({ headers: {}, method: 'post' }), /登录账号已变更/)
+  await assert.rejects(h.fail(unauthorized('old')))
+  perms.resolve(['old.permissions'])
+  await pending
+  h.store.logout()
+  assert.equal(h.storage.get('token'), 'new')
+  assert.equal(h.storage.get('userInfo'), '{"userId":12}')
+  assert.equal(h.storage.get('permCodes'), '["new.permissions"]')
+  assert.deepEqual(h.redirects, [])
+})
+
+test('an admin approval opened before a tab switch cannot use the new administrator identity', async () => {
+  const h = await harness('admin', { admin_token: 'old' })
+  h.storage.set('admin_token', 'new')
+  h.storage.set('admin_userInfo', '{"userId":33}')
+  await assert.rejects(h.request({ headers: {}, method: 'post' }), /登录账号已变更/)
+  await assert.rejects(h.fail(unauthorized('old')))
+  h.store.logout()
+  assert.equal(h.storage.get('admin_token'), 'new')
+  assert.equal(h.storage.get('admin_userInfo'), '{"userId":33}')
+  assert.deepEqual(h.redirects, [])
+})

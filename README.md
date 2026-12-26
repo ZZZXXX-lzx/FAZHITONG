@@ -1,8 +1,10 @@
-# 法智通法律服务平台 1.0.1
+# 法智通法律服务平台
 
 法智通为个人、律师和企业提供法规与案例检索、咨询、文书起草、客户及案件管理、合同审查和合规台账。管理端负责用户与资质审核、内容维护、反馈处理和运营统计。
 
-[升级和回滚说明](docs/upgrade-1.0.1.md) · [部署说明](fazhitong-docs/09-deployment.html) · [产品路线](docs/product-upgrade-roadmap.md)
+当前版本为 **1.0.2**。本版在[工作台与检索升级](docs/upgrade-next.md)基础上新增案件工作台、办案清单、合同履约、研究资料夹和法规缺项检查。运行前，请按[1.0.2 升级与回退说明](docs/upgrade-matters.md)迁移并校验数据库，同时更新管理端和服务端。
+
+[1.0.1 历史升级记录](docs/upgrade-1.0.1.md) · [部署说明](fazhitong-docs/09-deployment.html) · [产品路线](docs/product-upgrade-roadmap.md)
 
 ## 本地启动
 
@@ -30,7 +32,7 @@ python3 scripts/database.py init
 python3 scripts/database.py check
 ```
 
-**已有 1.0 库**请先停写、备份并在副本验证，再运行以下命令。不要逐个重放历史 SQL。旧版曾共用企业编号，迁移不会把归属不明的记录分给新账号。请阅读[历史资料处理](docs/upgrade-1.0.1.md#历史资料处理)。
+**已有 1.0、1.0.1 或上一轮工作台数据库**请先停写、备份并在副本验证，再运行以下命令。不要逐个重放历史 SQL。旧版曾共用企业编号，迁移不会把归属不明的记录分给新账号。请阅读[历史资料处理](docs/upgrade-1.0.1.md#历史资料处理)。
 
 ```sh
 python3 scripts/database.py migrate
