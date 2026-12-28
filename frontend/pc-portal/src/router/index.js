@@ -18,6 +18,7 @@ const routes = [
       { path: 'consultation', name: 'Consultation', component: () => import('@/views/c/consultation/ConsultationPage.vue'), meta: { title: '法律咨询' } },
       { path: 'studio', name: 'Studio', component: () => import('@/views/c/studio/Studio.vue'), meta: { title: '办案工作台' } },
       { path: 'case-watch', name: 'CaseWatch', component: () => import('@/views/c/cases/CaseWatch.vue'), meta: { title: '案例追踪', requiresAuth: true } },
+      { path: 'case-follow', name: 'CaseFollow', component: () => import('@/views/c/cases/CaseFollow.vue'), meta: { title: '单篇追踪', requiresAuth: true } },
       { path: 'cases', name: 'Cases', component: () => import('@/views/c/cases/CaseSearch.vue'), meta: { title: '案例检索' } },
       { path: 'regulations', name: 'Regulations', component: () => import('@/views/c/regulations/RegulationLibrary.vue'), meta: { title: '法律法规库' } },
       { path: 'templates', name: 'Templates', component: () => import('@/views/c/templates/TemplateList.vue'), meta: { title: '合同模板' } },

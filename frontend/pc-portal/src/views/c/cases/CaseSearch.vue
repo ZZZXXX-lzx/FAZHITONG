@@ -4,6 +4,7 @@
       <h2>案例检索</h2>
       <p>按案名、案由或法条检索，查看办案要点和关联条文。</p>
       <router-link to="/case-watch">案例追踪 →</router-link>　
+      <router-link to="/case-follow">单篇追踪 →</router-link>　
       <router-link to="/studio">类案对比与研究报告 →</router-link>
       <LibraryFreshness group="cases" :status="stats?.library" />
     </div>
@@ -183,6 +184,7 @@
         <div class="fzt-heading">
           <h3 v-html="highlightTerms(caseTitle(currentCase))"></h3>
           <router-link :to="{path:'/studio',query:{example:currentCase.id}}">加入类案对比</router-link>
+          <el-button v-if="user.isLoggedIn" size="small" :loading="following" @click="followCase">关注单篇</el-button>
           <el-button type="primary" plain size="small" @click="research.open('CASE', currentCase.id, caseTitle(currentCase))">保存案例或批注</el-button>
         </div>
         <div class="case-meta">
@@ -259,6 +261,16 @@ import ResearchEditor from '@/views/c/research/ResearchEditor.vue'
 
 const research = ref(null)
 
+const following = ref(false)
+async function followCase() {
+  if (following.value) return
+  following.value = true
+  try {
+    const follow = await caseApi.follow(currentCase.value.id)
+    await router.push({ path: '/case-follow', query: { follow } })
+  } catch { /* Request interceptor displays errors. */ }
+  finally { following.value = false }
+}
 const router = useRouter()
 const route = useRoute()
 const sourceLabels = { guidance: '最高法指导性案例', court: '最高法典型案例', procuratorial: '最高检指导性案例', spp: '最高检典型案例', reference: '入库参考案例' }

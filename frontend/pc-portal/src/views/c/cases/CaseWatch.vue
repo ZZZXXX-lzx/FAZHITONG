@@ -6,6 +6,7 @@
         <p>保存检索条件，跟进新入库的匹配案例。</p>
       </div>
       <div class="tools">
+        <router-link to="/case-follow">单篇追踪</router-link>
         <router-link to="/cases">案例检索</router-link>
         <router-link to="/notifications?type=BIZ_CASE_MATCH">追踪消息</router-link>
         <button :disabled="busy" @click="refresh">刷新</button>
