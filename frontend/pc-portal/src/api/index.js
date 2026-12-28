@@ -158,6 +158,7 @@ export const researchApi = {
 }
 
 export const caseApi = {
+  analytics: params => request.get('/case/analytics', { params, timeout: 45000 }),
   follow: id => request.post('/case/follow/case/' + id),
   search: (params) => request.get('/case/search', { params }),
   links: (params) => request.get('/case/links', { params }),

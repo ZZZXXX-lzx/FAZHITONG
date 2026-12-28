@@ -3,6 +3,7 @@
     <div class="page-header">
       <h2>案例检索</h2>
       <p>按案名、案由或法条检索，查看办案要点和关联条文。</p>
+      <router-link to="/case-analytics">全库裁判统计 →</router-link>　
       <router-link to="/case-watch">案例追踪 →</router-link>　
       <router-link to="/case-follow">单篇追踪 →</router-link>　
       <router-link to="/studio">类案对比与研究报告 →</router-link>

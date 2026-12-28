@@ -6,6 +6,7 @@ import com.fazhitong.common.dto.PageParam;
 import com.fazhitong.common.dto.PageResult;
 import com.fazhitong.casemgt.entity.CaseGovernment;
 import com.fazhitong.casemgt.service.CaseService;
+import com.fazhitong.casemgt.service.CaseAnalytics;
 import com.fazhitong.casemgt.service.LibraryUpdates;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
@@ -20,6 +21,16 @@ public class CaseController {
 
     private final CaseService caseService;
     private final LibraryUpdates updates;
+
+    private final CaseAnalytics analytics;
+
+    @GetMapping("/analytics")
+    public ApiResult<Map<String,Object>> analytics(
+            @RequestParam(required=false) String region, @RequestParam(required=false) String court,
+            @RequestParam(required=false) String year, @RequestParam(required=false) String cause,
+            @RequestParam(required=false) String label, @RequestParam(defaultValue="1") int page) {
+        return ApiResult.success(analytics.query(region,court,year,cause,label,page));
+    }
 
     @GetMapping("/stats")
     public ApiResult<Map<String, Object>> stats() {

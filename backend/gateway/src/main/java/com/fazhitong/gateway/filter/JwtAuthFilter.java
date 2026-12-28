@@ -39,7 +39,7 @@ public class JwtAuthFilter implements GlobalFilter, Ordered {
         return HttpMethod.GET.equals(method) && (PUBLIC_READS.contains(path)
                 || path.matches("/api/document/templates/[0-9]+")
                 || path.matches("/api/consultation/lawyer-service/prices/[0-9]+")
-                || path.matches("/api/case/(stats|search|links|[0-9]+|kg/(domains|graph|related))")
+                || path.matches("/api/case/(analytics|stats|search|links|[0-9]+|kg/(domains|graph|related))")
                 || path.matches("/api/case/knowledge/(categories|articles(/[0-9]+)?)")
                 || path.matches("/api/case/regulation/(search|resolve|timeline|[0-9]+(/(detail|articles))?)"));
     }

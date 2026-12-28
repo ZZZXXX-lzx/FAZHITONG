@@ -113,9 +113,35 @@ def inserts(table, fields, rows):
         yield prefix + ",".join(batch) + ";"
 
 
+def incremental_cases(rows):
+    """Keep the first source in a worker batch, ignoring layout-only republications."""
+    seen, sources = set(), set()
+    for row in rows:
+        compact = re.sub(r"\s+", "", row.get("full_text") or "")
+        digest = hashlib.sha256(compact.encode()).digest() if len(compact) >= 120 else None
+        if row["source"] in sources or (digest and digest in seen):
+            continue
+        sources.add(row["source"])
+        if digest:
+            seen.add(digest)
+        yield row
+
+
 def statements(laws, cases, items=(), *, upgrade=True, lease=None, status_changes=(), snapshot_date=None):
     """One atomic publication. Only the offline bootstrap may upgrade untouched seed fixtures."""
     originals, samples = original_samples() if upgrade else ([], [])
+    normalized = ""
+    if not upgrade:
+        cases = list(incremental_cases(cases))
+        if cases:
+            normalized = """
+            INSERT IGNORE INTO case_hashes
+              SELECT UNHEX(SHA2(CONCAT('compact:',REGEXP_REPLACE(full_text,'[[:space:]]+','')),256))
+              FROM case_government WHERE CHAR_LENGTH(full_text)>=120;
+            UPDATE pack_case p JOIN case_hashes h ON
+              h.digest=UNHEX(SHA2(CONCAT('compact:',REGEXP_REPLACE(p.full_text,'[[:space:]]+','')),256))
+              SET p.matched=1 WHERE CHAR_LENGTH(REGEXP_REPLACE(p.full_text,'[[:space:]]+',''))>=120;
+            """
     ids = {}
     for i, row in enumerate(laws, 1):
         ids.setdefault(row["title"], i)
@@ -241,6 +267,7 @@ def statements(laws, cases, items=(), *, upgrade=True, lease=None, status_change
     UPDATE pack_case p JOIN case_hashes h ON h.digest=UNHEX(SHA2(p.full_text,256)) SET p.matched=1;
     UPDATE pack_case p JOIN case_hashes h ON h.digest=UNHEX(SHA2(RIGHT(p.source,32),256))
       SET p.matched=1 WHERE p.source LIKE '%#%';
+    {normalized}
     INSERT INTO case_government ({columns(CASE)},status)
       SELECT {columns(CASE, "p.")},1 FROM pack_case p WHERE matched=0;
     SET @cases=ROW_COUNT();

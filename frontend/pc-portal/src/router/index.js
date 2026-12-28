@@ -19,6 +19,7 @@ const routes = [
       { path: 'studio', name: 'Studio', component: () => import('@/views/c/studio/Studio.vue'), meta: { title: '办案工作台' } },
       { path: 'case-watch', name: 'CaseWatch', component: () => import('@/views/c/cases/CaseWatch.vue'), meta: { title: '案例追踪', requiresAuth: true } },
       { path: 'case-follow', name: 'CaseFollow', component: () => import('@/views/c/cases/CaseFollow.vue'), meta: { title: '单篇追踪', requiresAuth: true } },
+      { path: 'case-analytics', name: 'CaseAnalytics', component: () => import('@/views/c/cases/CaseAnalytics.vue'), meta: { title: '全库裁判统计' } },
       { path: 'case-insights', name: 'CaseInsights', component: () => import('@/views/c/cases/CaseInsights.vue'), meta: { title: '案例深度分析' } },
       { path: 'cases', name: 'Cases', component: () => import('@/views/c/cases/CaseSearch.vue'), meta: { title: '案例检索' } },
       { path: 'law-timeline', name: 'LawTimeline', component: () => import('@/views/c/regulations/LawTimeline.vue'), meta: { title: '法律时光机' } },

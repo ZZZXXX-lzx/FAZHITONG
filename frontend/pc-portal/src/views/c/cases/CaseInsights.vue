@@ -1,6 +1,11 @@
 <template>
   <main class="insights">
-    <nav><router-link to="/cases">← 案例检索</router-link> / 案例深度分析</nav>
+    <nav>
+      <router-link to="/cases">← 案例检索</router-link> / 案例深度分析　<router-link
+        :to="{ path: '/case-analytics', query: { cause: seed?.causeName } }"
+        >查看全库统计 →</router-link
+      >
+    </nav>
     <p v-if="error" role="alert">{{ error }} <button @click="init">重试</button></p>
     <p v-if="busy" role="status">正在读取案例样本…</p>
     <template v-if="seed">
@@ -10,6 +15,26 @@
           <router-link :to="'/cases?open=' + seed.id">查看案例详情 ↗</router-link>
         </div>
         <h1>{{ title(seed) }}</h1>
+        <aside v-if="refs.length" class="refs">
+          <h3>关联法条与引用案例</h3>
+          <p>按基准案例的依据栏匹配，最多展示 40 条。请核实适用版本。</p>
+          <div v-for="(r, i) in refs" :key="i" class="bar">
+            <router-link
+              v-if="r.regulationId"
+              target="_blank"
+              :to="{ path: '/regulations', query: { law: r.regulationId, article: r.articleNo } }"
+              >《{{ r.lawTitle }}》{{ r.articleNo }} ·
+              {{ r.matched ? '查看条文' : '核对版本' }} ↗</router-link
+            >
+            <span v-else>《{{ r.lawTitle }}》{{ r.articleNo }} · 未匹配</span>
+            <router-link
+              target="_blank"
+              :to="{ path: '/cases', query: { lawArticle: '《' + r.lawTitle + '》' + r.articleNo } }"
+              >检索引用此条的案例 ↗</router-link
+            >
+          </div>
+        </aside>
+        <p v-if="refError">关联条文读取失败，可在关联依据中查看原文。</p>
         <details v-for="[key, body] in sections" :key="key">
           <summary>{{ key }}</summary>
           <p>{{ body }}</p>
@@ -18,8 +43,7 @@
           <h3>审级与案号索引</h3>
           <ol>
             <li v-for="step in procedure" :key="step.entry">
-              <b>{{ step.stage }}</b
-              >　{{ step.entry }}
+              <b>{{ step.stage }}</b>　{{ step.entry }}
               <blockquote v-if="step.quote">{{ step.quote }}</blockquote>
             </li>
           </ol>
@@ -61,6 +85,9 @@
       <section>
         <div class="bar">
           <h2>相似案例推荐 · {{ filtered.length }} 篇</h2>
+          <button :disabled="!filtered.length || writing" @click="word">
+            {{ writing ? '生成中…' : '导出 Word 报告' }}
+          </button>
           <button :disabled="!filtered.length" @click="save">导出研究摘录</button>
         </div>
         <p>
@@ -106,7 +133,12 @@
 <script setup>
 import { computed, watch, ref, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
-import { caseApi } from '@/api'
+import { caseApi, regulationApi } from '@/api'
+import { buildDocx, downloadBlob } from '@/utils/docx'
+import { ElMessage } from 'element-plus'
+const writing = ref(false),
+  refs = ref([]),
+  refError = ref(false)
 import { title, rank, signals, counts, report, stages } from '@/utils/caseInsights'
 const route = useRoute(),
   seed = shallowRef(null),
@@ -178,6 +210,17 @@ async function init() {
     if (token !== serial) return
     if (!data || data.retired) throw Error()
     seed.value = data
+    refs.value = []
+    refError.value = false
+    if (data.judgmentBasis)
+      regulationApi
+        .resolveRefs(data.judgmentBasis.slice(0, 1600))
+        .then((list) => {
+          if (token === serial) refs.value = list || []
+        })
+        .catch(() => {
+          if (token === serial) refError.value = true
+        })
     busy.value = false
     await more()
   } catch {
@@ -204,12 +247,34 @@ async function more() {
     if (token === serial) busy.value = false
   }
 }
-function save() {
-  const body = report(
+async function word() {
+  writing.value = true
+  const id = seed.value.id
+  try {
+    const content = [
+      '基准案例：',
+      title(seed.value),
+      ...sections.value.map(([k, v]) => k + '：\n' + v),
+      '类案统计与逐篇核对：',
+      excerpt(),
+    ].join('\n')
+    const blob = await buildDocx('类案研究报告', content)
+    downloadBlob(blob, '类案研究报告-' + id + '.docx')
+  } catch {
+    ElMessage.error('Word 报告生成失败，请重试')
+  } finally {
+    writing.value = false
+  }
+}
+function excerpt() {
+  return report(
     seed.value,
     filtered.value,
     scope.value + '，导出 ' + (filter.value || '全部分类') + ' ' + filtered.value.length + ' 篇',
   )
+}
+function save() {
+  const body = excerpt()
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob(['\ufeff', body], { type: 'text/plain;charset=utf-8' }))
   a.download = '案例研究-' + seed.value.id + '.txt'
@@ -219,6 +284,16 @@ function save() {
 watch(() => route.query.id, init, { immediate: true })
 </script>
 <style scoped>
+.refs {
+  background: #f2f8f6;
+  padding: 12px;
+  border-radius: 10px;
+}
+.refs .bar {
+  border-top: 1px solid #d4e5df;
+  padding: 8px 0;
+  font-size: 14px;
+}
 .insights {
   max-width: 940px;
   margin: 24px auto;

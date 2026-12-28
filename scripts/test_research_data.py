@@ -12,6 +12,14 @@ from research_data import DATA, catalog, original_samples, snapshot
 
 
 class ResearchDataTest(unittest.TestCase):
+    def test_worker_deduplicates_layout_changes_only(self):
+        from research_data import incremental_cases
+        text = "数据样本" * 32
+        rows = [{"source": str(id_), "full_text": body} for id_, body in
+                [(1, text), (2, " ".join(text)), (3, text+"增补"), (4, "短句"), (5, "短句"), (5, text+"另一版")]]
+        self.assertEqual(["1", "3", "4", "5"], [r["source"] for r in incremental_cases(rows)])
+
+
     @classmethod
     def setUpClass(cls):
         cls.editions, cls.cases = snapshot()
