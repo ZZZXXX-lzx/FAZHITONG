@@ -19,12 +19,30 @@ public class CaseFollow {
     private final TransactionTemplate tx;
 
     // Exclude derived judgment_basis: opening a case can populate that cache.
-    private String stamp(long caseId) {
-        return db.queryForObject("""
-            SELECT (SELECT SHA2(JSON_ARRAY(cause_name,court_name,case_year,keywords,source,
-                       abstract,focus_points,full_text,judgment_result),256)
-                    FROM case_government WHERE id=? AND status=1)
-            """, String.class, caseId);
+    private static final List<String> FIELDS = List.of("cause_name", "court_name", "case_year",
+        "keywords", "source", "abstract", "focus_points", "full_text", "judgment_result");
+    private static final String SNAPSHOT = "SELECT SHA2(JSON_ARRAY(" + String.join(",", FIELDS)
+        + "),256), CONCAT_WS(','," + String.join(",", FIELDS.stream()
+            .map(field -> "SHA2(JSON_ARRAY(" + field + "),256)").toList())
+        + ") FROM case_government WHERE id=? AND status=1";
+
+    private record Snapshot(String stamp, String parts) {
+        String changes(String previous) {
+            if (parts == null || previous == null) return null;
+            String[] old = previous.split(",");
+            String[] current = parts.split(",");
+            if (old.length != FIELDS.size() || current.length != old.length) return null;
+            var changes = new StringJoiner(",");
+            for (int i = 0; i < old.length; i++) {
+                if (!old[i].equals(current[i])) changes.add(FIELDS.get(i));
+            }
+            return changes.toString();
+        }
+    }
+
+    private Snapshot snapshot(long caseId) {
+        return db.query(SNAPSHOT, rs -> rs.next()
+            ? new Snapshot(rs.getString(1), rs.getString(2)) : new Snapshot(null, null), caseId);
     }
 
     @Transactional
@@ -34,9 +52,10 @@ public class CaseFollow {
         if (!ids.isEmpty()) return ids.get(0);
         if (db.queryForObject("SELECT COUNT(*) FROM case_follow WHERE user_id=?", Long.class, user) >= 100)
             throw new BusinessException(400, "最多关注 100 篇案例");
-        String hash = stamp(caseId);
-        if (hash == null) throw new BusinessException(404, "案例不可用");
-        db.update("INSERT INTO case_follow(user_id,case_id,stamp) VALUES(?,?,?)", user, caseId, hash);
+        Snapshot hash = snapshot(caseId);
+        if (hash.stamp() == null) throw new BusinessException(404, "案例不可用");
+        db.update("INSERT INTO case_follow(user_id,case_id,stamp,field_stamps) VALUES(?,?,?,?)",
+            user, caseId, hash.stamp(), hash.parts());
         return db.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
     }
 
@@ -53,10 +72,28 @@ public class CaseFollow {
 
     public Object history(long user, long id) {
         return db.queryForList("""
-            SELECT e.id,e.kind,e.found_at AS foundAt,e.is_read AS isRead
+            SELECT e.id,e.kind,e.changed_fields AS changedFields,e.found_at AS foundAt,e.is_read AS isRead
             FROM case_follow_event e JOIN case_follow f ON f.id=e.follow_id
             WHERE f.user_id=? AND f.id=? ORDER BY e.id DESC
             """, user,id);
+    }
+
+    public Object timeline(long user) {
+        return db.queryForList("""
+            SELECT e.id,e.kind,e.changed_fields AS changedFields,e.found_at AS foundAt,
+                   e.is_read AS isRead,f.id AS followId,f.case_id AS caseId
+            FROM case_follow f JOIN case_follow_event e ON f.id=e.follow_id
+            WHERE f.user_id=? ORDER BY e.id DESC LIMIT 500
+            """, user);
+    }
+
+    public int checkAll(long user) {
+        var ids = db.queryForList("SELECT id FROM case_follow WHERE user_id=? ORDER BY id", Long.class, user);
+        int changed = 0;
+        for (long id : ids) {
+            if (check(user,id)) changed++;
+        }
+        return changed;
     }
 
     public int read(long user, long id, long through) {
@@ -72,15 +109,18 @@ public class CaseFollow {
 
     public boolean check(long user, long id) {
         return tx.execute(status -> {
-            var rows = db.queryForList("SELECT case_id,stamp FROM case_follow WHERE user_id=? AND id=? FOR UPDATE", user,id);
+            var rows = db.queryForList("SELECT case_id,stamp,field_stamps FROM case_follow WHERE user_id=? AND id=? FOR UPDATE", user,id);
             if (rows.isEmpty()) return false;
             var row = rows.get(0);
             String before = (String) row.get("stamp");
-            String after = stamp(((Number) row.get("case_id")).longValue());
-            db.update("UPDATE case_follow SET stamp=?,checked_at=NOW() WHERE id=?", after,id);
+            Snapshot current = snapshot(((Number) row.get("case_id")).longValue());
+            String after = current.stamp();
+            db.update("UPDATE case_follow SET stamp=?,field_stamps=?,checked_at=NOW() WHERE id=?",
+                after,current.parts(),id);
             if (Objects.equals(before,after)) return false;
             String kind = after == null ? "REMOVED" : before == null ? "RESTORED" : "CHANGED";
-            db.update("INSERT INTO case_follow_event(follow_id,kind) VALUES(?,?)", id,kind);
+            db.update("INSERT INTO case_follow_event(follow_id,kind,changed_fields) VALUES(?,?,?)",
+                id,kind,"CHANGED".equals(kind) ? current.changes((String) row.get("field_stamps")) : null);
             BusinessNotice.CASE_UPDATE.send(db,user,id);
             return true;
         });

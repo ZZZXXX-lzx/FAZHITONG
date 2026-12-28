@@ -18,6 +18,16 @@ public class CaseFollowController {
         return ApiResult.success(watches.list(user));
     }
 
+    @GetMapping("/timeline")
+    public ApiResult<?> timeline(@RequestAttribute("authenticatedUserId") long user) {
+        return ApiResult.success(watches.timeline(user));
+    }
+
+    @PostMapping("/check-all")
+    public ApiResult<?> checkAll(@RequestAttribute("authenticatedUserId") long user) {
+        return ApiResult.success(watches.checkAll(user));
+    }
+
     @PostMapping("/case/{caseId}")
     public ApiResult<?> start(@RequestAttribute("authenticatedUserId") long user, @PathVariable long caseId) {
         return ApiResult.success(watches.start(user, caseId));

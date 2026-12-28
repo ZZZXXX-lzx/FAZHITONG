@@ -145,6 +145,8 @@ class Database:
             self.execute("ALTER TABLE case_government MODIFY COLUMN source VARCHAR(512) NULL")
         columns = self.columns()
         additions = [
+            ("case_follow", "field_stamps", "VARCHAR(600) NULL"),
+            ("case_follow_event", "changed_fields", "VARCHAR(200) NULL"),
             ("library_sync_job", "resume_page", "INT UNSIGNED NOT NULL DEFAULT 1"),
             ("library_sync_item", "published_on", "DATE NULL"),
             ("case_government", "judgment_basis", "TEXT NULL"),
@@ -233,8 +235,8 @@ class Database:
             "library_sync_job": ("feed state last_attempt last_success next_check requested_at lease_until "
                                  "lease_token added articles reviewed failures resume_page message"),
             "library_sync_item": "source_url feed title state checked_at published_on",
-            "case_follow": "id user_id case_id stamp checked_at",
-            "case_follow_event": "id follow_id kind found_at is_read",
+            "case_follow": "id user_id case_id stamp field_stamps checked_at",
+            "case_follow_event": "id follow_id kind changed_fields found_at is_read",
             "case_watch": "id search_id baseline started_at checked_at",
             "case_watch_hit": "watch_id case_id found_at is_read",
             "law_watch": "id user_id title fingerprint summary previous_summary law_id checked_at changed_at",
