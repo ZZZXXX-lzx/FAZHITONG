@@ -101,6 +101,42 @@ public class RegulationService {
                 new org.springframework.jdbc.core.DataClassRowMapper<>(Regulation.Edition.class));
     }
 
+    // A missing local issuer cannot establish a relationship between same-title records.
+    private static final String SERIES = """
+        CASE WHEN r.law_type='地方性法规'
+             THEN COALESCE(NULLIF(TRIM(r.issuing_authority),''),CONCAT('#',r.id))
+             ELSE '' END
+        """;
+
+    public List<Map<String, Object>> timeline(Long id, String keyword) {
+        if (id == null) {
+            String word = keyword.strip();
+            if (word.isEmpty() || word.length() > 100) throw new BusinessException(400, "请输入法规名称");
+            return db.queryForList("""
+                SELECT MAX(r.id) AS id,r.title,r.law_type AS lawType, %s AS issuer,COUNT(*) AS editions
+                FROM regulation r WHERE LOCATE(:word,r.title)>0
+                GROUP BY r.title,r.law_type,issuer
+                ORDER BY CASE WHEN r.title=:word THEN 0 WHEN r.title=CONCAT('中华人民共和国',:word)
+                              THEN 1 ELSE 2 END,CHAR_LENGTH(r.title),r.title,r.law_type,issuer LIMIT 51
+                """.formatted(SERIES), Map.of("word",word));
+        }
+        if (id <= 0) throw new BusinessException(400, "法规编号无效");
+        var rows = db.queryForList("""
+            SELECT r.id,r.title,r.law_type AS lawType,r.issuing_authority AS issuingAuthority,
+                   r.publish_date AS publishDate,r.effective_date AS effectiveDate,
+                   r.source_url AS sourceUrl,r.status,r.revision,s.state AS sourceState,
+                   s.checked_at AS checkedAt,
+                   (SELECT COUNT(*) FROM regulation_article a WHERE a.regulation_id=r.id) AS articleCount,
+                   %s AS editionLabel
+            FROM regulation r JOIN regulation anchor
+              ON r.title=anchor.title AND r.law_type <=> anchor.law_type AND (%s)=(%s)
+            LEFT JOIN library_sync_item s ON s.source_url=CONVERT(r.source_url USING ascii)
+            WHERE anchor.id=:id ORDER BY r.effective_date DESC,r.publish_date DESC,r.id DESC
+            """.formatted(RegulationSearch.LABEL, SERIES, SERIES.replace("r.", "anchor.")), Map.of("id",id));
+        if (rows.isEmpty()) throw new BusinessException(404, "未找到该法规");
+        return rows;
+    }
+
     private Regulation findStatute(String name) {
         // Avoid mapping a historical title such as 合同法 to 劳动合同法, or picking an arbitrary edition.
         String title = name.strip().replace('〈', '《').replace('〉', '》');

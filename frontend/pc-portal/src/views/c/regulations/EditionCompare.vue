@@ -1,19 +1,19 @@
 <template>
   <section v-if="others.length" class="editions">
-    <span>收录 {{ law.editions.length }} 个版本</span>
-    <select v-model="choice" aria-label="选择另一版本">
+    <span v-if="!paired">收录 {{ law.editions.length }} 个版本</span>
+    <select v-if="!paired" v-model="choice" aria-label="选择另一版本">
       <option v-for="row in others" :key="row.id" :value="String(row.id)">
         {{ row.publishDate }} 公布 · {{ row.editionLabel || row.status || '收录版本' }}
       </option>
     </select>
-    <el-button type="primary" size="small" :disabled="!choice" @click="compare">版本对照</el-button>
-    <el-button link type="primary" size="small" :disabled="!choice" @click="open">阅读该版</el-button>
+    <el-button type="primary" size="small" :disabled="!choice" @click="compare">{{ paired ? '对照两个日期的条文' : '版本对照' }}</el-button>
+    <el-button v-if="!paired" link type="primary" size="small" :disabled="!choice" @click="open">阅读该版</el-button>
     <el-dialog v-model="visible" title="版本对照" width="min(1120px, 96vw)" top="3vh" append-to-body
       destroy-on-close @closed="reset" class="edition-dialog">
       <div class="comparison" v-loading="loading">
         <h3>{{ law.title }}</h3>
         <p class="notice">按相同条号并排显示。修订可能调整条号，同号条文的内容和适用范围可能不同，请以官方原文为准。</p>
-        <el-empty v-if="failed" description="另一版本未能加载，原版本仍可阅读">
+        <el-empty v-if="failed" :description="paired ? '版本未能核实，请重新查询' : '另一版本未能加载，原版本仍可阅读'">
           <el-button type="primary" plain @click="compare">重新加载</el-button>
         </el-empty>
         <template v-else-if="pair">
@@ -23,7 +23,7 @@
               <span>{{ version.editionLabel || version.status }}</span>
               <span v-if="version.effectiveDate">{{ version.effectiveDate }} 施行</span>
               <a v-if="regulationSource(version.sourceUrl)" :href="regulationSource(version.sourceUrl).href"
-                target="_blank" rel="noopener noreferrer">官方原文 ↗</a>
+                target="_blank" rel="noopener noreferrer">来源原文 ↗</a>
             </div>
           </div>
           <div v-if="!rows" class="notice">两个版本的条号无法唯一对应。请分别打开原文核对。</div>
@@ -70,18 +70,18 @@ import { regulationApi } from '@/api'
 import { regulationSource } from '@/utils/regulation'
 import { alignEditions, compareText, filterComparison } from '@/utils/editionCompare'
 
-const props = defineProps({ law: { type: Object, required: true } })
+const props = defineProps({ paired: Boolean, law: { type: Object, required: true } })
 const emit = defineEmits(['read'])
 const others = computed(() => (props.law.editions || []).filter(row => String(row.id) !== String(props.law.id)))
 const choice = ref(String(others.value[0]?.id || ''))
 const visible = ref(false), loading = ref(false), failed = ref(false)
-const selected = ref(null), list = ref(null)
+const base = ref(null), selected = ref(null), list = ref(null)
 const query = ref(''), changesOnly = ref(true), page = ref(1)
 const size = 8
 let version = 0
 
 const pair = computed(() => selected.value
-  ? [props.law, selected.value].sort((a, b) => String(a.publishDate).localeCompare(String(b.publishDate))) : null)
+  ? [base.value || props.law, selected.value].sort((a, b) => String(a.publishDate).localeCompare(String(b.publishDate))) : null)
 const rows = computed(() => pair.value ? alignEditions(...pair.value) : null)
 const changedCount = computed(() => rows.value?.filter(r => r.changed).length || 0)
 const filtered = computed(() => filterComparison(rows.value || [], query.value, changesOnly.value))
@@ -112,12 +112,23 @@ async function compare() {
   failed.value = false
   selected.value = null
   try {
-    const data = await regulationApi.getDetail(id)
+    const [original, data] = await Promise.all([
+      props.paired ? regulationApi.getDetail(props.law.id) : props.law,
+      regulationApi.getDetail(id)
+    ])
     if (current !== version || !visible.value) return
     if (!data || String(data.id) !== id || data.title !== props.law.title || data.lawType !== props.law.lawType) {
       failed.value = true
       return
     }
+    if (props.paired && (!original || original.id !== props.law.id || original.title !== props.law.title ||
+        original.lawType !== props.law.lawType || original.revision !== props.law.revision ||
+        data.revision !== others.value[0].revision ||
+        (original.lawType === '地方性法规' && original.issuingAuthority !== data.issuingAuthority))) {
+      failed.value = true
+      return
+    }
+    base.value = original
     selected.value = data
   } catch {
     if (current === version) failed.value = true

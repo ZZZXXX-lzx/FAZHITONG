@@ -1,40 +1,17 @@
 <template>
-  <section>
-    <h2>按日期查法规版本</h2>
-    <form @submit.prevent="lookup" class="row">
-      <input
-        v-model.trim="name"
-        required
-        placeholder="法规全名或简称，例如公司法"
-        aria-label="法规名称"
-        maxlength="100"
-      />
-      <input type="date" v-model="date" required aria-label="核对日期" />
-      <button class="primary" :disabled="busy">查看版本</button>
-    </form>
-    <p>
-      根据库内已知施行日期排列，标记指定日期之前最近一版。资料可能不全，修订、废止及过渡规定请查官方原文。
-    </p>
-    <p role="status">{{ message }}</p>
-    <article v-for="(r, i) in versions" :key="r.id">
-      <router-link target="_blank" :to="{ path: '/regulations', query: { law: r.id } }"
-        >{{ r.title }} ↗</router-link
-      >
-      · {{ r.status }}
-      <p>
-        公布 {{ r.publishDate || '待核' }}　施行 {{ r.effectiveDate || '待核' }}
-        <mark v-if="r === candidate">截至所选日期最近收录版</mark>
-      </p>
-      <button v-if="!i" @click="subscribe(r.title)" :disabled="busy || subs.some((x) => x.title === r.title)">
+  <LawTimeline ref="timeline" embedded @law="law = $event">
+    <template #default="{ law: row }">
+      <button @click="subscribe(row.title)" :disabled="busy || subs.some(x => x.title === row.title)">
         关注此法规
       </button>
-    </article>
-  </section>
-  <AccountLaws :law="versions[0]" :active="props.active" />
+    </template>
+  </LawTimeline>
+  <p role="status" v-if="message">{{ message }}</p>
+  <AccountLaws :law="law" :active="props.active" />
   <section>
     <h2>此浏览器的关注</h2>
     <p>
-      仅在此浏览器保存公开法规名和版本标记，同设备用户可见。打开工作台和每隔 30 分钟检查一次，最多关注 10
+      关注按标题合并同名版本，仅在此浏览器保存公开法规名和版本标记，同设备用户可见。打开工作台和每隔 30 分钟检查一次，最多关注 10
       项。离开页面后不发送站外消息。
     </p>
     <button @click="refresh" :disabled="checking || !subs.length">检查全部</button>
@@ -43,14 +20,7 @@
       <strong>{{ x.title }}</strong>　{{ x.error || x.time }}
       <mark v-if="x.changed">收录信息有变动</mark>
       <div class="row">
-        <button
-          @click="
-            name = x.title;
-            lookup();
-          "
-        >
-          查看
-        </button>
+        <button @click="timeline.search(x.title)">查看</button>
         <button
           v-if="x.changed"
           @click="
@@ -73,29 +43,21 @@
   </section>
 </template>
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, onMounted, onUnmounted, watch } from 'vue';
 import { regulationApi } from '@/api';
+import LawTimeline from '../regulations/LawTimeline.vue';
 import AccountLaws from './AccountLaws.vue';
 const props=defineProps({active:Boolean});
 const key = 'fzt.lawWatch.v1';
-const name = ref(''),
-  date = ref(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10));
+const timeline = ref(null), law = ref(null);
 const message = ref(''),
   busy = ref(false),
-  versions = ref([]),
   checking = ref(false),
   subs = ref([]);
 const emit = defineEmits(['count']);
 watch(
   () => subs.value.filter((x) => x.changed).length,
   (n) => emit('count', n),
-);
-watch(name, () => {
-  versions.value = [];
-  message.value = '';
-});
-const candidate = computed(() =>
-  versions.value.find((r) => /^\d{4}-\d\d-\d\d$/.test(r.effectiveDate) && r.effectiveDate <= date.value),
 );
 function store() {
   try {
@@ -104,41 +66,11 @@ function store() {
     message.value = '浏览器未允许保存，关注仅本次有效';
   }
 }
-async function find(keyword) {
-  const r = await regulationApi.search({ keyword, titleOnly: true, page: 1, size: 50 });
-  const title =
-    [keyword, '中华人民共和国' + keyword].find((x) => r.list.some((l) => l.title === x)) || r.list[0]?.title;
-  return {
-    title,
-    list: r.list
-      .filter((x) => x.title === title)
-      .sort((a, b) => (b.effectiveDate || '').localeCompare(a.effectiveDate || '')),
-    partial: r.total > r.list.length,
-  };
-}
-async function lookup() {
-  const word = name.value.replace(/[《》]/g, '');
-  if (!word || busy.value) return;
-  busy.value = true;
-  versions.value = [];
-  try {
-    const r = await find(word);
-    if (word !== name.value.replace(/[《》]/g, '')) return;
-    versions.value = r.list;
-    message.value = !r.title
-      ? '未找到标题'
-      : (r.title.includes(word) && [word, '中华人民共和国' + word].includes(r.title)
-          ? ''
-          : '以首条匹配标题展示，请核对名称。') +
-        '找到 ' +
-        r.list.length +
-        ' 个版本。' +
-        (r.partial ? '仅核对首批标题结果，请尽量输入全名。' : '');
-  } catch {
-    message.value = '查询失败';
-  } finally {
-    busy.value = false;
-  }
+async function find(title) {
+  const matches = (await regulationApi.timeline({keyword:title})).filter(x=>x.title===title);
+  if (!matches.length || matches.length > 50) throw Error();
+  const groups = await Promise.all(matches.map(row=>regulationApi.timeline({id:row.id})));
+  return {title,list:groups.flat()};
 }
 const stamp = (rows) =>
   JSON.stringify(rows.map((r) => [r.id, r.revision, r.status, r.effectiveDate, r.publishDate]).sort());

@@ -6,7 +6,8 @@
           <el-button v-if="returnToCases" size="small" @click="router.push(returnToCases)">返回案例列表</el-button>
           <h1>法律法规库</h1>
           <p>按法规名称、条号或正文检索，点击条文可直接阅读。</p>
-          <router-link style="color:inherit;text-decoration:underline" to="/studio?tab=laws">查指定日期版本与关注更新 →</router-link>
+          <router-link style="color:inherit;text-decoration:underline" to="/law-timeline">法律时光机 · 查指定日期版本 →</router-link>　
+          <router-link style="color:inherit;text-decoration:underline" to="/studio?tab=laws">关注更新 →</router-link>
           <LibraryFreshness group="laws" />
         </div>
         <div class="hero-search">
@@ -112,6 +113,7 @@
           </template>
           <template v-else>此记录未附来源链接，使用前请核对官方原文和效力状态。</template>
         </div>
+        <router-link :to="{path:'/law-timeline',query:{id:detail.id}}">查看版本时间线与效力核验 →</router-link>
         <EditionCompare v-if="!detailLoading && detail.editions?.length > 1" :key="detail.id" :law="detail" @read="openById" />
         <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" show-icon />
         <el-alert v-if="referenceNotice" :title="referenceNotice" type="warning" :closable="false" show-icon />

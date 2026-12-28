@@ -27,6 +27,13 @@ public class RegulationController {
     private final RegulationService regulationService;
     private final RegulationMaintenance maintenance;
 
+    @Access(Access.Level.PUBLIC)
+    @GetMapping("/timeline")
+    public ApiResult<?> timeline(@RequestParam(required = false) Long id,
+                                 @RequestParam(defaultValue = "") String keyword) {
+        return ApiResult.success(regulationService.timeline(id, keyword));
+    }
+
     @GetMapping("/maintenance")
     public ApiResult<RegulationMaintenance.Result> maintenance(@RequestParam(defaultValue = "") String keyword,
             @RequestParam(defaultValue = "") String lawType, @RequestParam(defaultValue = "ALL") String issue,
