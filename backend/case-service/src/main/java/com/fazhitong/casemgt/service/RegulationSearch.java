@@ -33,13 +33,25 @@ record RegulationSearch(String scope, String order, Map<String, Object> params,
     }
 
     static RegulationSearch of(String keyword, String lawType, String edition, boolean titleOnly) {
-        ArticleNumber.Query query = ArticleNumber.query(keyword);
+        String issuer = null;
+        String text = keyword == null ? "" : keyword.strip();
+        if (text.startsWith("机关：") || text.startsWith("机关:")) {
+            String[] parts = text.substring(3).strip().split("[\\s　]+", 2);
+            issuer = parts[0];
+            if (issuer.isBlank()) throw new BusinessException(400, "请输入发布机关");
+            text = parts.length > 1 ? parts[1] : "";
+        }
+        ArticleNumber.Query query = ArticleNumber.query(text);
         List<String> terms = Arrays.stream(query.text().split("[\\s,，、;；]+"))
                 .filter(t -> !t.isBlank()).distinct().toList();
         if (terms.size() > 12) throw new BusinessException(400, "最多同时检索 12 个关键词");
         List<String> numbers = query.number() == null ? List.of() : query.number().variants();
         var scope = new StringBuilder("FROM regulation r WHERE 1=1");
         var params = new HashMap<String, Object>();
+        if (issuer != null) {
+            scope.append(" AND LOCATE(:issuer,r.issuing_authority)>0");
+            params.put("issuer", issuer);
+        }
         if (lawType != null && !lawType.isBlank()) {
             scope.append(" AND r.law_type=:lawType");
             params.put("lawType", lawType.strip());

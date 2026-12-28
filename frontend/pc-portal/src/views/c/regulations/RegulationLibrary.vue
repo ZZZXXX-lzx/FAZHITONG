@@ -10,7 +10,7 @@
         </div>
         <div class="hero-search">
           <el-input v-model="keyword" size="large" aria-label="检索法律法规"
-            placeholder="输入法规名称或条号，如 民法典第577条"
+            placeholder="法规、条号或机关，如 机关：邯郸 排水"
             clearable @clear="applySearch" @keyup.enter="applySearch">
             <template #append>
               <el-button type="primary" @click="applySearch">检索</el-button>
@@ -67,7 +67,10 @@
               </button>
             </div>
             <div class="law-meta">
-              <span>{{ law.issuingAuthority || '—' }}</span>
+              <button v-if="law.issuingAuthority && !/\s/.test(law.issuingAuthority)" type="button" class="issuer-filter"
+                title="查找该机关发布的资料" @click.stop="applySavedSearch({ keyword: '机关：' + law.issuingAuthority })"
+                @keydown.stop>{{ law.issuingAuthority }}</button>
+              <span v-else>{{ law.issuingAuthority || '—' }}</span>
               <span>{{ law.publishDate || '—' }}</span>
               <span class="law-articles">{{ law.articleCount ? law.articleCount + ' 条' : law.status === '条约索引' ? '条约索引' : '正文' }}</span>
             </div>
@@ -497,6 +500,8 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.issuer-filter { padding:0; border:none; background:none; font:inherit; color:var(--green); cursor:pointer; text-align:left }
+.issuer-filter:hover { text-decoration:underline }
 .edition-options, .edition-options > div { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .edition-options { justify-content: space-between; margin: 0 0 12px; }
 .edition-options button { border: 1px solid #dbe8e4; border-radius: 7px; color: #46655f; background: #fff; padding: 7px 12px; cursor: pointer; font-size: 13px; }

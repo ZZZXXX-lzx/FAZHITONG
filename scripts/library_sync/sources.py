@@ -239,13 +239,29 @@ def collect_pages(client, feed, known, changes, guidance, pending=()):
             changes.mark(feed, url, title, 'review')
 
 
+def local_pages(changes):
+    # Always check new releases first. Revisit a boundary page when resuming.
+    start = max(2, changes.resume_page - 1)
+    yield 1
+    for page in range(start, start + MAX_PAGES - 1):
+        changes.resume_page = page
+        yield page
+    changes.resume_page += 1
+    # A scan through already known pages can wait until the next regular check.
+    changes.more = bool(changes.items)
+
+
 def catalog_rows(client, feed, known, pending=(), changes=None):
     changes = changes or Changes()
     resume = changes.resume_page
     seen = set()
-    for n in changes.pages():
+    for n in (local_pages(changes) if feed == "local" else changes.pages()):
         data = client.api('search/list', laws.query(feed, n))
         rows = data.get('rows')
+        if (feed == 'local' and n > 1 and rows == [] and isinstance(data.get('total'), int)
+                and (n - 1) * 100 >= data['total']):
+            changes.resume_page = 1
+            break
         if not rows or not isinstance(rows, list) or not isinstance(data.get('total'), int):
             raise Unavailable('未取得有效法规目录')
         overlap = 0
@@ -263,7 +279,7 @@ def catalog_rows(client, feed, known, pending=(), changes=None):
                 continue
             overlap = 0
             yield row, url
-        if (n >= resume and overlap >= 5) or n * 100 >= data['total']:
+        if (feed != 'local' and n >= resume and overlap >= 5) or n * 100 >= data['total']:
             changes.resume_page = 1
             break
 
@@ -323,7 +339,7 @@ def collect(client, feed, known, guidance, checks=(), pending=(), resume_page=1)
     try:
         if feed in laws.CODES:
             collect_laws(client, feed, known, changes, pending)
-            if not changes.more:
+            if not changes.more or (feed == 'local' and checks):
                 recheck_editions(client, feed, checks, changes)
         else:
             collect_pages(client, feed, known, changes, guidance, pending)

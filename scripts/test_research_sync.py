@@ -260,6 +260,28 @@ class LawSources(unittest.TestCase):
         self.assertFalse(again.laws or again.items or again.failed)
         self.assertEqual(client.read.call_count, 1)
 
+    def test_local_scan_crosses_known_pages_and_checks_newest_first(self):
+        client = Mock()
+        def page(i):
+            return dict(total=1000, rows=[dict(self.entry, bbbs=f'{i:032x}')])
+        changes = sources.Changes(resume_page=6)
+        client.api.side_effect = list(map(page, [1, 5, 6, 7]))
+        known = {laws.DETAIL + f'{i:032x}' for i in (5, 6)}
+        rows = list(sources.catalog_rows(client, 'local', known, changes=changes))
+        self.assertEqual([int(r['bbbs'], 16) for r, _ in rows], [1, 7])
+        self.assertEqual([c.args[1]['pageNum'] for c in client.api.call_args_list], [1, 5, 6, 7])
+        self.assertEqual(changes.resume_page, 8)
+        client.api.side_effect = [dict(total=101, rows=page(1)['rows']), dict(total=101, rows=[])]
+        list(sources.catalog_rows(client, 'local', known, changes=changes))
+        self.assertEqual(changes.resume_page, 1)
+
+    def test_local_known_prefix_does_not_hide_older_laws(self):
+        rows = [dict(self.entry, bbbs=f'{i:032x}') for i in range(101)]
+        client = Mock()
+        client.api.side_effect = [dict(total=101, rows=rows[:100]), dict(total=101, rows=rows[100:])]
+        known = {laws.DETAIL + r['bbbs'] for r in rows[:100]}
+        self.assertEqual([r for r, _ in sources.catalog_rows(client, 'local', known)], rows[100:])
+
     def test_law_list_resume_and_pending_marker(self):
         rows = [dict(self.entry, bbbs=f'{i:032x}') for i in range(101)]
         urls = [laws.DETAIL + r['bbbs'] for r in rows]

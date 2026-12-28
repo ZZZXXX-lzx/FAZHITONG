@@ -10,7 +10,7 @@
     -->
     <groupId>com.fazhitong</groupId>
     <artifactId>fazhitong</artifactId>
-    <version>1.0.6</version>
+    <version>1.0.7</version>
     <packaging>pom</packaging>
     <name>法智通法律服务平台</name>
 
