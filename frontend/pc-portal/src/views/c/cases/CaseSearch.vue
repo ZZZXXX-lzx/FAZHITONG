@@ -53,7 +53,7 @@
     <el-card class="search-box">
       <el-form :inline="!mobile" class="case-form" @submit.prevent="search">
         <el-form-item class="fld-keyword">
-          <el-input v-model="keyword" placeholder="输入案名、案由或指导案例编号" aria-label="案例关键词" clearable @clear="search" />
+          <el-input v-model="keyword" placeholder="输入案名、案由、入库编号或指导案例编号" aria-label="案例关键词" clearable @clear="search" />
         </el-form-item>
         <el-form-item v-if="mobile" class="fld-expand">
           <el-button :aria-expanded="showFilters" @click="showFilters = !showFilters">{{ showFilters ? '收起筛选' : '更多筛选' }}</el-button>
@@ -96,6 +96,9 @@
         @click="selectSource(key)">{{ label }}<span v-if="stats?.sourceCounts">{{ stats.sourceCounts[key] || 0 }}</span></button>
     </div>
 
+    <p v-if="sourceType === 'reference'" class="case-meta">
+      参考案例来自 CaseReaderCN 整理版，可按完整入库编号精确检索。引用前请核对官方原文。
+    </p>
     <SavedSearches kind="cases" :filters="appliedFilters" :fields="searchFields" @apply="applyExample" />
 
     <!-- 当前筛选条件（下钻） -->
@@ -129,7 +132,7 @@
           <button class="case-title" type="button" @click.stop="showDetail(row)" v-html="highlightTerms(caseTitle(row))"></button>
           <div class="case-labels">
             <span v-if="courtSource(row)" class="source-badge">{{ sourceLabels[sourceKind(row)] }}</span>
-            <span v-if="isReference(row)" class="source-badge">参考案例 · 整理版</span>
+            <span v-if="isReference(row)" class="source-badge">参考案例 · {{ entryNumber(row) }}</span>
             <span v-if="row.retired" class="source-badge demo">不再参照</span>
             <span v-if="isDemo(row)" class="source-badge demo">模拟案例</span>
             <span v-if="courtSource(row)">{{ row.causeName }}</span>
@@ -161,7 +164,7 @@
         </div>
         <div class="m-card-meta">
           <span v-if="courtSource(row)" class="source-badge">{{ sourceLabels[sourceKind(row)] }}</span>
-          <span v-if="isReference(row)" class="source-badge">参考案例 · 整理版</span>
+          <span v-if="isReference(row)" class="source-badge">参考案例 · {{ entryNumber(row) }}</span>
             <span v-if="row.retired" class="source-badge demo">不再参照</span>
           <span v-if="isDemo(row)" class="source-badge demo">模拟案例</span>
           <span v-if="row.courtName">{{ row.courtName }}</span>
@@ -181,6 +184,10 @@
         </div>
         <div class="case-meta">
           <a v-if="courtSource(currentCase)" :href="courtSource(currentCase)" target="_blank" rel="noopener noreferrer">{{ publisher(currentCase) }}原文 ↗</a>
+          <template v-else-if="entryNumber(currentCase)">
+            <label>入库编号 <input class="entry-id" readonly :value="entryNumber(currentCase)" @click="$event.target.select()" /></label>
+            <span>CaseReaderCN 整理版，请按编号核对人民法院案例库原文</span>
+          </template>
           <span v-else-if="isDemo(currentCase)" class="source-badge demo">模拟案例，仅供演示</span>
           <span v-else>{{ currentCase.source || '未标注来源，请核对原文' }}</span>
           <span v-if="currentCase.courtName">{{ currentCase.courtName }}</span><span>{{ caseYearText(currentCase) }}</span>
@@ -251,7 +258,7 @@ const research = ref(null)
 
 const router = useRouter()
 const route = useRoute()
-const sourceLabels = { guidance: '最高法指导性案例', court: '最高法典型案例', procuratorial: '最高检指导性案例', spp: '最高检典型案例' }
+const sourceLabels = { guidance: '最高法指导性案例', court: '最高法典型案例', procuratorial: '最高检指导性案例', spp: '最高检典型案例', reference: '入库参考案例' }
 const searchFields = {
   sourceType: Object.keys(sourceLabels), sort: ['newest', 'oldest'],
   keyword: null, causeName: null, courtName: null, caseYear: null, lawArticle: null,
@@ -335,6 +342,10 @@ function isDemo(row) {
   return ['本地演示案例', 'SEED_REF'].includes(row.source)
 }
 
+function entryNumber(row) {
+  return isReference(row) ? row.source.match(/\d{4}-\d{2}-\d-\d{3}-\d{3}$/)?.[0] || '' : ''
+}
+
 function isReference(row) {
   return row.source?.startsWith('人民法院案例库参考案例（CaseReaderCN ')
 }
@@ -387,7 +398,6 @@ function snippet(row) {
 }
 
 const examples = [
-  { label: '参考案例', keyword: '参考案例' },
   { label: '指导案例237号', keyword: '指导案例237号' },
   { label: '民法典第577条', lawArticle: '民法典第577条' },
   { label: '买卖合同纠纷', keyword: '买卖合同' },
@@ -653,6 +663,7 @@ function openRef(r) {
 .case-year, .case-labels { font-size: 12px; color: #677b77; margin-top: 5px; }
 .case-labels, .case-meta { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; }
 .case-meta { margin: 12px 0; color: #526660; font-size: 13px; }
+.entry-id { font: 600 14px monospace; width: 19ch; border: 0; color: #086c5e; background: transparent; }
 .case-meta a { color: var(--green); font-weight: 600; text-decoration: underline; }
 .case-tags { font-size: 13px; line-height: 1.7; color: #5b716c; }
 .source-badge { display: inline-block; color: var(--green); background: #e4f3ef; border-radius: 4px; padding: 2px 7px; font-size: 12px; line-height: 1.55; white-space: nowrap; }
@@ -688,7 +699,7 @@ function openRef(r) {
 .source-tabs button[aria-pressed="true"] { background: #086c5e; color: #fff; border-color: #086c5e; }
 @media (max-width: 760px) {
   .source-tabs { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .source-tabs button:first-child { grid-column: 1 / -1; }
+
   .source-tabs button { font-size: 12px; padding: 8px 1px; }
   .source-tabs button span { margin-left: 3px; }
 }

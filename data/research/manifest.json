@@ -1,18 +1,18 @@
 {
   "snapshot": "2026-12-26",
-  "articles": 116020,
+  "articles": 116569,
   "caseLinks": 5783,
   "cases": {
     "count": 6081,
     "sha256": "732e9a6e9daaf218dd0c7849226660bfb8a331c475ff2ed50bdd80fa2ac6c7df"
   },
   "regulations": {
-    "count": 2932,
-    "sha256": "f4816d1d0907b46bb1261384b3e0068d4b9cec5798095fc4e5cf0c57a460e983"
+    "count": 2948,
+    "sha256": "53ced7978f6ee7199a459980ae4209373ad7e601130f8401d01e4437d4cda80b"
   },
   "catalog": {
-    "count": 9804,
-    "sha256": "272c72812f738d825be07249f435cd52d6101840b5225957e93b94e63e5039d5"
+    "count": 9820,
+    "sha256": "a9d68173bda8ff29c03270d4e62746d5132520db73ac1b76e08a01cc6cf47b7d"
   },
   "supplement": "2026-12-28"
 }

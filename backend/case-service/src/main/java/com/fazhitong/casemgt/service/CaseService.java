@@ -63,9 +63,10 @@ public class CaseService {
                        COUNT(CASE WHEN source LIKE 'https://www.court.gov.cn/zixun/xiangqing/%.html#case-%' THEN 1 END) AS court,
                        COUNT(CASE WHEN source LIKE 'https://www.spp.gov.cn/%.shtml#case-%' THEN 1 END) AS spp,
                        COUNT(CASE WHEN source LIKE 'https://www.spp.gov.cn/%.shtml#procuratorial-%' THEN 1 END) AS procuratorial,
+                       COUNT(CASE WHEN source LIKE ? THEN 1 END) AS `reference`,
                        COUNT(CASE WHEN source IN ('本地演示案例','SEED_REF') THEN 1 END) AS demo
                 FROM case_government WHERE status=1
-                """));
+                """, CaseSearch.REFERENCE + "%"));
         result.put("linkCounts", db.queryForMap("""
                 SELECT COUNT(CASE WHEN feed='jiangsu' THEN 1 END) AS jiangsu,
                        COUNT(CASE WHEN feed='ipc' THEN 1 END) AS ipc

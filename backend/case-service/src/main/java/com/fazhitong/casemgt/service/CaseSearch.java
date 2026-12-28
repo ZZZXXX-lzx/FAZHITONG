@@ -13,6 +13,8 @@ import java.util.regex.Pattern;
 
 /** Build one bound filter for count and rows. Rank the entire matching set before LIMIT. */
 record CaseSearch(String scope, String order, String score, Map<String, Object> params) {
+    static final String REFERENCE = "人民法院案例库参考案例（CaseReaderCN 整理版，待对照官方原文） ";
+    private static final Pattern ENTRY = Pattern.compile("(?:入库编号[:：]?)?([0-9]{4}-[0-9]{2}-[0-9]-[0-9]{3}-[0-9]{3})");
     private static final String TITLE = "SUBSTRING_INDEX(c.abstract,CHAR(10),1)";
     private static final String[] FIELDS = {"cause_name", "court_name", "keywords", "abstract",
             "focus_points", "judgment_basis", "judgment_result", "full_text"};
@@ -28,6 +30,7 @@ record CaseSearch(String scope, String order, String score, Map<String, Object> 
         Map<String, Object> params = new HashMap<>();
         if (present(source)) {
             params.put("source", switch (source) {
+                case "reference" -> REFERENCE + "%";
                 case "guidance" -> "https://www.court.gov.cn/shenpan/xiangqing/%.html";
                 case "court" -> "https://www.court.gov.cn/zixun/xiangqing/%.html#case-%";
                 case "procuratorial" -> "https://www.spp.gov.cn/%.shtml#procuratorial-%";
@@ -61,7 +64,11 @@ record CaseSearch(String scope, String order, String score, Map<String, Object> 
         if (present(law)) citation(sql, params, law.strip(), "law");
         if (present(keyword)) {
             if (keyword.length() > 256) throw new BusinessException(400, "查询关键词最多 256 个字符");
-            if (keyword.contains("条") && ArticleNumber.query(keyword).number() != null) {
+            var entry = ENTRY.matcher(keyword.replaceAll("[\\s　]", "").replace('－', '-').replace('–', '-'));
+            if (entry.matches()) {
+                params.put("entry", REFERENCE + entry.group(1));
+                sql.append(" AND c.source=:entry");
+            } else if (keyword.contains("条") && ArticleNumber.query(keyword).number() != null) {
                 citation(sql, params, keyword.strip(), "ref");
             } else {
                 String normalized = keyword.replaceAll("(指导性?案例|检例)\\s*(第?)\\s*(\\d+)\\s*号", "$1$2$3号");

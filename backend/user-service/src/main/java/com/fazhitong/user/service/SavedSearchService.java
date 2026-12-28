@@ -24,7 +24,7 @@ public class SavedSearchService {
             "sort", Set.of("newest", "oldest"),
             "edition", Set.of("history", "recent"),
             "titleOnly", Set.of("true"),
-            "sourceType", Set.of("court", "guidance", "procuratorial", "spp"),
+            "sourceType", Set.of("court", "guidance", "procuratorial", "spp", "reference"),
             "courtLevel", Set.of("BASE", "INTERMEDIATE", "HIGH", "SUPREME"),
             "lawType", Set.of("法律", "行政法规", "司法解释", "部门规章", "地方性法规", "国际条约"));
     private static final TypeReference<Map<String, String>> FILTERS = new TypeReference<>() {};

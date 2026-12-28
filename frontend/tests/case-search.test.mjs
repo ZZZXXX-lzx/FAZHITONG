@@ -44,7 +44,7 @@ async function page(searchApi, query = {}, detail = {}) {
     keyword, causeName, courtName, caseYear, courtLevel, lawArticle,
     page, loading, cases, total, activeFilters, terms, restoreSearchQuery, loadResults, openRef, showDetail, currentCase, analyze, suggestion, lawRefs,
     sourceKind, sourceType, selectSource, caseYearText, publisher, changeSort, sort, switchCollection, returnToLaw,
-    courtSource, isDemo, caseTitle, caseFacts, loadError, retryList
+    entryNumber, courtSource, isDemo, caseTitle, caseFacts, loadError, retryList
   }`, { context })
   await module.link(name => {
     const exports = mocks[name]
@@ -351,4 +351,20 @@ test('a direct visit to the court directory does not issue a local case search',
   p.route.query = {}
   await p.watches[0]({}, { view: 'links' })
   assert.equal(calls, 1)
+})
+
+test('reference filters survive bookmarks and keep third-party sources distinct', async () => {
+  const calls = []
+  const id = '2025-06-1-054-001'
+  const p = await page(async params => { calls.push(params); return { list: [], total: 0 } },
+    { sourceType: 'reference', keyword: id })
+  p.restoreSearchQuery()
+  await p.search()
+  assert.equal(calls.at(-1).sourceType, 'reference')
+  assert.equal(calls.at(-1).keyword, id)
+  const row = { source: '人民法院案例库参考案例（CaseReaderCN 整理版，待对照官方原文） ' + id, abstractText: '案名\n事实' }
+  assert.equal(p.entryNumber(row), id)
+  assert.equal(p.caseTitle(row), '案名')
+  assert.equal(p.courtSource(row), null)
+  assert.equal(p.entryNumber({source: 'https://example.org/' + id}), '')
 })

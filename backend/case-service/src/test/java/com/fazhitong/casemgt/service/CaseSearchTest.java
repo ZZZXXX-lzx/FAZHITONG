@@ -10,6 +10,16 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CaseSearchTest {
     @Test
+    void referenceNumbersMatchOnlyTheCatalogEntry() {
+        var q = CaseSearch.of("入库编号： 2025－06－1－054－001", "", "", "", "", "", "reference", "");
+        assertEquals(CaseSearch.REFERENCE + "2025-06-1-054-001", q.params().get("entry"));
+        assertEquals(CaseSearch.REFERENCE + "%", q.params().get("source"));
+        assertTrue(q.scope().contains("c.source=:entry"));
+        assertFalse(q.scope().contains("full_text"));
+        assertFalse(CaseSearch.of("2025-06-1", "", "", "", "", "", "", "").params().containsKey("entry"));
+    }
+
+    @Test
     void rankIsBoundAndSortedBeforePagination() {
         var q = CaseSearch.of("合同 借款 %_ '", null, null, "2019", null, null, "court", "relevance");
         assertEquals("score DESC,c.case_year DESC,c.id DESC", q.order());
