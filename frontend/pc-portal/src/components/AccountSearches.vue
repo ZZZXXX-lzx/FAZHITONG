@@ -23,6 +23,7 @@
             <strong>{{ entry.name }}</strong>
             <span>{{ describe(entry.filters) }}</span>
           </button>
+          <router-link v-if="kind === 'cases'" :to="{path:'/case-watch',query:{search:entry.id}}">管理追踪</router-link>
           <el-button size="small" text type="danger" :disabled="busy"
             :aria-label="'删除账号检索：' + entry.name" @click="remove(entry)">删除</el-button>
         </div>
@@ -112,7 +113,7 @@ async function remove(entry) {
   if (!active || busy.value) return
   busy.value = true
   try {
-    await ElMessageBox.confirm('将从账号中删除「' + entry.name + '」，其他设备也会同步删除。本机副本会保留。', '删除账号检索', {
+    await ElMessageBox.confirm('将从账号中删除「' + entry.name + '」，其他设备也会同步删除。相关追踪与阅读记录会清除，本机副本会保留。', '删除账号检索', {
       type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消',
     })
     if (!active) return

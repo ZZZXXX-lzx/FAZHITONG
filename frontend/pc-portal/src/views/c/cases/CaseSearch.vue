@@ -3,6 +3,7 @@
     <div class="page-header">
       <h2>案例检索</h2>
       <p>按案名、案由或法条检索，查看办案要点和关联条文。</p>
+      <router-link to="/case-watch">案例追踪 →</router-link>　
       <router-link to="/studio">类案对比与研究报告 →</router-link>
       <LibraryFreshness group="cases" :status="stats?.library" />
     </div>
@@ -591,6 +592,9 @@ watch(() => route.query, (_, previous) => {
 onMounted(() => {
   loadStats()
   if (isIndex.value) return
+  if (typeof route.query.open === 'string' && /^[1-9][0-9]{0,14}$/.test(route.query.open)) {
+    showDetail({id:route.query.open})
+  }
   restoreSearchQuery()
   return loadResults(false)
 })

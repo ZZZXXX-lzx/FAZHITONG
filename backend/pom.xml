@@ -13,7 +13,7 @@
 
     <groupId>com.fazhitong</groupId>
     <artifactId>fazhitong-backend</artifactId>
-    <version>1.0.12</version>
+    <version>1.1.0</version>
     <packaging>pom</packaging>
     <name>法智通法律服务平台后端</name>
 

@@ -89,3 +89,10 @@ test('法规提醒仅使用合法订阅编号并定位到当前账号', () => {
   assert.equal(detailLink({...msg,refId:'61/2'}),null)
   assert.equal(inboxState({ type:'BIZ_LAW' },'USER').type,'BIZ_LAW')
 })
+
+test('案例追踪消息只能按有效追踪编号定位', () => {
+  const item = {type:'BIZ_CASE_MATCH',refId:7}
+  assert.deepEqual(detailLink(item).to,{path:'/case-watch',query:{watch:'7'}})
+  assert.equal(detailLink({...item,refId:'-1'}),null)
+  assert.equal(inboxState({type:item.type},'USER').type,item.type)
+})

@@ -13,7 +13,7 @@ SCHEMA = (
     "phase5-investment", "phase6-legal-review", "phase7-team", "phase7-system-config",
     "phase8-operation-log", "seed-regulations", "seed-regulation-articles", "phase10-platform",
     "phase11-workspaces", "phase12-matters", "phase13-research", "phase14-agenda", "phase16-inbox", "phase17-workflow", "phase18-studio-inbox",
-    "phase19-law-watch",
+    "phase19-law-watch", "phase20-case-watch",
 )
 TENANT_TABLES = (
     "enterprise_contract", "ip_record", "investment_record", "legal_review",
@@ -233,6 +233,8 @@ class Database:
             "library_sync_job": ("feed state last_attempt last_success next_check requested_at lease_until "
                                  "lease_token added articles reviewed failures resume_page message"),
             "library_sync_item": "source_url feed title state checked_at published_on",
+            "case_watch": "id search_id baseline started_at checked_at",
+            "case_watch_hit": "watch_id case_id found_at is_read",
             "law_watch": "id user_id title fingerprint summary previous_summary law_id checked_at changed_at",
             "studio_reference": "ref_id flow_id",
             "studio_flow": "id owner_id first_id second_id kind title brief stage revision updated_at",

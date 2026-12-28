@@ -1,7 +1,7 @@
 import { agendaQuery, kindsFor } from './agenda.js'
 
 export const noticeKinds = {
-  BIZ_LAW: '法规变动', BIZ_STUDIO: '协作审批', BIZ_STUDIO_CLOSED: '协作撤回',
+  BIZ_CASE_MATCH: '案例追踪', BIZ_LAW: '法规变动', BIZ_STUDIO: '协作审批', BIZ_STUDIO_CLOSED: '协作撤回',
   BIZ_CONSULT: '咨询答复', BIZ_ENTRUST: '委托进度', BIZ_RECEIVED: '收到的委托',
   BIZ_LAWYER: '律师审核', BIZ_ENTERPRISE: '企业审核', BIZ_AID: '法律援助',
   BIZ_FEEDBACK: '意见反馈', SYSTEM: '系统通知',
@@ -91,6 +91,7 @@ export function detailLink(message) {
   const record = String(message.refId)
   if (!/^[1-9]\d*$/.test(record) || !Number.isSafeInteger(+record)) return null
   switch (message.type) {
+    case 'BIZ_CASE_MATCH': return { to: { path: '/case-watch', query: { watch: record } }, label: '查看新增案例' }
     case 'BIZ_LAW': return { to: { path: '/studio', query: { tab: 'laws', watch: record } }, label: '查看订阅变化' }
     case 'BIZ_STUDIO': return { to: { path: '/studio', query: { tab: 'team', ref: record } }, label: '查看协作进度' }
     case 'BIZ_CONSULT': return { to: '/consultation', label: '我的咨询' }

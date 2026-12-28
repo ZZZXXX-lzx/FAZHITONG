@@ -273,13 +273,18 @@ async function verify(value) {
   }
 }
 onMounted(async () => {
-  if (/^\d{1,15}$/.test(initial || '')) {
-    try {
-      const r = await caseApi.getById(initial);
-      if (r && !has(r)) toggle(r);
-    } catch {
-      message.value = '无法载入指定案例';
-    }
+  if (!initial) return;
+  const ids = [...new Set(initial.split(','))];
+  if (ids.length > 8 || !ids.every(id => /^[1-9][0-9]{0,14}$/.test(id))) {
+    message.value = '请选择最多 8 篇案例';
+    return;
   }
+  const results = await Promise.allSettled(ids.map(id => caseApi.getById(id)));
+  let missing = 0;
+  for (const result of results) {
+    if (result.status !== 'fulfilled' || !result.value) missing++;
+    else if (!has(result.value)) toggle(result.value);
+  }
+  if (missing) message.value = missing + ' 篇案例无法载入，请核实是否仍在架';
 });
 </script>
