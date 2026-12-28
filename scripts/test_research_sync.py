@@ -282,6 +282,18 @@ class LawSources(unittest.TestCase):
         known = {laws.DETAIL + r['bbbs'] for r in rows[:100]}
         self.assertEqual([r for r, _ in sources.catalog_rows(client, 'local', known)], rows[100:])
 
+    def test_national_checks_past_known_prefix_and_resets_cursor(self):
+        rows = [dict(self.entry, bbbs=f'{i:032x}') for i in range(501)]
+        client = Mock()
+        client.api.side_effect = lambda _, q: dict(total=501, rows=rows[(q['pageNum']-1)*100:q['pageNum']*100])
+        known = {laws.DETAIL + row['bbbs'] for row in rows[:-1]}
+        changes = sources.Changes()
+        self.assertEqual(list(sources.catalog_rows(client, 'national', known, changes=changes)), [])
+        self.assertEqual(changes.resume_page, 5)
+        found = list(sources.catalog_rows(client, 'national', known, changes=changes))
+        self.assertEqual([row for row, _ in found], rows[-1:])
+        self.assertEqual(changes.resume_page, 1)
+
     def test_law_list_resume_and_pending_marker(self):
         rows = [dict(self.entry, bbbs=f'{i:032x}') for i in range(101)]
         urls = [laws.DETAIL + r['bbbs'] for r in rows]

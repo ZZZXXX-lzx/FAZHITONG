@@ -112,7 +112,7 @@ def publish(db, feed, token, changes):
     return laws + cases + links, articles
 
 
-def sync(db, client, feed, hours, *, force=False):
+def sync(db, client, feed, hours, *, force=False, backfill=False):
     token = acquire(db, feed, force)
     if not token:
         return None
@@ -168,7 +168,27 @@ def sync(db, client, feed, hours, *, force=False):
     if rows != '1':
         raise RuntimeError('租约已由其他进程接管')
     print(f'{feed} {state} 新增 {added}，条文 {articles}，待复核 {reviewed}。{message}', flush=True)
+    if backfill and state == 'success' and not changes.more and changes.resume_page == 1:
+        return 'complete'
     return state
+
+
+def backfill_laws(db, hours):
+    init(db)
+    client = Client()
+    remaining = ['national', 'local']
+    errors = {}
+    while remaining:
+        for name in remaining.copy():
+            result = sync(db, client, name, hours, force=True, backfill=True)
+            if result == 'complete':
+                remaining.remove(name)
+            elif result != 'success':
+                errors[name] = min(5, errors.get(name, 0) + 1)
+                time.sleep(30 * 2 ** errors[name])
+            else:
+                errors[name] = 0
+            time.sleep(3)
 
 
 def run(db, hours, *, once=False, feed=None):
@@ -205,7 +225,7 @@ def run(db, hours, *, once=False, feed=None):
 
 def main():
     parser = argparse.ArgumentParser(description='法智通官方资料增量更新')
-    parser.add_argument('action', choices=('worker', 'once'))
+    parser.add_argument('action', choices=('worker', 'once', 'backfill'))
     parser.add_argument('--feed', choices=FEEDS)
     args = parser.parse_args()
     if args.feed and args.action != 'once':
@@ -215,6 +235,8 @@ def main():
         return
     db = Database(env)
     db.check()
+    if args.action == 'backfill':
+        return backfill_laws(db, interval(env))
     if not run(db, interval(env), once=args.action == 'once', feed=args.feed):
         raise SystemExit(1)
 

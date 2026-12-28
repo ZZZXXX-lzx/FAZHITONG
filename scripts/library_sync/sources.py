@@ -239,7 +239,7 @@ def collect_pages(client, feed, known, changes, guidance, pending=()):
             changes.mark(feed, url, title, 'review')
 
 
-def local_pages(changes):
+def law_pages(changes):
     # Always check new releases first. Revisit a boundary page when resuming.
     start = max(2, changes.resume_page - 1)
     yield 1
@@ -253,18 +253,16 @@ def local_pages(changes):
 
 def catalog_rows(client, feed, known, pending=(), changes=None):
     changes = changes or Changes()
-    resume = changes.resume_page
     seen = set()
-    for n in (local_pages(changes) if feed == "local" else changes.pages()):
+    for n in law_pages(changes):
         data = client.api('search/list', laws.query(feed, n))
         rows = data.get('rows')
-        if (feed == 'local' and n > 1 and rows == [] and isinstance(data.get('total'), int)
+        if (n > 1 and rows == [] and isinstance(data.get('total'), int)
                 and (n - 1) * 100 >= data['total']):
             changes.resume_page = 1
             break
         if not rows or not isinstance(rows, list) or not isinstance(data.get('total'), int):
             raise Unavailable('未取得有效法规目录')
-        overlap = 0
         for row in rows:
             key = row.get('bbbs')
             if (not key or not laws.ID.fullmatch(key) or not row.get('title') or row.get('sxx') not in (3, 4)
@@ -275,11 +273,9 @@ def catalog_rows(client, feed, known, pending=(), changes=None):
                 continue
             seen.add(url)
             if url in known:
-                overlap += int(seen.issuperset(pending))
                 continue
-            overlap = 0
             yield row, url
-        if (feed != 'local' and n >= resume and overlap >= 5) or n * 100 >= data['total']:
+        if n * 100 >= data['total']:
             changes.resume_page = 1
             break
 

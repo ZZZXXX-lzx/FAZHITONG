@@ -129,6 +129,7 @@
           <button class="case-title" type="button" @click.stop="showDetail(row)" v-html="highlightTerms(caseTitle(row))"></button>
           <div class="case-labels">
             <span v-if="courtSource(row)" class="source-badge">{{ sourceLabels[sourceKind(row)] }}</span>
+            <span v-if="isReference(row)" class="source-badge">参考案例 · 整理版</span>
             <span v-if="row.retired" class="source-badge demo">不再参照</span>
             <span v-if="isDemo(row)" class="source-badge demo">模拟案例</span>
             <span v-if="courtSource(row)">{{ row.causeName }}</span>
@@ -160,7 +161,8 @@
         </div>
         <div class="m-card-meta">
           <span v-if="courtSource(row)" class="source-badge">{{ sourceLabels[sourceKind(row)] }}</span>
-          <span v-if="row.retired" class="source-badge demo">不再参照</span>
+          <span v-if="isReference(row)" class="source-badge">参考案例 · 整理版</span>
+            <span v-if="row.retired" class="source-badge demo">不再参照</span>
           <span v-if="isDemo(row)" class="source-badge demo">模拟案例</span>
           <span v-if="row.courtName">{{ row.courtName }}</span>
           <span>{{ caseYearText(row) }}</span>
@@ -186,7 +188,7 @@
         </div>
         <p class="case-tags" v-if="caseTags(currentCase)" v-html="highlightTerms(caseTags(currentCase))"></p>
         <div v-if="currentCase.focusPoints" class="case-points">
-          <h4>{{ isBatch(currentCase) ? '案例要点与意义' : courtSource(currentCase) ? '裁判要点' : '争议焦点' }}</h4>
+          <h4>{{ isBatch(currentCase) ? '案例要点与意义' : isReference(currentCase) ? '裁判要旨' : courtSource(currentCase) ? '裁判要点' : '争议焦点' }}</h4>
           <p class="case-body" v-html="highlightTerms(currentCase.focusPoints)"></p>
         </div>
         <h4>{{ courtSource(currentCase) ? '相关法条' : '判决依据' }}</h4>
@@ -333,13 +335,17 @@ function isDemo(row) {
   return ['本地演示案例', 'SEED_REF'].includes(row.source)
 }
 
+function isReference(row) {
+  return row.source?.startsWith('人民法院案例库参考案例（CaseReaderCN ')
+}
+
 function caseTitle(row) {
-  if (courtSource(row) && row.abstractText) return row.abstractText.split('\n', 1)[0]
+  if ((courtSource(row) || isReference(row)) && row.abstractText) return row.abstractText.split('\n', 1)[0]
   return row.causeName || '案例详情'
 }
 
 function caseFacts(row) {
-  return courtSource(row) ? (row.abstractText || '').replace(/^[^\n]*\n/, '') : row.abstractText
+  return (courtSource(row) || isReference(row)) ? (row.abstractText || '').replace(/^[^\n]*\n/, '') : row.abstractText
 }
 
 function caseTags(row) {
@@ -381,6 +387,7 @@ function snippet(row) {
 }
 
 const examples = [
+  { label: '参考案例', keyword: '参考案例' },
   { label: '指导案例237号', keyword: '指导案例237号' },
   { label: '民法典第577条', lawArticle: '民法典第577条' },
   { label: '买卖合同纠纷', keyword: '买卖合同' },
