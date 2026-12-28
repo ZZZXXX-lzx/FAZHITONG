@@ -5,6 +5,7 @@
       <p>按案名、案由或法条检索，查看办案要点和关联条文。</p>
       <LibraryFreshness group="cases" :status="stats?.library" />
     </div>
+    <IpLibrary />
     <div class="collection-switch" role="group" aria-label="选择案例资料库">
       <button type="button" :aria-pressed="!isIndex" @click="switchCollection(false)">
         站内案例 <span>{{ stats?.total ?? '—' }}</span>
@@ -237,6 +238,7 @@ import { highlight } from '@/utils/highlight'
 import { useMobile } from '@/utils/device'
 import { readSearchState, searchQuery, regulationReturnPath } from '@/utils/searchQuery'
 import LibraryFreshness from '@/components/LibraryFreshness.vue'
+import IpLibrary from './IpLibrary.vue'
 import OfficialCaseIndex from './OfficialCaseIndex.vue'
 import SavedSearches from '@/components/SavedSearches.vue'
 import ResearchEditor from '@/views/c/research/ResearchEditor.vue'

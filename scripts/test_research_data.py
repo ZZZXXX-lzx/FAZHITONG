@@ -28,11 +28,11 @@ class ResearchDataTest(unittest.TestCase):
         })
         self.assertEqual(len({r["source_url"] for r in rows}), len(rows))
         self.assertEqual(sum(len(r["articles"]) for r in rows), 109997)
-        self.assertEqual(len(self.cases), 6031)
+        self.assertEqual(len(self.cases), 6042)
         self.assertEqual(len(set(map(identity, self.cases))), len(self.cases))
         self.assertEqual(Counter(r["status"] for r in rows if not r["articles"]),
                          {"条约索引": 25, "收录版本": 218, "历史版本": 115})
-        self.assertEqual(len(self.registry), 9532)
+        self.assertEqual(len(self.registry), 9534)
         for row in rows:
             if row["source_url"].startswith("https://flk.npc.gov.cn/"):
                 self.assertIn(self.registry[row["source_url"]], ("national", "local"))
@@ -86,7 +86,7 @@ class ResearchDataTest(unittest.TestCase):
                 self.assertRegex(url, r"^https://www\.spp\.gov\.cn/(?:[a-z0-9_]+/){1,4}\d{6}/t\d{8}_\d+\.shtml$")
                 self.assertRegex(suffix, r"^(case|procuratorial)-[0-9a-f]{32}$")
                 counts["spp" if suffix.startswith("case-") else "procuratorial"] += 1
-        self.assertEqual(counts, {"guidance": 272, "court": 3266, "procuratorial": 261, "spp": 2232})
+        self.assertEqual(counts, {"guidance": 272, "court": 3266, "procuratorial": 261, "spp": 2243})
 
     def test_guidance_numbers(self):
         ids = set()

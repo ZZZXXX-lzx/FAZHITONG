@@ -220,6 +220,8 @@ def collect_pages(client, feed, known, changes, guidance, pending=()):
                                                    title=f'指导案例{n}号', state='retired'))
             else:
                 if not cases.body_text(page):
+                    if feed == 'spp' and re.search(r'<title>\s*中华人民共和国最高人民检察院\s*</title>', page):
+                        raise ValueError('链接回到首页，待复核')
                     raise Unavailable('未获取案例正文')
                 if feed == 'guidance':
                     rows = cases.parse_guidance(page, url, title, issued)

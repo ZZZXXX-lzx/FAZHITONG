@@ -126,6 +126,26 @@ class CaseSources(unittest.TestCase):
         self.assertEqual(data.items[self.url.replace('/1.html', '/2.html')]['state'], 'pending')
 
 
+    def test_numbered_prose_requires_matching_directory(self):
+        parts = ['目录', '1、甲监督案', '2、乙监督案']
+        for n, name in [('一','甲'), ('二','乙')]:
+            parts.extend(['案例'+n, name+'监督案', name+'事实。'*42, name+'处理经过。'*20])
+        def parse():
+            return cases.parse_batch(body(*parts), 'https://www.spp.gov.cn/spp/test', '监督典型案例', '2026-01-01', 'spp')
+        self.assertEqual(len(parse()), 2)
+        self.assertNotIn('乙', parse()[0]['full_text'])
+        parts[1] = '1、其他案件'
+        self.assertEqual(len(parse()), 1)
+
+    def test_homepage_does_not_block_following_cases(self):
+        client = Mock()
+        client.text.side_effect = ['<title>中华人民共和国最高人民检察院 </title>', body(*sample('甲'))]
+        urls = [f'https://www.spp.gov.cn/spp/202602/t20260202_{i}.shtml' for i in [1,2]]
+        with patch.object(sources, 'headlines', return_value=[(u,'典型案例','2026-02-02') for u in urls]):
+            result = sources.collect(client, 'spp', set(), {})
+        self.assertEqual([result.items[u]['state'] for u in urls], ['review','ok'])
+        self.assertEqual(len(result.cases), 1)
+
 class DirectorySources(unittest.TestCase):
     def test_links_only_and_strict_paths(self):
         client = Mock()

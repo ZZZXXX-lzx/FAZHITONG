@@ -343,7 +343,7 @@ def parse_batch(page, url, batch, date, feed):
             labels[prev] = '要旨'
     parts = _parts(lines, labels)
     if feed == 'spp' and not any(label in FACTS for label in labels):
-        parts = _grouped_parts(lines)
+        parts = list(_grouped_parts(lines)) or narrative_parts(lines)
     for name, full, sections in parts:
         facts = _first(sections, FACTS)
         focus = _first(sections, FOCUS)
@@ -420,3 +420,23 @@ def identity(case):
             return 'guide-' + match[1]
     facts = case['abstract'].partition('\n')[2]
     return 'case-' + hashlib.sha256(compact(facts)[:140].encode()).hexdigest()[:32]
+
+
+def narrative_parts(lines):
+    """Require a matching directory entry and an unambiguous numbered heading."""
+    starts = [i for i, s in enumerate(lines) if re.fullmatch(r'案例[一二三四五六七八九十0-9]+', s)]
+    if len(starts) < 2 or '目录' not in lines[:starts[0]]:
+        return
+    directory = lines[lines.index('目录')+1:starts[0]]
+    for i, end in zip(starts, starts[1:] + [len(lines)]):
+        if end - i < 4:
+            continue
+        name = lines[i+1]
+        if not name.endswith('案') or len(name) > 90 or not any(
+                re.sub(r'^(?:案例)?[一二三四五六七八九十0-9]+[、：:.]\s*', '', s) == name for s in directory):
+            continue
+        paragraphs = lines[i+2:end]
+        if not all(len(s) >= 30 and s.endswith(('。','。”')) and not _heading(s) for s in paragraphs):
+            continue
+        yield name, '\n'.join(lines[i:end]), {'基本案情': '\n'.join(paragraphs[:-1]),
+                                            '要旨': '原文末段摘录：' + paragraphs[-1]}
