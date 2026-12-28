@@ -108,8 +108,8 @@ def publish(db, feed, token, changes):
         return 0, 0
     sql = statements(changes.laws, changes.cases, changes.items.values(),
                      upgrade=False, lease=(feed, token), status_changes=changes.states)
-    laws, _, articles, cases = map(int, db.execute('\n'.join(sql)).split())
-    return laws + cases, articles
+    laws, _, articles, cases, links, _ = map(int, db.execute('\n'.join(sql)).split())
+    return laws + cases + links, articles
 
 
 def sync(db, client, feed, hours, *, force=False):
@@ -120,10 +120,12 @@ def sync(db, client, feed, hours, *, force=False):
     state = 'error'
     delay = hours * 60
     message = '检查中断，已保留原资料'
+    progress = ''
     try:
+        resume = int(db.execute(f"SELECT resume_page FROM library_sync_job WHERE feed='{feed}'"))
         known, pending = catalogue_state(db, feed)
         guidance = guide_map(db) if feed in ('guidance', 'notices') else {}
-        changes = collect(client, feed, known, guidance, due_editions(db, feed), pending)
+        changes = collect(client, feed, known, guidance, due_editions(db, feed), pending, resume)
         if feed == 'guidance':
             changes.cases = [r for r in changes.cases if int(re.search(r'指导案例(\d+)号', r['keywords'])[1]) not in guidance]
         if feed in ('spp', 'procuratorial') and changes.cases:
@@ -132,6 +134,7 @@ def sync(db, client, feed, hours, *, force=False):
             changes.cases = [r for r in changes.cases if '#procuratorial-' not in r['source']
                              or r['abstract'].partition('：')[0] not in existing]
         added, articles = publish(db, feed, token, changes)
+        progress = f'resume_page={int(changes.resume_page)},'
         reviewed = sum(i['state'] == 'review' for i in changes.items.values())
         failures = changes.failed
         state = 'success'
@@ -157,7 +160,7 @@ def sync(db, client, feed, hours, *, force=False):
     encoded = message.encode().hex()
     rows = db.execute(f"""
         UPDATE library_sync_job SET state='{state}',message=X'{encoded}',lease_token=NULL,lease_until=NULL,
-          added={added},articles={articles},reviewed={reviewed},failures={failures},
+          {progress}added={added},articles={articles},reviewed={reviewed},failures={failures},
           last_success=IF('{state}'='success',UTC_TIMESTAMP(),last_success),
           next_check=DATE_ADD(UTC_TIMESTAMP(),INTERVAL {delay} MINUTE)
         WHERE feed='{feed}' AND lease_token='{token}';

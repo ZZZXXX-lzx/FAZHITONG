@@ -22,3 +22,7 @@ export function searchQuery(filters, page, fields) {
 export function caseSearchReturnPath(value) {
   return typeof value === 'string' && /^\/cases(?:\?|$)/.test(value) ? value : ''
 }
+
+export function regulationReturnPath(value) {
+  return typeof value === 'string' && /^\/regulations\?/.test(value) ? value : ''
+}

@@ -54,6 +54,7 @@ async function page(getDetail, search = async () => ({ total: 0 }), query = {}) 
   const route = { query }
   const watches = []
   const replacements = []
+  const navigations = []
   const context = vm.createContext({ document: {
     getElementById: id => ({ scrollIntoView: () => scrolled.push(id) }),
   } })
@@ -66,7 +67,11 @@ async function page(getDetail, search = async () => ({ total: 0 }), query = {}) 
     },
     'vue-router': {
       useRoute: () => route,
-      useRouter: () => ({ replace: async value => { replacements.push(value); route.query = value.query } }),
+      useRouter: () => ({
+        replace: async value => { replacements.push(value); route.query = value.query },
+        resolve: ({ path, query }) => ({ fullPath: path + '?' + new URLSearchParams(query) }),
+        push: value => navigations.push(value),
+      }),
     },
     'element-plus': { ElMessage: { error: () => {} } },
     '@/utils/highlight': highlight,
@@ -74,6 +79,7 @@ async function page(getDetail, search = async () => ({ total: 0 }), query = {}) 
     '@/utils/regulation': regulation,
     '@/utils/searchQuery': searchQuery,
     '@/components/LibraryFreshness.vue': { default: {} },
+    './EditionCompare.vue': { default: {} },
     '@/components/SavedSearches.vue': { default: {} },
     '@/views/c/research/ResearchEditor.vue': { default: {} },
     '@/api': { regulationApi: { getDetail, search } },
@@ -82,7 +88,7 @@ async function page(getDetail, search = async () => ({ total: 0 }), query = {}) 
     openDetail, openById, closeDetail, detail, allArticles, highlightedId,
     activeIdx, detailLoading, detailError, referenceNotice, fetchCounts, stats, detailSource,
     restoreSearchQuery, applySearch, applySavedSearch, onPageChange, keyword, lawType, page, activeTerms, load, list, total, loading, returnToCases,
-    articleKeyword, filteredArticles, loadError, retryList
+    articleKeyword, filteredArticles, loadError, retryList, setEdition, editionFilter, titleOnly, findCases
   }`, { context })
   await module.link(name => {
     const exports = mocks[name]
@@ -91,7 +97,7 @@ async function page(getDetail, search = async () => ({ total: 0 }), query = {}) 
     }, { context })
   })
   await module.evaluate()
-  return { ...module.namespace, scrolled, route, replacements, watches }
+  return { ...module.namespace, scrolled, route, replacements, watches, navigations }
 }
 
 function deferred() {
@@ -290,4 +296,36 @@ test('a failed regulation search is retriable and distinct from a valid empty re
   assert.deepEqual(calls, ['民法典第577条', '民法典第577条'])
   assert.equal(p.loadError.value, false)
   assert.equal(p.total.value, 0)
+})
+
+test('title and edition filters restore and stay applied to the correct page', async () => {
+  const calls = []
+  const p = await page(null, async params => { calls.push(params); return { total: 100, list: [] } },
+    { keyword: '公司法', edition: 'history', titleOnly: 'true', page: '2' })
+  assert.equal(p.restoreSearchQuery(), true)
+  assert.equal(p.titleOnly.value, true)
+  assert.equal(p.editionFilter.value, 'history')
+  await p.onPageChange(3)
+  assert.equal(calls.at(-1).edition, 'history')
+  assert.equal(calls.at(-1).titleOnly, 'true')
+  await p.setEdition('recent')
+  assert.equal(calls.at(-1).page, 1)
+  assert.equal(p.route.query.edition, 'recent')
+  await p.applySavedSearch({ keyword: '专利' })
+  assert.equal(p.route.query.edition, undefined)
+  assert.equal(p.titleOnly.value, false)
+})
+
+test('searching by provision links back to the precise edition, article, and filters', async () => {
+  const p = await page(async () => ({ id: 4, title: '中华人民共和国劳动合同法', articles: [] }),
+    undefined, { page: '3', titleOnly: 'true', keyword: '劳动' })
+  p.restoreSearchQuery()
+  await p.openById('4')
+  p.findCases({ articleNo: '第七条' })
+  const target = p.navigations[0]
+  assert.equal(target.path, '/cases')
+  assert.equal(target.query.lawArticle, '《中华人民共和国劳动合同法》第七条')
+  const back = new URL(target.query.fromLaw, 'https://example.org/')
+  assert.equal(back.pathname, '/regulations')
+  assert.deepEqual(Object.fromEntries(back.searchParams), { law: '4', article: '第七条', page: '3', titleOnly: 'true', keyword: '劳动' })
 })

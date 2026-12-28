@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 from xml.etree.ElementTree import ParseError
 
-from . import cases, laws
+from . import cases, laws, links
 
 LISTS = {
     'guidance': cases.COURT + '/shenpan/gengduo/77.html',
@@ -18,12 +18,13 @@ LISTS = {
     'procuratorial': cases.SPP + '/spp/jczdal/index.shtml',
     'spp': cases.SPP + '/spp/zgjdxal/index.shtml',
     'notices': cases.COURT + '/fabu/gengduo/17.html',
+    **links.LISTS,
     'rules': laws.RULES,
     'treaties': laws.TREATIES,
 }
 FEEDS = tuple(LISTS) + tuple(laws.CODES)
 HOSTS = {'www.court.gov.cn', 'www.spp.gov.cn', 'flk.npc.gov.cn', 'flkoss.obs-bj2.cucloud.cn',
-         'www.cac.gov.cn', 'treaty.mfa.gov.cn'}
+         'www.cac.gov.cn', 'treaty.mfa.gov.cn', 'www.jsfy.gov.cn', 'ipc.court.gov.cn'}
 MAX_DETAILS = 8
 MAX_PAGES = 4
 
@@ -103,6 +104,17 @@ class Changes:
     checked: int = 0
     failed: int = 0
     more: bool = False
+    resume_page: int = 1
+
+    def pages(self):
+        # Recheck the previous page across insertions/deletions. Scan at most MAX_PAGES
+        # per cycle. A broken connection leaves the current page available for retry.
+        start = max(1, self.resume_page - 1)
+        for page in range(start, start + MAX_PAGES):
+            self.resume_page = max(self.resume_page, page)
+            yield page
+        self.resume_page += 1
+        self.more = True
 
     def mark(self, feed, url, title, state='ok'):
         allowed(url)
@@ -113,17 +125,23 @@ def page_url(feed, n):
     base = LISTS[feed]
     if n == 1:
         return base
+    if feed in links.LISTS:
+        return base + f'?page={n}' + ('&per-page=10' if feed == 'jiangsu' else '')
     if feed == 'treaties':
         return base + '?nPageIndex_=' + str(n)
     stem, suffix = base.rsplit('.', 1)
     return f'{stem}_{n}.{suffix}'
 
 
-def headlines(client, feed, known, pending=()):
+def headlines(client, feed, known, pending=(), changes=None):
+    changes = changes or Changes()
+    resume = changes.resume_page
     done = set()
-    for page in range(1, MAX_PAGES + 1):
+    for page in changes.pages():
         html = client.text(page_url(feed, page))
-        if feed == 'rules':
+        if feed in links.LISTS:
+            rows = list(links.directory(html, feed))
+        elif feed == 'rules':
             rows = list(laws.rule_list(html))
         elif feed == 'treaties':
             rows = list(laws.treaty_list(html))
@@ -147,15 +165,24 @@ def headlines(client, feed, known, pending=()):
                 continue
             if issued:
                 laws.iso(issued)
+            # A partial import can leave a known prefix. Only a known tail
+            # confirms that we have reached the previous collection.
+            overlap = 0
             yield url, title, issued
         # After a long outage a page of already imported releases can hide unfinished work.
-        if overlap >= 3 or feed in ('rules', 'notices') or len(rows) < 10:
+        if ((page >= resume and overlap >= 3) or feed in ('rules', 'notices')
+                or len(rows) < links.PAGE_SIZE.get(feed, 10)):
+            changes.resume_page = 1
             break
 
 
 def collect_pages(client, feed, known, changes, guidance, pending=()):
     seen = set()
-    for i, (url, title, issued) in enumerate(headlines(client, feed, known, pending)):
+    for i, (url, title, issued) in enumerate(headlines(client, feed, known, pending, changes)):
+        if feed in links.LISTS:
+            changes.mark(feed, url, title, 'listed')
+            changes.items[url]['published_on'] = issued
+            continue
         if i >= MAX_DETAILS:
             changes.more = True
             changes.mark(feed, url, title, 'pending')
@@ -196,9 +223,11 @@ def collect_pages(client, feed, known, changes, guidance, pending=()):
             changes.mark(feed, url, title, 'review')
 
 
-def catalog_rows(client, feed, known, pending=()):
+def catalog_rows(client, feed, known, pending=(), changes=None):
+    changes = changes or Changes()
+    resume = changes.resume_page
     seen = set()
-    for n in range(1, MAX_PAGES + 1):
+    for n in changes.pages():
         data = client.api('search/list', laws.query(feed, n))
         rows = data.get('rows')
         if not rows or not isinstance(rows, list) or not isinstance(data.get('total'), int):
@@ -216,14 +245,16 @@ def catalog_rows(client, feed, known, pending=()):
             if url in known:
                 overlap += int(seen.issuperset(pending))
                 continue
+            overlap = 0
             yield row, url
-        if overlap >= 5 or n * 100 >= data['total']:
+        if (n >= resume and overlap >= 5) or n * 100 >= data['total']:
+            changes.resume_page = 1
             break
 
 
 def collect_laws(client, feed, known, changes, pending=()):
     # Bound requests to the publisher. Every release has its own permanent official identifier.
-    for i, (row, url) in enumerate(catalog_rows(client, feed, known, pending)):
+    for i, (row, url) in enumerate(catalog_rows(client, feed, known, pending, changes)):
         if i >= MAX_DETAILS:
             changes.more = True
             changes.mark(feed, url, row['title'], 'pending')
@@ -240,6 +271,11 @@ def collect_laws(client, feed, known, changes, pending=()):
         if not path or urlsplit(path).netloc != 'flkoss.obs-bj2.cucloud.cn':
             raise Unavailable('未取得官方文档地址')
         docx = client.read(path, limit=16_000_000)
+        if docx.startswith((b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1', b'%PDF-')):
+            # Some official Word links serve legacy binary documents. Flag only that
+            # edition for review, without blocking later items in this feed.
+            changes.mark(feed, url, title, 'review')
+            continue
         if not docx.startswith(b'PK'):
             raise Unavailable('未取得官方文档')
         try:
@@ -266,8 +302,8 @@ def recheck_editions(client, feed, checks, changes):
         changes.checked += int(state != old)
 
 
-def collect(client, feed, known, guidance, checks=(), pending=()):
-    changes = Changes()
+def collect(client, feed, known, guidance, checks=(), pending=(), resume_page=1):
+    changes = Changes(resume_page=max(1, resume_page))
     try:
         if feed in laws.CODES:
             collect_laws(client, feed, known, changes, pending)

@@ -5,6 +5,20 @@
       <p>按案名、案由或法条检索，查看办案要点和关联条文。</p>
       <LibraryFreshness group="cases" :status="stats?.library" />
     </div>
+    <div class="collection-switch" role="group" aria-label="选择案例资料库">
+      <button type="button" :aria-pressed="!isIndex" @click="switchCollection(false)">
+        站内案例 <span>{{ stats?.total ?? '—' }}</span>
+      </button>
+      <button type="button" :aria-pressed="isIndex" @click="switchCollection(true)">
+        法院原文索引 <span>{{ linkTotal }}</span>
+      </button>
+    </div>
+    <div v-if="returnToLaw" class="law-return">
+      <el-button link type="primary" @click="router.push(returnToLaw)">‹ 返回所查条文</el-button>
+      <span v-if="!isIndex && lawArticle">按法规名称和条号查找公开引文，请结合案涉时间核对引用版本。</span>
+    </div>
+    <OfficialCaseIndex v-if="isIndex" :counts="stats?.linkCounts" />
+    <template v-else>
     <button class="stats-toggle" v-if="mobile" type="button" :aria-expanded="showStats" aria-controls="case-stats" @click="showStats = !showStats">
       <span>收录案例 <strong>{{ stats?.total ?? '—' }}</strong><small v-if="stats?.sourceCounts?.demo">含 {{ stats.sourceCounts.demo }} 个模拟案例</small></span>
       <span>{{ showStats ? '收起统计' : '按统计筛选' }} {{ showStats ? '⌃' : '⌄' }}</span>
@@ -21,7 +35,7 @@
           <button type="button" v-for="c in (stats?.causeTop || []).slice(0, showStats ? 8 : 4)" :key="c.name" class="chip" :class="{ on: causeName === c.name }" @click="drillBy('causeName', c.name)">{{ c.name }} {{ c.count }}</button>
         </div>
       </div>
-      <div class="stats-col">
+      <div v-if="stats?.courtTop?.length" class="stats-col">
         <div class="stats-title">已标注的法院</div>
         <div class="stats-chips">
           <button type="button" v-for="c in (stats?.courtTop || []).slice(0, showStats ? 8 : 3)" :key="c.name" class="chip" :class="{ on: courtName === c.name }" @click="drillBy('courtName', c.name)">{{ c.name }} {{ c.count }}</button>
@@ -89,13 +103,24 @@
         {{ f.label }}：{{ f.value }}
       </el-tag>
       <el-button text type="primary" size="small" @click="clearAllFilters">清除全部</el-button>
-      <span v-if="!loadError && !loading" class="filter-count">共 {{ total }} 条结果</span>
+    </div>
+    <div class="result-order">
+      <span role="status">{{ loadError ? '无法读取结果' : loading ? '检索中…' : '共 ' + total + ' 条结果' }}</span>
+      <label>排序
+        <select aria-label="案例排序" :value="sort" @change="changeSort($event.target.value)">
+          <option value="relevance">{{ terms.length ? '相关度优先' : '默认排序' }}</option>
+          <option value="newest">年份从新到旧</option>
+          <option value="oldest">年份从旧到新</option>
+        </select>
+      </label>
     </div>
     <el-empty v-if="loadError" description="案例加载失败，请检查连接后重试">
       <el-button type="primary" plain @click="retryList">重新加载</el-button>
     </el-empty>
     <el-empty v-else-if="!loading && cases.length === 0"
-      :description="activeFilters.length ? '没有找到匹配的案例，请调整检索条件' : '暂未收录案例，请联系管理员导入资料'" />
+      :description="activeFilters.length ? '没有找到匹配的案例，请调整检索条件' : '暂未收录案例，请联系管理员导入资料'">
+      <el-button plain type="primary" @click="switchCollection(true)">在法院原文索引中查找</el-button>
+    </el-empty>
     <el-table v-else-if="!mobile" v-loading="loading" :data="cases" class="case-table" @row-click="showDetail">
       <el-table-column label="案例名称与主题" min-width="218">
         <template #default="{ row }">
@@ -119,11 +144,6 @@
           <span class="snippet" v-html="snippet(row)"></span>
         </template>
       </el-table-column>
-      <el-table-column v-if="showScores" label="本页匹配度" width="104" align="center">
-        <template #default="{ row }">
-          <el-progress :percentage="matchPercent(row.score)" :stroke-width="8" :format="() => matchPercent(row.score) + '%'" />
-        </template>
-      </el-table-column>
       <el-table-column width="76" align="center">
         <template #default="{ row }">
           <el-button link type="primary" @click.stop="showDetail(row)">详情</el-button>
@@ -135,7 +155,6 @@
       <div v-for="row in cases" :key="row.id" class="m-case-card" role="button" tabindex="0" @click="showDetail(row)" @keydown.enter.prevent="showDetail(row)" @keydown.space.prevent="showDetail(row)">
         <div class="m-card-top">
           <span class="m-cause" v-html="highlightTerms(caseTitle(row))"></span>
-          <span v-if="showScores" class="m-badge">{{ matchPercent(row.score) }}%</span>
         </div>
         <div class="m-card-meta">
           <span v-if="courtSource(row)" class="source-badge">{{ sourceLabels[sourceKind(row)] }}</span>
@@ -162,7 +181,6 @@
           <span v-else>{{ currentCase.source || '未标注来源，请核对原文' }}</span>
           <span v-if="currentCase.courtName">{{ currentCase.courtName }}</span><span>{{ caseYearText(currentCase) }}</span>
           <span v-if="currentCase.retired" class="source-badge demo">已通知不再参照</span>
-          <span v-if="showScores">本页匹配度 {{ matchPercent(currentCase.score) }}%</span>
         </div>
         <p class="case-tags" v-if="caseTags(currentCase)" v-html="highlightTerms(caseTags(currentCase))"></p>
         <div v-if="currentCase.focusPoints" class="case-points">
@@ -205,6 +223,7 @@
       </template>
     </el-dialog>
     <ResearchEditor ref="research" />
+    </template>
   </div>
 </template>
 
@@ -215,8 +234,9 @@ import { useUserStore } from '@/store/user'
 import { caseApi, regulationApi } from '@/api'
 import { highlight } from '@/utils/highlight'
 import { useMobile } from '@/utils/device'
-import { readSearchState, searchQuery } from '@/utils/searchQuery'
+import { readSearchState, searchQuery, regulationReturnPath } from '@/utils/searchQuery'
 import LibraryFreshness from '@/components/LibraryFreshness.vue'
+import OfficialCaseIndex from './OfficialCaseIndex.vue'
 import SavedSearches from '@/components/SavedSearches.vue'
 import ResearchEditor from '@/views/c/research/ResearchEditor.vue'
 
@@ -226,7 +246,7 @@ const router = useRouter()
 const route = useRoute()
 const sourceLabels = { guidance: '最高法指导性案例', court: '最高法典型案例', procuratorial: '最高检指导性案例', spp: '最高检典型案例' }
 const searchFields = {
-  sourceType: Object.keys(sourceLabels),
+  sourceType: Object.keys(sourceLabels), sort: ['newest', 'oldest'],
   keyword: null, causeName: null, courtName: null, caseYear: null, lawArticle: null,
   courtLevel: ['BASE', 'INTERMEDIATE', 'HIGH', 'SUPREME'],
 }
@@ -242,6 +262,11 @@ const caseYear = ref('')
 const lawArticle = ref('')
 const courtLevel = ref('')
 const sourceType = ref('')
+const sort = ref('relevance')
+const isIndex = computed(() => route.query.view === 'links')
+const returnToLaw = computed(() => regulationReturnPath(route.query.fromLaw))
+const linkTotal = computed(() => stats.value?.linkCounts
+  ? Number(stats.value.linkCounts.ipc || 0) + Number(stats.value.linkCounts.jiangsu || 0) : '—')
 const cases = ref([])
 const total = ref(0)
 const page = ref(1)
@@ -266,7 +291,6 @@ const terms = computed(() => {
   return t.split(/[\s,，、;；]+/).filter(x => !!x)
 })
 
-const showScores = computed(() => terms.value.length > 0 && cases.value.some(c => c.score > 0))
 
 function sourceKind(row) {
   const url = row.source || ''
@@ -362,7 +386,28 @@ const examples = [
   { label: '北京市法院案例', keyword: '', courtName: '北京' },
 ]
 
+function switchCollection(index) {
+  if (index === isIndex.value) return
+  const text = index ? keyword.value.trim() : route.query.keyword
+  const sameSearch = (text || '') === (appliedFilters.value.keyword || '')
+  const query = index ? { view: 'links' } : sameSearch ? searchQuery(appliedFilters.value, page.value, searchFields) : {}
+  if (typeof text === 'string' && text) query.keyword = text
+  if (returnToLaw.value) query.fromLaw = returnToLaw.value
+  return router.push({ query })
+}
+
+function changeSort(value) {
+  sort.value = searchFields.sort.includes(value) ? value : 'relevance'
+  page.value = 1
+  const filters = { ...appliedFilters.value }
+  if (sort.value === 'relevance') delete filters.sort
+  else filters.sort = sort.value
+  appliedFilters.value = filters
+  return loadResults()
+}
+
 function applyExample(ex) {
+  sort.value = ex.sort || 'relevance'
   keyword.value = ex.keyword || ''
   causeName.value = ex.causeName || ''
   courtName.value = ex.courtName || ''
@@ -384,6 +429,7 @@ function search() {
     lawArticle: lawArticle.value.trim() || undefined,
     courtLevel: courtLevel.value || undefined,
     ...(sourceType.value ? { sourceType: sourceType.value } : {}),
+    ...(sort.value === 'relevance' ? {} : { sort: sort.value }),
   }
   return loadResults()
 }
@@ -470,6 +516,7 @@ function removeFilter(field) {
 }
 
 function clearAllFilters() {
+  sort.value = 'relevance'
   causeName.value = ''
   courtName.value = ''
   caseYear.value = ''
@@ -484,6 +531,7 @@ function syncSearchQuery() {
   const query = searchQuery(appliedFilters.value, page.value, searchFields)
   const state = readSearchState(route.query, searchFields)
   if (JSON.stringify(query) !== JSON.stringify(searchQuery(state.filters, state.page, searchFields))) {
+    if (returnToLaw.value && query.lawArticle === route.query.lawArticle) query.fromLaw = returnToLaw.value
     router.replace({ query }).catch(() => {})
   }
 }
@@ -500,17 +548,26 @@ function restoreSearchQuery() {
   caseYear.value = state.filters.caseYear || ''
   lawArticle.value = state.filters.lawArticle || ''
   sourceType.value = state.filters.sourceType || ''
+  sort.value = state.filters.sort || 'relevance'
   courtLevel.value = state.filters.courtLevel || ''
   return true
 }
 
-watch(() => route.query, () => {
-  if (restoreSearchQuery()) return loadResults(false)
+watch(() => route.query, (_, previous) => {
+  if (isIndex.value) {
+    ++searchVersion
+    ++detailVersion
+    loading.value = false
+    detailVisible.value = false
+    return
+  }
+  if (restoreSearchQuery() || previous?.view === 'links') return loadResults(false)
 })
 
 onMounted(() => {
-  restoreSearchQuery()
   loadStats()
+  if (isIndex.value) return
+  restoreSearchQuery()
   return loadResults(false)
 })
 
@@ -554,14 +611,22 @@ function openRef(r) {
   router.push({ path: '/regulations', query: { law: r.regulationId, article: r.articleNo, fromCase: route.fullPath } })
 }
 
-function matchPercent(score) {
-  if (!score || score <= 0) return 0
-  const max = Math.max(...cases.value.map(c => c.score || 0), 1)
-  return Math.min(Math.round((score / max) * 100), 100)
-}
+
 </script>
 
 <style scoped>
+.collection-switch { display: flex; width: fit-content; max-width: 100%; margin: 0 0 16px; gap: 4px; background: #e6efec; padding: 4px; border-radius: 11px; }
+.collection-switch button { border: 0; border-radius: 8px; background: transparent; color: #4d6860; padding: 9px 16px; cursor: pointer; font-weight: 600; font-size: 14px; }
+.collection-switch button[aria-pressed=true] { background: #fff; color: #006a58; box-shadow: 0 1px 5px #103b3020; }
+.collection-switch span { font-size: 12px; margin-left: 5px; font-variant-numeric: tabular-nums; }
+.law-return { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 14px; font-size: 13px; margin: 0 0 12px; color: #596c69; }
+.result-order { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0; font-size: 13px; color: #4a6963; }
+.result-order select { color: var(--deep); background: white; padding: 6px 8px; border: 1px solid #d6e4e0; border-radius: 6px; margin-left: 5px; }
+@media(max-width: 520px) {
+  .collection-switch { width: 100%; box-sizing: border-box; }
+  .collection-switch button { flex: 1 1 auto; font-size: 13px; padding: 9px 3px; }
+  .collection-switch span { margin-left: 2px; }
+}
 .full-text, .analysis { margin-top: 20px; background: var(--paper); padding: 14px 16px; border-radius: 10px; }
 .full-text summary { cursor: pointer; color: var(--green); }
 .full-text p, .analysis p { white-space: pre-wrap; line-height: 1.75; margin: 10px 0; }
@@ -569,8 +634,6 @@ function matchPercent(score) {
 .case-search { max-width: 1200px; margin: 0 auto; padding: 24px 20px; }
 .case-table { margin-top: 16px; border: 1px solid var(--line); border-radius: 10px; }
 .case-table :deep(.el-table__row) { cursor: pointer; }
-.case-table :deep(.el-progress__text) { font-size: 12px !important; min-width: 34px; }
-.case-table :deep(.el-progress-bar) { min-width: 28px; }
 .case-table :deep(.el-table__cell) { padding: 14px 4px; }
 .case-table :deep(th.el-table__cell) { color: #49635e; padding: 8px 4px; background: #eef5f3; }
 .case-title { background: none; border: 0; padding: 0; text-align: left; color: var(--deep); font-size: 14px; font-weight: 600; line-height: 1.6; cursor: pointer; }
@@ -634,7 +697,6 @@ function matchPercent(score) {
 .m-case-card:active { background: var(--paper); }
 .m-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .m-cause { font-size: 15px; font-weight: 700; color: var(--deep); }
-.m-badge { flex: none; font-size: 12px; font-weight: 700; color: #e6a23c; background: #fdf6ec; border: 1px solid #f5dab1; border-radius: 12px; padding: 2px 8px; }
 .m-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; margin: 8px 0 6px; color: #888; font-size: 12px; }
 .m-snippet { font-size: 13px; color: #444; line-height: 1.6; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 

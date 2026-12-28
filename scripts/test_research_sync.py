@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 from xml.sax.saxutils import escape
 
 import research_sync as worker
-from library_sync import cases, laws, sources
+from library_sync import cases, laws, links, sources
 
 
 def document(*lines):
@@ -49,6 +49,29 @@ class CaseSources(unittest.TestCase):
         client.text.side_effect = [listing(1, 2), raw, raw]
         data = sources.collect(client, 'court', set(), {})
         self.assertEqual((len(data.cases), len(data.items), data.failed), (2, 2, 0))
+
+    def test_wrapped_titles_and_docket_lines_never_cross_cases(self):
+        raw = body('目录', '1.甲方申请某市中级人民法院赔偿案', '2.乙方申请某县人民法院赔偿案',
+                   '甲方申请某市', '中级人民法院赔偿案', '【入选理由】', '本案的入选理由。', *sample('甲')[1:],
+                   '乙方申请某县', '人民法院赔偿案', '一审：测试法院一号', *sample('乙')[1:])
+        rows = cases.parse_batch(raw, self.url, '典型案例', '2026-01-01', 'court')
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(rows[0]['abstract'].startswith('甲方申请某市中级人民法院赔偿案\n'))
+        self.assertNotIn('乙方', rows[0]['full_text'])
+        self.assertTrue(rows[1]['abstract'].startswith('乙方申请某县人民法院赔偿案\n'))
+        self.assertIn('一审：测试法院一号', rows[1]['full_text'])
+
+    def test_grouped_summaries_are_attributed_and_kept_separate(self):
+        raw = body('一、第一组', '【法律要旨】测试甲组的要旨。', '案例一：甲方测试案。' + sample('甲')[2] * 3,
+                   '案例二：乙方测试案', sample('乙')[2] * 3, '二、第二组', '【法律要旨】测试其他要旨。',
+                   '案例三：丙方测试案', sample('丙')[2] * 3)
+        rows = cases.parse_batch(raw, 'https://www.spp.gov.cn/', '典型案例', '2026-01-01', 'spp')
+        self.assertEqual(len(rows), 3)
+        self.assertIn('本组法律要旨', rows[0]['focus_points'])
+        self.assertEqual(rows[0]['focus_points'], rows[1]['focus_points'])
+        self.assertNotIn('甲组', rows[2]['focus_points'])
+        self.assertNotIn('第二组', rows[1]['full_text'])
+        self.assertFalse(rows[0]['judgment_result'])
 
     def test_known_links_skipped_and_notices_verified(self):
         client = Mock()
@@ -103,6 +126,65 @@ class CaseSources(unittest.TestCase):
         self.assertEqual(data.items[self.url.replace('/1.html', '/2.html')]['state'], 'pending')
 
 
+class DirectorySources(unittest.TestCase):
+    def test_links_only_and_strict_paths(self):
+        client = Mock()
+        client.text.return_value = ('<a href="/article/13.html"><div class="date">2026-02-06</div>'
+                                    '<div class="title">测试&amp;标题</div></a>')
+        data = sources.collect(client, 'jiangsu', set(), {})
+        url = 'https://www.jsfy.gov.cn/article/13.html'
+        self.assertEqual(data.items[url]['published_on'], '2026-02-06')
+        self.assertEqual(data.items[url]['title'], '测试&标题')
+        self.assertEqual(data.items[url]['state'], 'listed')
+        self.assertFalse(data.cases or data.laws or data.failed)
+        self.assertEqual(client.text.call_count, 1)
+        self.assertFalse(sources.collect(client, 'jiangsu', {url}, {}).items)
+        for bad in (url + '?target=other', url.replace('.cn/', '.cn.evil/'), url.replace('https:', 'http:')):
+            with self.assertRaises(ValueError):
+                links.validate('jiangsu', bad, '测试', '2026-02-06')
+        with self.assertRaises(ValueError):
+            links.validate('jiangsu', url, '测试', '2026-02-30')
+
+    def test_partial_directory_prefix_does_not_hide_the_next_page(self):
+        def link(i):
+            return (f'<a href="/article/{i}.html"><div class="date">2026-02-10</div>'
+                    f'<div class="title">标题{i}</div></a>')
+        client = Mock()
+        client.text.side_effect = [''.join(link(i) for i in range(1, 11)), link(11)]
+        known = {f'https://www.jsfy.gov.cn/article/{i}.html' for i in range(1, 5)}
+        data = sources.collect(client, 'jiangsu', known, {})
+        self.assertEqual((data.failed, data.more, len(data.items)), (0, False, 7))
+        self.assertIn('https://www.jsfy.gov.cn/article/11.html', data.items)
+
+    def test_resume_long_directory_across_page_limit_and_interruption(self):
+        def page(n):
+            return ''.join(f'<a href="/article/{i}.html"><div class="date">2026-02-10</div>'
+                           f'<div class="title">标题{i}</div></a>' for i in range(10*n, 10*n+10))
+        client = Mock()
+        client.text.side_effect = [page(i) for i in range(1, 5)]
+        first = sources.collect(client, 'jiangsu', set(), {})
+        self.assertEqual((first.more, first.resume_page, len(first.items)), (True, 5, 40))
+        client.text.side_effect = [page(4), page(5), sources.Unavailable()]
+        second = sources.collect(client, 'jiangsu', set(first.items), {}, resume_page=first.resume_page)
+        self.assertEqual((second.failed, second.resume_page, len(second.items)), (1, 6, 10))
+        client.text.side_effect = [page(5), page(6), page(7)]
+        known = set(first.items) | set(second.items) | {f'https://www.jsfy.gov.cn/article/{i}.html' for i in range(70,80)}
+        last = sources.collect(client, 'jiangsu', known, {}, resume_page=second.resume_page)
+        self.assertEqual((last.more, last.resume_page, len(last.items)), (False, 1, 10))
+
+    def test_ipc_small_pages_and_retry(self):
+        client = Mock()
+        def row(n):
+            return (f'<a title="示例案件" target="_blank" href="/zh-cn/news/view-{n}.html">题名</a>'
+                    '</span><span class="right">2026-02-06</span>')
+        client.text.side_effect = [''.join(row(i) for i in range(5)), row(5)]
+        data = sources.collect(client, 'ipc', set(), {})
+        self.assertEqual((len(data.items), len(data.cases), data.failed), (6, 0, 0))
+        self.assertTrue(client.text.call_args.args[0].endswith('?page=2'))
+        client.text.side_effect = ['目录异常']
+        self.assertEqual(sources.collect(client, 'ipc', set(), {}).failed, 1)
+
+
 class LawSources(unittest.TestCase):
     entry = dict(bbbs='a' * 32, title='测试条例', gbrq='2026-01-02', sxrq='2026-04-01', flxz='行政法规',
                  sxx=3, zdjgName='示例机关')
@@ -134,6 +216,17 @@ class LawSources(unittest.TestCase):
         self.assertFalse(data.laws)
         client.read.assert_not_called()
 
+    def test_legacy_documents_do_not_block_the_next_release(self):
+        client = Mock()
+        next_entry = dict(self.entry, bbbs='b' * 32)
+        link = dict(data=dict(url='https://flkoss.obs-bj2.cucloud.cn/a.docx'))
+        client.api.side_effect = [dict(total=2, rows=[self.entry, next_entry]), dict(data=self.detail),
+                                  link, dict(data=dict(self.detail, **next_entry)), link]
+        client.read.side_effect = [b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1', document('测试条例', '第一条 正文内容。')]
+        result = sources.collect(client, 'local', set(), {})
+        self.assertEqual([v['state'] for v in result.items.values()], ['review', 'ok'])
+        self.assertEqual((len(result.laws), result.failed), (1, 0))
+
     def test_document_source_and_repeated_check(self):
         client = Mock()
         catalog = dict(total=1, rows=[self.entry])
@@ -154,6 +247,9 @@ class LawSources(unittest.TestCase):
         client.api.side_effect = [dict(total=101, rows=rows[:100]), dict(total=101, rows=[rows[100]])]
         data = list(sources.catalog_rows(client, 'national', set(urls[:100]), {urls[-1]}))
         self.assertEqual(data, [(rows[-1], urls[-1])])
+        client.api.side_effect = [dict(total=101, rows=rows[:100]), dict(total=101, rows=[rows[100]])]
+        remaining = list(sources.catalog_rows(client, 'national', set(urls[:97])))
+        self.assertEqual([url for _, url in remaining], urls[97:])
         with patch.object(sources, 'MAX_DETAILS', 0):
             client.api.side_effect = [dict(total=101, rows=rows[:100])]
             data = sources.collect(client, 'national', set(), {})
@@ -201,6 +297,23 @@ class Worker(unittest.TestCase):
         for k, v in [('bad', 12), ('-1', 1), ('4', 4), ('999', 168)]:
             self.assertEqual(worker.interval({'LIBRARY_SYNC_HOURS': k}), v)
 
+    def test_page_advances_only_after_publish_succeeds(self):
+        for publish, status in [(SystemExit(1), 'error'), ((4, 0), 'success')]:
+            db = Mock()
+            db.execute.side_effect = ['1', '5', '', '1']
+            changes = sources.Changes(resume_page=8, more=True)
+            with patch.object(worker, 'collect', return_value=changes) as collect, \
+                    patch.object(worker, 'publish', side_effect=[publish]), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(worker.sync(db, Mock(), 'jiangsu', 12), status)
+            self.assertEqual(collect.call_args.args[-1], 5)
+            sql = db.execute.call_args.args[0]
+            if status == 'success':
+                self.assertIn('resume_page=8,', sql)
+                self.assertIn('INTERVAL 60 MINUTE', sql)
+            else:
+                self.assertNotIn('resume_page=', sql)
+
     def test_no_write_during_unavailable_or_unleased_run(self):
         db = Mock()
         db.execute.return_value = '0'
@@ -208,7 +321,7 @@ class Worker(unittest.TestCase):
         self.assertEqual(db.execute.call_count, 1)
         for failure, minutes in [(sources.Changes(failed=1), 120), (SystemExit(1), 30)]:
             db.reset_mock()
-            db.execute.side_effect = ['1', '', '1']
+            db.execute.side_effect = ['1', '1', '', '1']
             with patch.object(worker, 'collect', side_effect=[failure]), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertEqual(worker.sync(db, Mock(), 'court', 12), 'error')
             sql = db.execute.call_args.args[0]

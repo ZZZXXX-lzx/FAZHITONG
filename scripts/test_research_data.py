@@ -1,4 +1,5 @@
 """Run with python3 scripts/test_research_data.py. No database or network needed."""
+import json
 import re
 import shutil
 import tempfile
@@ -22,20 +23,50 @@ class ResearchDataTest(unittest.TestCase):
     def test_coverage_and_sources(self):
         rows = self.editions
         self.assertEqual(Counter(x["law_type"] for x in rows), {
-            "法律": 303, "行政法规": 599, "司法解释": 348,
-            "部门规章": 23, "地方性法规": 142, "国际条约": 27,
+            "法律": 482, "行政法规": 850, "司法解释": 826,
+            "部门规章": 23, "地方性法规": 462, "国际条约": 27,
         })
         self.assertEqual(len({r["source_url"] for r in rows}), len(rows))
-        self.assertEqual(sum(len(r["articles"]) for r in rows), 62556)
-        self.assertEqual(len(self.cases), 5714)
+        self.assertEqual(sum(len(r["articles"]) for r in rows), 109997)
+        self.assertEqual(len(self.cases), 6031)
         self.assertEqual(len(set(map(identity, self.cases))), len(self.cases))
         self.assertEqual(Counter(r["status"] for r in rows if not r["articles"]),
-                         {"条约索引": 25, "收录版本": 3})
-        self.assertEqual(len(self.registry), 2485)
+                         {"条约索引": 25, "收录版本": 218, "历史版本": 115})
+        self.assertEqual(len(self.registry), 9532)
         for row in rows:
             if row["source_url"].startswith("https://flk.npc.gov.cn/"):
                 self.assertIn(self.registry[row["source_url"]], ("national", "local"))
         self.assertEqual(len({r["publish_date"] for r in rows if r["title"] == "中华人民共和国律师法"}), 2)
+
+    def test_directory_is_distinct_from_local_cases(self):
+        entries = catalog()
+        links = [row for row in entries if row["state"] == "listed"]
+        self.assertEqual(Counter(row["feed"] for row in links), {"jiangsu": 5398, "ipc": 385})
+        self.assertFalse({r["source"].split("#")[0] for r in self.cases} & {r["source_url"] for r in links})
+        records = [r["prior_sha256"] for r in self.cases if "prior_sha256" in r]
+        self.assertEqual((len(records), len(set(records))), (93, 93))
+        self.assertEqual(sum(r["state"] == "changed" for r in entries), 16)
+
+    def test_editions_are_identified_by_title_and_publication_date(self):
+        self.assertEqual(len({(r["title"], r["publish_date"]) for r in self.editions}), len(self.editions))
+        counts = Counter((r["title"], r["law_type"]) for r in self.editions)
+        self.assertEqual(sum(n > 1 for n in counts.values()), 381)
+        versions = {r["publish_date"]: r for r in self.editions if r["title"] == "中华人民共和国公司法"}
+        self.assertEqual({d: len(r["articles"]) for d, r in versions.items()},
+                         {"2023-12-29": 266, "2018-10-26": 218, "2013-12-28": 218})
+        self.assertEqual(versions["2018-10-26"]["status"], "历史版本")
+        self.assertNotEqual(dict(versions["2023-12-29"]["articles"])["第四十七条"],
+                            dict(versions["2018-10-26"]["articles"])["第四十七条"])
+
+    def test_invalid_link_count_prevents_import(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            shutil.copyfile(DATA / "catalog.jsonl.gz", root / "catalog.jsonl.gz")
+            manifest = json.loads((DATA / "manifest.json").read_text(encoding="utf-8"))
+            manifest["caseLinks"] += 1
+            (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "原文索引数量不符"):
+                catalog(root)
 
     def test_case_publishers(self):
         counts = Counter()
@@ -55,7 +86,7 @@ class ResearchDataTest(unittest.TestCase):
                 self.assertRegex(url, r"^https://www\.spp\.gov\.cn/(?:[a-z0-9_]+/){1,4}\d{6}/t\d{8}_\d+\.shtml$")
                 self.assertRegex(suffix, r"^(case|procuratorial)-[0-9a-f]{32}$")
                 counts["spp" if suffix.startswith("case-") else "procuratorial"] += 1
-        self.assertEqual(counts, {"guidance": 272, "court": 3057, "procuratorial": 261, "spp": 2124})
+        self.assertEqual(counts, {"guidance": 272, "court": 3266, "procuratorial": 261, "spp": 2232})
 
     def test_guidance_numbers(self):
         ids = set()

@@ -36,15 +36,16 @@ public class RegulationService {
      * 命中：标题/关键词/内容摘要，或任意条文的正文。
      * 返回时填充该法规的条文总数（articleCount）与命中的条文片段（matchArticles，最多3条）。
      */
-    public PageResult<Regulation> search(String keyword, String lawType, PageParam pageParam) {
+    public PageResult<Regulation> search(String keyword, String lawType, String edition,
+                                         boolean titleOnly, PageParam pageParam) {
         if (keyword != null && keyword.length() > 256) throw new BusinessException("查询关键词最多 256 个字符");
-        RegulationSearch search = RegulationSearch.of(keyword, lawType);
+        RegulationSearch search = RegulationSearch.of(keyword, lawType, edition, titleOnly);
         var page = JdbcPages.select(db, Regulation.class, pageParam, """
                 r.*, (SELECT COUNT(*) FROM regulation_article a WHERE a.regulation_id=r.id) AS article_count
                 """, search.scope(), search.order(), search.params());
         List<Regulation> records = page.getList();
         labelEditions(records);
-        if (!records.isEmpty() && (!search.terms().isEmpty() || !search.numbers().isEmpty())) {
+        if (!records.isEmpty() && ((!titleOnly && !search.terms().isEmpty()) || !search.numbers().isEmpty())) {
             List<Long> ids = records.stream().map(Regulation::getId).toList();
             var hits = matchArticles(ids, search.terms(), search.numbers());
             for (Regulation r : records) r.setMatchArticles(hits.getOrDefault(r.getId(), List.of()));
@@ -79,22 +80,25 @@ public class RegulationService {
     private void labelEditions(List<Regulation> rows) {
         if (rows.isEmpty()) return;
         var byId = rows.stream().collect(java.util.stream.Collectors.toMap(Regulation::getId, r -> r));
-        db.query("""
-                SELECT r.id,
-                   CASE
-                     WHEN r.effective_date > DATE_FORMAT(DATE_ADD(UTC_TIMESTAMP(),INTERVAL 8 HOUR),'%Y-%m-%d')
-                       THEN '尚未施行'
-                     WHEN r.source_url LIKE 'https://flk.npc.gov.cn/detail?id=%' AND EXISTS (
-                       SELECT 1 FROM regulation n WHERE n.title=r.title AND n.publish_date>r.publish_date
-                       AND n.source_url LIKE 'https://flk.npc.gov.cn/detail?id=%'
-                       AND n.effective_date<>'' AND n.effective_date<=DATE_FORMAT(DATE_ADD(UTC_TIMESTAMP(),INTERVAL 8 HOUR),'%Y-%m-%d')
-                     ) THEN '历史版本'
-                     WHEN EXISTS (SELECT 1 FROM library_sync_item s
-                         WHERE s.source_url=r.source_url AND s.state='changed') THEN '效力已变更'
-                   END AS edition_label
-                FROM regulation r WHERE r.id IN (:ids)
-                """, Map.of("ids", byId.keySet()), (org.springframework.jdbc.core.RowCallbackHandler)
+        db.query("SELECT r.id," + RegulationSearch.LABEL + " AS edition_label FROM regulation r WHERE r.id IN (:ids)",
+                Map.of("ids", byId.keySet()), (org.springframework.jdbc.core.RowCallbackHandler)
                 rs -> byId.get(rs.getLong("id")).setEditionLabel(rs.getString("edition_label")));
+    }
+
+    private List<Regulation.Edition> editions(Regulation row) {
+        if (row.getSourceUrl() == null || !row.getSourceUrl().startsWith("https://flk.npc.gov.cn/detail?id=")) {
+            return List.of();
+        }
+        String sql = """
+                SELECT r.id,r.publish_date,r.effective_date,r.status,
+                  (SELECT COUNT(*) FROM regulation_article a WHERE a.regulation_id=r.id) AS article_count,
+                """ + RegulationSearch.LABEL + " AS edition_label FROM regulation r WHERE " + RegulationSearch.OFFICIAL
+                + " AND r.title=:title AND r.law_type=:type"
+                + " AND (r.law_type<>'地方性法规' OR r.issuing_authority=:issuer)"
+                + " ORDER BY r.publish_date DESC,r.id DESC";
+        return db.query(sql, Map.of("title", row.getTitle(), "type", Objects.toString(row.getLawType(), ""),
+                        "issuer", Objects.toString(row.getIssuingAuthority(), "")),
+                new org.springframework.jdbc.core.DataClassRowMapper<>(Regulation.Edition.class));
     }
 
     private Regulation findStatute(String name) {
@@ -121,6 +125,7 @@ public class RegulationService {
         Regulation regulation = getById(id);
         if (regulation != null) {
             regulation.setArticles(listArticles(id));
+            regulation.setEditions(editions(regulation));
         }
         return regulation;
     }

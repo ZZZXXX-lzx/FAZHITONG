@@ -24,6 +24,10 @@ public class Regulation {
     private String sourceUrl;
     @TableField(exist = false)
     private String editionLabel;
+    public record Edition(Long id, String publishDate, String effectiveDate, String editionLabel,
+                          String status, Long articleCount) {}
+    @TableField(exist = false)
+    private List<Edition> editions;
     @TableField(exist = false)
     private List<RegulationArticle> articles;
     @TableField(exist = false)

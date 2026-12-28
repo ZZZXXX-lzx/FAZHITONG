@@ -37,9 +37,19 @@ public class CaseController {
             @RequestParam(required = false) String lawArticle,
             @RequestParam(required = false) String courtLevel,
             @RequestParam(required = false) String sourceType,
+            @RequestParam(required = false) String sort,
             PageParam pageParam) {
         return ApiResult.success(
-                caseService.search(keyword, causeName, courtName, caseYear, lawArticle, courtLevel, sourceType, pageParam));
+                caseService.search(keyword, causeName, courtName, caseYear, lawArticle, courtLevel, sourceType, sort, pageParam));
+    }
+
+    @GetMapping("/links")
+    public ApiResult<PageResult<CaseService.CaseLink>> links(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) String feed,
+            @RequestParam(required = false) String year,
+            PageParam pageParam) {
+        return ApiResult.success(caseService.links(keyword, feed, year, pageParam));
     }
 
     @Access(Access.Level.AUTHENTICATED)

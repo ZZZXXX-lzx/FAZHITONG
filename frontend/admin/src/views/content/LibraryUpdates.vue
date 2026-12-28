@@ -29,13 +29,14 @@
               <td :class="{ delayed: isDelayed(row) }">{{ labels[row.state] || '等待检查' }}</td>
               <td>{{ stamp(row.lastSuccess) }}</td>
               <td>{{ ['running','queued'].includes(row.state) ? '本轮结束后' : stamp(row.nextCheck) }}</td>
-              <td>{{ row.added }} / {{ row.articles }}</td>
+              <td v-if="['jiangsu','ipc'].includes(row.feed)">{{ row.added }} 条索引</td>
+              <td v-else>{{ row.added }} / {{ row.articles }}</td>
               <td>{{ ['running','queued'].includes(row.state) ? '等待检查结果' : row.message || '—' }}</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p>时间均为北京时间。不同来源独立更新，扫描件、条号不连续或未能拆分的页面需核对。条约目录附官方原件链接。</p>
+      <p>时间均为北京时间。不同来源独立更新，扫描件、条号不连续或未能拆分的页面需核对。条约目录附官方原件链接。法院原文索引只记录标题、发布日期和原文链接，不计入站内案例数。</p>
       <details v-if="info.reviews?.length">
         <summary>待复核原文（最近 {{ info.reviews.length }} 项）</summary>
         <ul>
@@ -58,6 +59,7 @@ import { libraryApi } from '@/api'
 const emit = defineEmits(['updated'])
 const info = ref(null), expanded = ref(false), failure = ref(false), sending = ref(false)
 const names = { national: '国家法律法规数据库', local: '地方性法规', rules: '国家网信办规章', treaties: '外交部条约目录',
+  jiangsu: '江苏法院网原文索引', ipc: '最高法知产法庭原文索引',
   guidance: '最高法指导性案例', court: '最高法典型案例', notices: '最高法不再参照通知', procuratorial: '最高检指导性案例', spp: '最高检典型案例' }
 const labels = { running: '检查中', queued: '已排队', success: '已检查', interrupted: '中断待重试', partial: '部分待重试', error: '待重试' }
 const sortedFeeds = computed(() => Object.keys(names).map(key => info.value?.feeds.find(f => f.feed === key)).filter(Boolean))
@@ -71,7 +73,7 @@ function official(url) {
   try {
     const u = new URL(url)
     return u.protocol === 'https:' && !u.username && !u.password && !u.port &&
-      ['www.court.gov.cn', 'www.spp.gov.cn', 'flk.npc.gov.cn', 'www.cac.gov.cn', 'treaty.mfa.gov.cn'].includes(u.hostname)
+      ['www.court.gov.cn', 'www.spp.gov.cn', 'flk.npc.gov.cn', 'www.cac.gov.cn', 'treaty.mfa.gov.cn', 'www.jsfy.gov.cn', 'ipc.court.gov.cn'].includes(u.hostname)
   } catch { return false }
 }
 

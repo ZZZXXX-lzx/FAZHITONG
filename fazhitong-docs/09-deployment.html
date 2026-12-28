@@ -30,7 +30,7 @@
     <div class="doc-header">
       <span class="kicker">DOC 09 · Deployment</span>
       <h1>部署文档</h1>
-      <p class="meta">法智通 1.0.3 · 本地运行、数据库升级、构建发布与验收</p>
+      <p class="meta">法智通 1.0.4 · 本地运行、数据库升级、构建发布与验收</p>
     </div>
 
     <h2>准备环境</h2>
@@ -75,11 +75,12 @@ python3 -c "import secrets; print(secrets.token_urlsafe(48))"</code></pre>
     <p>对尚未创建或完全空白的目标库执行初始化。脚本会导入基础模板、公开案例和法规等资料。独立演示环境可将第一条命令改为 <code>python3 scripts/database.py init --demo</code>，额外导入示例案例和律师。</p>
     <pre><code>python3 scripts/database.py init
 python3 scripts/database.py check</code></pre>
-    <h3>升级已有的 1.0、1.0.1 或 1.0.2 数据库</h3>
+    <h3>升级已有的 1.0、1.0.1、1.0.2 或 1.0.3 数据库</h3>
     <pre><code>python3 scripts/database.py migrate
 python3 scripts/database.py check
 python3 scripts/database.py library</code></pre>
-    <p>最后一步导入随版本提供的案例和法规等资料。通过 <code>scripts/dev.py</code> 启动时，默认每 12 小时检查 9 个官方栏目。单独部署 Java 服务时，使用同一数据库配置常驻运行 <code>python3 -Bu scripts/research_sync.py worker</code>。详见 <code>docs/research-library.md</code>。</p>
+    <p>最后一步导入随版本提供的案例和法规等资料。通过 <code>scripts/dev.py</code> 启动时，默认每 12 小时检查 11 个官方栏目。单独部署 Java 服务时，使用同一数据库配置常驻运行 <code>python3 -Bu scripts/research_sync.py worker</code>。详见 <code>docs/research-library.md</code>。</p>
+    <p>1.0.4 在资料目录增加 <code>published_on</code> 及其索引，在更新任务表增加 <code>resume_page</code>，标准库仍为 56 张表。升级时暂停写入和资料更新进程，先在备份副本验证。重新构建门户、管理端、网关和各业务服务，使用同版更新进程。验收见 <code>docs/upgrade-1.0.4.md</code>。</p>
     <p>1.0.3 在原有表的基础上增加个人日程、资料更新、<code>profile_review</code> 审核记录与 <code>agenda_snooze</code> 个人提醒设置，标准库共 56 张表。使用同版迁移脚本、门户、后台及服务端。修改资料与审核时需提交当前版本，驳回需填写意见。详见 <code>docs/upgrade-1.0.3.md</code>。</p>
     <p>原版 1.0.2 标准库有 50 张表。管理端与服务端需同步更新，修改或删除法规与条文时需携带 <code>revision</code>。详细步骤见 <code>docs/upgrade-matters.md</code>。</p>
     <p>迁移会补充缺失的表、字段和索引。若遇到同一账号的重复企业记录，按提示核对后再执行。历史企业编号可能由多个账号共用，脚本保留旧记录，待核实归属后再单独迁移。结构检查通过不代表已完成历史数据认领。</p>
@@ -112,7 +113,7 @@ npm --prefix frontend/pc-portal run build
 npm --prefix frontend/admin run build
 python3 scripts/dev.py start --preview</code></pre>
     <h3>部署到同一台主机</h3>
-    <p>从 <code>backend/各模块/target/</code> 取出网关和七个业务服务的可执行 JAR，例如 <code>backend/contract-service/target/contract-service-1.0.3.jar</code>。分别托管 Java 进程并通过运行环境注入配置。直接启动 JAR 时，请自行提供环境变量，根目录的 <code>.env</code> 由 Python 脚本读取。</p>
+    <p>从 <code>backend/各模块/target/</code> 取出网关和七个业务服务的可执行 JAR，例如 <code>backend/contract-service/target/contract-service-1.0.4.jar</code>。分别托管 Java 进程并通过运行环境注入配置。直接启动 JAR 时，请自行提供环境变量，根目录的 <code>.env</code> 由 Python 脚本读取。</p>
     <p>分别将 <code>frontend/pc-portal/dist/</code> 与 <code>frontend/admin/dist/</code> 的 Web 构建产物部署到两个站点的根目录。由反向代理处理 HTTPS，将 <code>/api/</code> 的请求连同原始路径转发到网关，其他页面路由回退到各站点的 <code>index.html</code>。用 <code>CORS_ALLOWED_ORIGINS</code> 列出实际允许的来源，包含协议与非默认端口，多个来源用逗号分隔。</p>
     <div class="note warn">本版默认绑定 <code>127.0.0.1</code>，网关按本机回环地址访问业务服务。对外仅公开所需的 HTTPS 入口，单独限制后台访问。跨主机或多容器部署还需调整网关路由和网络隔离策略，直接改动 <code>BIND_ADDRESS</code> 无法完成这项配置。</div>
 
@@ -130,6 +131,7 @@ FZT_TEST_MODE=isolated npm --prefix frontend/e2e test</code></pre>
           <tr><td>数据与权限</td><td>确认数据库检查通过。未登录访问 <code>/api/user/list</code> 返回 401，普通账号访问返回 403。</td></tr>
           <tr><td>门户与后台</td><td>分别验证登录、退出和深层页面刷新。确认浏览器请求经过网关，API 错误不会返回站点首页。</td></tr>
           <tr><td>企业工作台</td><td>用不同企业账号核对数据隔离。验证合同草稿、审查、修订对比和归档，并确认签署登记只记录线下签署信息。</td></tr>
+          <tr><td>案例和法规</td><td>检索“劳动合同法第七条”，查看引用案例并返回条文。检查公司法版本对照、两家法院原文索引和管理端 11 个来源的更新明细。</td></tr>
           <tr><td>案件与履约</td><td>验证清单去重、文书关联、资料变动复查、跨日提醒和签署条款定位，核对管理端编辑冲突提示。</td></tr>
           <tr><td>消息与提醒</td><td>按类别标记本页已读，核对其他页面的未读数。延后、恢复一条未来提醒，核对原日期。确认办结后从清单移除。</td></tr>
           <tr><td>补正与版本</td><td>驳回缺少材料的申请，申请人按意见补正后重新提交，验证旧窗口无法审核新版本。</td></tr>
@@ -138,7 +140,7 @@ FZT_TEST_MODE=isolated npm --prefix frontend/e2e test</code></pre>
       </table>
     </div>
 
-    <footer>部署文档 · 法智通工程文档集 · 1.0.3</footer>
+    <footer>部署文档 · 法智通工程文档集 · 1.0.4</footer>
   </main>
 </body>
 </html>

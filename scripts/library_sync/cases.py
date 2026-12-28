@@ -82,17 +82,18 @@ LABEL = re.compile(r'^(?:(?:典型|参考|指导性|检察|刑事|民事|执行|
 BULLET = re.compile(r'^(?:[（(]?[一二三四五六七八九十0-9]+[）)、.．])')
 FACTS = {'基本案情', '基本案情及查处情况', '案情', '案情简介', '简要案情', '案件基本情况',
          '案例简介', '案例摘要', '公益损害事实', '基本案情及诉讼过程', '案件情况',
-         '基本情况', '案件事实', '基本事实', '案情摘要', '案情概述', '案情概要', '主要案情', '案件简介',
+         '基本情况', '案件事实', '基本事实', '案情摘要', '案情概述', '案情概要', '主要案情', '案件简介', '案情介绍',
          '基本案情及裁判结果', '案情简述', '基本案情及处理结果', '案情及裁判结果', '案情及办理情况'}
 FOCUS = {'要旨', '裁判要点', '裁判要旨', '典型意义', '执行要旨', '法律要旨', '入选理由',
          '实务总结', '法律指引', '意义', '创新价值', '指导意义', '主要做法和典型意义', '示范意义',
-         '典型意义和启示', '案件意义', '案例意义', '典型意义及启示', '典型意义及做法', '案件启示', '典型价值'}
+         '典型意义和启示', '案件意义', '案例意义', '典型意义及启示', '典型意义及做法', '案件启示', '典型价值', '摘要'}
 OUTCOME = {'具体内容', '检察机关履职', '志愿者辅助检察履职', '志愿者辅助检察履职情况', '案件办理',
            '起诉状示范文本应用情况', '起诉状、答辩状示范文本应用情况', '裁判结果', '裁判情况', '审判结果', '判决结果', '审理结果', '处理结果', '裁判理由', '判决要旨',
            '处理情况', '执行结果', '办理情况', '诉讼过程', '诉讼过程及裁判结果', '法院裁判', '法院判决',
            '调解过程及结果', '调解方法及结果', '检察机关履职情况', '检察机关履职过程', '检察监督情况',
            '检察机关监督情况', '检察履职情况', '案件办理过程', '检察机关办理情况', '案件办理情况',
-           '裁判理由及结果', '裁判要点及理由', '检察监督', '审理情况', '监督情况', '裁判理由和结果'}
+           '裁判理由及结果', '裁判要点及理由', '检察监督', '审理情况', '监督情况', '裁判理由和结果',
+           '监督情况及结果', '行政机关整改情况', '督促履职情况'}
 BASIS = {'相关法条', '法律依据', '相关规定', '相关法律规定', '相关法律', '相关法律法规', '民法典条文指引'}
 EXTRA = {'关键词', '案号', '案事例', '裁判文书', '专家点评', '争议焦点', '案件焦点', '案件评析', '办案要旨',
          '调查和督促履职', '指导案例', '办案情况', '监督意见', '检察建议', '听证过程', '提级管辖情况'}
@@ -129,7 +130,8 @@ def _lines(text):
         line = re.sub(r'^【(案例[一二三四五六七八九十0-9]+)】', r'\1：', line)
         if line.startswith(('责任编辑：', '编辑：', '来源：', '[责任编辑', '【责任编辑', '打印本页')):
             continue
-        m = re.match(r'^(关键词|基本案情|裁判要点|相关法条|典型意义|裁判结果|裁判理由)\s*[:：]\s*(.+)$', line)
+        line = re.sub(r'^[一二三四五六七八九十](?:[、.．]| +)(?=典型意义|基本案情|裁判结果|案情介绍)', '', line)
+        m = re.match(r'^(关键词|基本案情|案情简介|案情介绍|裁判要点|相关法条|典型意义|裁判结果|裁判理由|行政机关整改情况|督促履职情况)\s*[:：]\s*(.+)$', line)
         if m:
             yield m[1]
             yield m[2]
@@ -154,6 +156,14 @@ def _title(lines, stop):
         start -= 1
     elif start and lines[start].startswith(('（天津）', '（北京）', '（上海）')):
         start -= 1
+    # Docket lines may appear between the title and the facts.
+    while start and re.match(r'^(?:一审|二审|再审|终审|申请再审|案号|参与单位|审理法院|裁判日期|裁判时间)[：:]', lines[start]):
+        start -= 1
+    if start and lines[start].startswith('【') and lines[start].endswith('】') and LABEL.match(lines[start-1]):
+        start -= 1
+    # Explanatory subheads can be whole sentences. Keep them in the source, not the title.
+    if start and lines[start].startswith(('——', '—')) and lines[start].endswith('。'):
+        start -= 1
     lower = max(-1, start - 5)
     for i in range(start, lower, -1):
         line = lines[i]
@@ -166,8 +176,17 @@ def _title(lines, stop):
             break
         if i and line.startswith(('——', '—', '--')):
             start = i-1
+    # A caption can be wrapped over two lines. Join only with a matching contents entry.
+    if start and not LABEL.match(lines[start]) and lines[start].endswith('案'):
+        joined = lines[start-1] + lines[start]
+        if len(joined) <= 170 and any(LABEL.sub('', x) == joined for x in lines[:min(100, start-1)]):
+            start -= 1
     parts = lines[start:stop - (1 if seq else 0)]
-    parts = [s for s in parts if not re.match(r'^(?:一审|二审|再审|终审|案号|审理法院|裁判日期|裁判时间)[：:]', s)]
+    if len(parts) > 1 and parts[-1].startswith(('——', '—')) and parts[-1].endswith('。'):
+        parts = parts[:-1]
+    parts = [s for s in parts if not re.match(r'^(?:一审|二审|再审|终审|申请再审|参与单位|案号|审理法院|裁判日期|裁判时间)[：:]', s)]
+    if len(parts) > 1 and parts[1].startswith('【') and parts[1].endswith('】'):
+        parts = parts[:1]
     if not parts:
         return None
     title = ''.join([LABEL.sub('', parts[0])] + parts[1:]).strip(' ：:、.．')
@@ -180,6 +199,16 @@ def _title(lines, stop):
     if not 5 <= len(title) <= 170 or '。' in title or '；' in title or title.startswith(
             ('——', '—', '【', '发布时间', '目 录', '目录', '被执行人：', '申请执行人：', '相关链接', '一是', '二是', '本案中')):
         return None
+    # A caption followed by an unnumbered docket or summary belongs to this case,
+    # not to the preceding case's final section.
+    if (start and not LABEL.match(lines[start]) and LABEL.match(lines[start-1])
+            and lines[start-1].endswith('案') and not lines[start-1].endswith('案件')
+            and (title.endswith(('〕', ']')) or not title.endswith(('案', '件', '】'))
+                 or (title.endswith('案件') and '，' in title))):
+        caption = LABEL.sub('', lines[start-1]).strip()
+        if len(caption) >= 5 and '。' not in caption and len(caption) <= 170:
+            start -= 1
+            title = caption
     if seq:
         title = seq + '：' + title
     return start, title
@@ -210,6 +239,18 @@ def _parts(lines, labels):
                 first = j
                 break
         pair = _title(lines, first)
+        if not pair and first == i:
+            # Older releases sometimes put an explanation before the facts.
+            previous = next((j for j in range(i-1, max(-1, i-14), -1) if labels[j]), None)
+            if previous and labels[previous] in {'入选理由', '典型意义', '摘要'}:
+                pair = _title(lines, previous)
+                if pair:
+                    first = previous
+        if not pair and first == i:
+            for j in range(i-1, max(-1, i-5), -1):
+                if lines[j].startswith('弘扬的价值：') and j:
+                    first, pair = j, _title(lines, j)
+                    break
         if not pair and first < i and labels[first] != '关键词':
             first, pair = i, _title(lines, i)
         if pair:
@@ -220,7 +261,8 @@ def _parts(lines, labels):
         end = starts[pos+1][0] if pos+1 < len(starts) else len(lines)
         if start is None or end is None or end <= i or not name:
             continue
-        while end > i+1 and LABEL.fullmatch(lines[end-1]):
+        while end > i+1 and (LABEL.fullmatch(lines[end-1]) or
+                           re.fullmatch(r'[一二三四五六七八九十]+、.{1,20}案件', lines[end-1])):
             end -= 1
         sections = {}
         at = [j for j in range(first, end) if labels[j]] + [end]
@@ -247,6 +289,44 @@ def theme(title, keywords, batch):
     return topic[:55] if 3 <= len(topic) <= 55 else '综合案例'
 
 
+GROUPED_CASE = re.compile(r'^案例[' + CN + r']{1,4}[：:]\s*(.{4,125}?案)(?:[。．](.*))?$')
+GROUP_TITLE = re.compile(r'^(?:[一二三四五六七八九十]+、|（[一二三四五六七八九十]+）)')
+
+
+def _grouped_parts(lines):
+    """Some SPP notices share a legal summary across several clearly labelled cases."""
+    if not any(_heading(s) == '法律要旨' for s in lines) or any(_heading(s) in FACTS for s in lines):
+        return
+    summary = ''
+    for i, line in enumerate(lines):
+        if _heading(line) == '法律要旨':
+            summary = ''
+            j = i + 1
+            while j < len(lines) and not LABEL.match(lines[j]) and not _heading(lines[j]):
+                j += 1
+            if j < len(lines) and GROUPED_CASE.fullmatch(lines[j]):
+                summary = '\n'.join(lines[i+1:j])
+            continue
+        if GROUP_TITLE.match(line) and len(line) <= 70 and '。' not in line:
+            summary = ''
+        case = GROUPED_CASE.fullmatch(line)
+        if not case or not summary or len(summary) > 5000:
+            continue
+        end = i + 1
+        while end < len(lines):
+            s = lines[end]
+            if _heading(s) == '法律要旨' or re.match(r'^案例[' + CN + ']', s):
+                break
+            if GROUP_TITLE.match(s) and len(s) <= 70 and '。' not in s:
+                break
+            end += 1
+        full = '\n'.join(lines[i:end])
+        facts = '\n'.join([case[2] or ''] + lines[i+1:end]).strip()
+        if '【' in facts or not facts.endswith(('。', '。”', '！')):
+            continue
+        yield case[1], full, {'基本案情': facts, '法律要旨': '本组法律要旨（同组案例共用）\n' + summary}
+
+
 def parse_batch(page, url, batch, date, feed):
     if feed == 'court' and ('指导性案例' in batch or '指导案例' in batch):
         return []
@@ -261,7 +341,10 @@ def parse_batch(page, url, batch, date, feed):
     for prev, nxt in zip(headings, headings[1:]):
         if labels[prev] == '案例摘要' and labels[nxt] == '基本案情':
             labels[prev] = '要旨'
-    for name, full, sections in _parts(lines, labels):
+    parts = _parts(lines, labels)
+    if feed == 'spp' and not any(label in FACTS for label in labels):
+        parts = _grouped_parts(lines)
+    for name, full, sections in parts:
         facts = _first(sections, FACTS)
         focus = _first(sections, FOCUS)
         outcome = _first(sections, OUTCOME)

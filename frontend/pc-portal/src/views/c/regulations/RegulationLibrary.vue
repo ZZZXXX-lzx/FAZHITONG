@@ -32,8 +32,15 @@
           {{ c.label }} <span>{{ (i ? stats[i - 1]?.count : libraryTotal) ?? '—' }}</span>
         </button>
       </div>
-      <div v-if="appliedFilters.keyword || appliedFilters.lawType" class="result-info" role="status">
-        <span>{{ [appliedFilters.lawType, appliedFilters.keyword].filter(Boolean).join(' · ') }}</span>
+      <div class="edition-options">
+        <div role="group" aria-label="版本筛选">
+          <button v-for="item in editionFilters" :key="item.value" type="button"
+            :aria-pressed="editionFilter === item.value" @click="setEdition(item.value)">{{ item.name }}</button>
+        </div>
+        <el-checkbox v-model="titleOnly" @change="applySearch">只在法规标题中搜索关键词</el-checkbox>
+      </div>
+      <div v-if="appliedFilters.keyword || appliedFilters.lawType || appliedFilters.edition || appliedFilters.titleOnly" class="result-info" role="status">
+        <span>{{ [appliedFilters.lawType, appliedFilters.keyword, editionFilter && editionFilters.find(e => e.value === editionFilter)?.name, titleOnly && '仅标题'].filter(Boolean).join(' · ') }}</span>
         <span v-if="!loadError">{{ loading ? '检索中…' : '找到 ' + total + ' 份资料' }}</span>
         <el-button link type="primary" @click="applySavedSearch({})">清除筛选</el-button>
       </div>
@@ -43,7 +50,7 @@
           <el-button type="primary" plain @click="retryList">重新加载</el-button>
         </el-empty>
         <el-empty v-else-if="!loading && list.length === 0"
-          :description="appliedFilters.keyword || appliedFilters.lawType ? '没有找到匹配的法规，请调整检索条件' : '暂未收录法规，请联系管理员导入资料'" />
+          :description="appliedFilters.keyword || appliedFilters.lawType || appliedFilters.edition || appliedFilters.titleOnly ? '没有找到匹配的法规，请调整检索条件' : '暂未收录法规，请联系管理员导入资料'" />
         <div class="law-grid" v-else>
           <article v-for="law in list" :key="law.id" class="law-card" @click="openDetail(law)">
             <div class="law-card-top">
@@ -95,12 +102,13 @@
           <template v-if="detailSource">
             <a :href="detailSource.href" target="_blank" rel="noopener noreferrer">查看来源原文（{{ detailSource.host }}）</a>
             <p v-if="detail.status === '条约索引'">本条收录外交部条约目录信息。点击上方链接，在官方页面选择“中文本”预览原件。</p>
-            <p v-else-if="detail.editionLabel === '历史版本'">此版本已有后续施行版本，引用前请核对案涉日期与官方原文。</p>
+            <p v-else-if="detail.editionLabel === '历史版本'">历史版本仅供了解当时的规定。请结合案涉日期，核对官方原文和效力状态。</p>
             <p v-else-if="detail.editionLabel === '尚未施行'">此版本的施行日期尚未到，请核对适用时间。</p>
             <p v-else>收录文本仅供检索。请对照原文核实版本、效力及适用时间。</p>
           </template>
           <template v-else>此记录未附来源链接，使用前请核对官方原文和效力状态。</template>
         </div>
+        <EditionCompare v-if="!detailLoading && detail.editions?.length > 1" :key="detail.id" :law="detail" @read="openById" />
         <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" show-icon />
         <el-alert v-if="referenceNotice" :title="referenceNotice" type="warning" :closable="false" show-icon />
         <p v-if="detail.content && !detailLoading && !detail.content.startsWith('第一条')" class="detail-summary">{{ detail.content }}</p>
@@ -126,6 +134,8 @@
           <div v-for="a in filteredArticles" :id="'art-' + a.id" :key="a.id" :class="highlightClass(a)">
             <div class="article-no">
               {{ a.articleNo }}
+              <button v-if="a.articleNo" type="button" class="article-save citation-link" :aria-label="'查找引用' + a.articleNo + '的案例'"
+                @click="findCases(a)">查看引用案例 ↗</button>
               <button v-if="a.id" type="button" class="article-save" :aria-label="'保存条文 ' + a.articleNo"
                 @click="research.open('ARTICLE', a.id, detail.title + ' · ' + a.articleNo)">保存条文</button>
             </div>
@@ -153,6 +163,7 @@ import { useMobile } from '@/utils/device'
 import { regulationStatus, regulationSource, findReferencedArticle } from '@/utils/regulation'
 import { readSearchState, searchQuery, caseSearchReturnPath } from '@/utils/searchQuery'
 import LibraryFreshness from '@/components/LibraryFreshness.vue'
+import EditionCompare from './EditionCompare.vue'
 import SavedSearches from '@/components/SavedSearches.vue'
 import ResearchEditor from '@/views/c/research/ResearchEditor.vue'
 
@@ -161,7 +172,7 @@ const research = ref(null)
 const route = useRoute()
 const router = useRouter()
 const returnToCases = computed(() => caseSearchReturnPath(route.query.fromCase))
-const searchFields = { keyword: null, lawType: ['法律', '行政法规', '司法解释', '部门规章', '地方性法规', '国际条约'] }
+const searchFields = { keyword: null, edition: ['recent', 'history'], titleOnly: ['true'], lawType: ['法律', '行政法规', '司法解释', '部门规章', '地方性法规', '国际条约'] }
 const mobile = useMobile()
 
 const categoryTabs = [
@@ -176,6 +187,13 @@ const categoryTabs = [
 
 const keyword = ref('')
 const lawType = ref('')
+const editionFilter = ref('')
+const titleOnly = ref(false)
+const editionFilters = [
+  { name: '全部版本', value: '' },
+  { name: '隐藏历史及效力变更', value: 'recent' },
+  { name: '历史及效力变更', value: 'history' },
+]
 const list = ref([])
 const total = ref(0)
 const page = ref(1)
@@ -221,15 +239,26 @@ function onCategory(v) {
   return applySearch()
 }
 
+function setEdition(value) {
+  editionFilter.value = value
+  return applySearch()
+}
+
 function applySearch() {
   page.value = 1
-  appliedFilters.value = { keyword: keyword.value.trim() || undefined, lawType: lawType.value || undefined }
+  appliedFilters.value = {
+    keyword: keyword.value.trim() || undefined, lawType: lawType.value || undefined,
+    ...(editionFilter.value ? { edition: editionFilter.value } : {}),
+    ...(titleOnly.value ? { titleOnly: 'true' } : {}),
+  }
   return load()
 }
 
 function applySavedSearch(filters) {
   keyword.value = filters.keyword || ''
   lawType.value = filters.lawType || ''
+  editionFilter.value = filters.edition || ''
+  titleOnly.value = filters.titleOnly === 'true'
   return applySearch()
 }
 
@@ -411,6 +440,14 @@ watch(filteredArticles, () => {
 })
 
 /** 由案例模块跳转而来：按 id 打开法规详情并定位到指定条文 */
+function findCases(article) {
+  const law = detail.value
+  if (!law?.id || !law.title || !article?.articleNo) return
+  const query = { ...searchQuery(appliedFilters.value, page.value, searchFields), law: String(law.id), article: article.articleNo }
+  const fromLaw = router.resolve({ path: '/regulations', query }).fullPath
+  return router.push({ path: '/cases', query: { lawArticle: '《' + law.title + '》' + article.articleNo, fromLaw } })
+}
+
 function openById(id, articleNo) {
   return openDetail({ id, title: '法规详情' }, articleNo)
 }
@@ -435,6 +472,8 @@ function restoreSearchQuery() {
   page.value = state.page
   keyword.value = state.filters.keyword || ''
   lawType.value = state.filters.lawType || ''
+  editionFilter.value = state.filters.edition || ''
+  titleOnly.value = state.filters.titleOnly === 'true'
   return true
 }
 
@@ -454,6 +493,16 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.edition-options, .edition-options > div { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.edition-options { justify-content: space-between; margin: 0 0 12px; }
+.edition-options button { border: 1px solid #dbe8e4; border-radius: 7px; color: #46655f; background: #fff; padding: 7px 12px; cursor: pointer; font-size: 13px; }
+.edition-options button[aria-pressed=true] { border-color: #8bc6b8; background: #e9f6f2; color: #086450; font-weight: 650; }
+.article-no .article-save.citation-link { font-weight: 600; }
+@media (max-width: 650px) {
+  .edition-options button { padding: 7px 6px; font-size: 12px; }
+  .edition-options > div { gap: 5px; }
+  .article-no { flex-wrap: wrap; gap: 3px 6px; }
+}
 .regulation-library { min-height: calc(100vh - 64px); }
 .library-hero { background: linear-gradient(112deg, var(--deep), #076e60); color: #fff; }
 .hero-inner { max-width: 1200px; margin: 0 auto; display: grid; gap: 28px; grid-template-columns: 4fr 6fr; align-items: center; padding: 36px 20px; }

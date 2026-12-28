@@ -28,6 +28,7 @@ async function page(searchApi, query = {}, detail = {}) {
     },
     '@/utils/searchQuery': searchQuery,
     '@/components/LibraryFreshness.vue': { default: {} },
+    './OfficialCaseIndex.vue': { default: {} },
     '@/components/SavedSearches.vue': { default: {} },
     '@/views/c/research/ResearchEditor.vue': { default: {} },
     '@/utils/highlight': highlight,
@@ -39,7 +40,7 @@ async function page(searchApi, query = {}, detail = {}) {
     search, onPageChange, clearAllFilters, removeFilter, applyExample,
     keyword, causeName, courtName, caseYear, courtLevel, lawArticle,
     page, loading, cases, total, activeFilters, terms, restoreSearchQuery, loadResults, openRef, showDetail, currentCase, analyze, suggestion, lawRefs,
-    sourceKind, sourceType, selectSource, caseYearText, publisher,
+    sourceKind, sourceType, selectSource, caseYearText, publisher, changeSort, sort, switchCollection, returnToLaw,
     courtSource, isDemo, caseTitle, caseFacts, loadError, retryList
   }`, { context })
   await module.link(name => {
@@ -304,4 +305,47 @@ test('publisher filters round trip through the search URL, pagination and remova
   p.route.query = { sourceType: 'unknown' }
   p.restoreSearchQuery()
   assert.equal(p.sourceType.value, '')
+})
+
+test('case ordering applies to submitted filters across pages and clears invalid choices', async () => {
+  const requests = []
+  const p = await page(async params => { requests.push(params); return { list: [], total: 101 } },
+    { sort: 'oldest', page: '2', keyword: '刑事' })
+  await p.mounts[0]()
+  assert.equal(requests[0].sort, 'oldest')
+  p.keyword.value = '草稿'
+  await p.changeSort('newest')
+  assert.equal(requests.at(-1).keyword, '刑事')
+  assert.equal(requests.at(-1).page, 1)
+  await p.onPageChange(2)
+  assert.equal(requests.at(-1).sort, 'newest')
+  assert.equal(p.route.query.sort, 'newest')
+  await p.changeSort('bad')
+  assert.equal(requests.at(-1).sort, undefined)
+  assert.equal(p.sort.value, 'relevance')
+})
+
+test('case and court directories carry only the keyword and validated law return path between collections', async () => {
+  const back = '/regulations?law=12&article=第七条'
+  const p = await page(async () => ({ list: [], total: 1 }), { keyword: '劳动', sourceType: 'guidance', fromLaw: back })
+  await p.mounts[0]()
+  p.switchCollection(true)
+  assert.deepEqual({ ...p.navigations.at(-1).query }, { view: 'links', keyword: '劳动', fromLaw: back })
+  p.route.query = { view: 'links', feed: 'ipc', keyword: '专利', fromLaw: back }
+  p.switchCollection(false)
+  assert.deepEqual({ ...p.navigations.at(-1).query }, { keyword: '专利', fromLaw: back })
+  for (const path of ['//example.com', '/regulations-other', 'javascript:bad', [back], 1]) {
+    p.route.query.fromLaw = path
+    assert.equal(p.returnToLaw.value, '')
+  }
+})
+
+test('a direct visit to the court directory does not issue a local case search', async () => {
+  let calls = 0
+  const p = await page(async () => { calls++; return { list: [], total: 1 } }, { view: 'links' })
+  await p.mounts[0]()
+  assert.equal(calls, 0)
+  p.route.query = {}
+  await p.watches[0]({}, { view: 'links' })
+  assert.equal(calls, 1)
 })

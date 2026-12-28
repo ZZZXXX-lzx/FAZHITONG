@@ -159,6 +159,7 @@ export const researchApi = {
 
 export const caseApi = {
   search: (params) => request.get('/case/search', { params }),
+  links: (params) => request.get('/case/links', { params }),
   getById: (id) => request.get(`/case/${id}`),
   stats: () => request.get('/case/stats'),
   analysis: (id) => request.post(`/case/${id}/analysis`),

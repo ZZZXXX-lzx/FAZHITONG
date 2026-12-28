@@ -39,8 +39,10 @@ public class RegulationController {
     public ApiResult<PageResult<Regulation>> search(
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String lawType,
+            @RequestParam(required = false) String edition,
+            @RequestParam(defaultValue = "false") boolean titleOnly,
             PageParam pageParam) {
-        return ApiResult.success(regulationService.search(keyword, lawType, pageParam));
+        return ApiResult.success(regulationService.search(keyword, lawType, edition, titleOnly, pageParam));
     }
 
     @Access(Access.Level.PUBLIC)

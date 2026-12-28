@@ -3,25 +3,22 @@ package com.fazhitong.casemgt.service;
 import com.fazhitong.common.exception.BusinessException;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fazhitong.common.db.JdbcPages;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import com.fazhitong.common.ai.AiClient;
 import com.fazhitong.common.dto.PageParam;
 import com.fazhitong.common.dto.PageResult;
 import com.fazhitong.casemgt.entity.CaseGovernment;
 import com.fazhitong.casemgt.util.ArticleNumber;
-import java.util.regex.Pattern;
 import com.fazhitong.casemgt.mapper.CaseGovernmentMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -36,117 +33,24 @@ public class CaseService {
     private final CaseGovernmentMapper caseMapper;
     private final JdbcTemplate db;
 
-    public PageResult<CaseGovernment> search(String keyword, String causeName,
-                                              String courtName, String caseYear,
-                                              String lawArticle, String courtLevel,
-                                              String sourceType, PageParam pageParam) {
-        LambdaQueryWrapper<CaseGovernment> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(CaseGovernment::getStatus, 1);
-        if (sourceType != null && !sourceType.isBlank()) {
-            String pattern = switch (sourceType) {
-                case "guidance" -> "https://www.court.gov.cn/shenpan/xiangqing/%.html";
-                case "court" -> "https://www.court.gov.cn/zixun/xiangqing/%.html#case-%";
-                case "procuratorial" -> "https://www.spp.gov.cn/%.shtml#procuratorial-%";
-                case "spp" -> "https://www.spp.gov.cn/%.shtml#case-%";
-                default -> throw new BusinessException(400, "未知案例来源");
-            };
-            wrapper.apply("source LIKE {0}", pattern);
-        }
-        // 多关键词（空格分隔）AND 召回：每个关键词需命中任一检索字段，关键词之间取交集
-        List<String> terms = splitTerms(keyword);
-        if (keyword != null && keyword.contains("条") && ArticleNumber.query(keyword).number() != null) {
-            filterCitation(wrapper, keyword);
-            terms = List.of();
-        }
-        for (String term : terms) {
-            wrapper.and(w -> w
-                    .like(CaseGovernment::getCauseName, term)
-                    .or().like(CaseGovernment::getCourtName, term)
-                    .or().like(CaseGovernment::getJudgmentBasis, term)
-                    .or().like(CaseGovernment::getKeywords, term)
-                    .or().like(CaseGovernment::getAbstractText, term)
-                    .or().like(CaseGovernment::getFocusPoints, term)
-                    .or().like(CaseGovernment::getFullText, term)
-                    .or().like(CaseGovernment::getJudgmentResult, term));
-        }
-        if (causeName != null && !causeName.isBlank()) wrapper.eq(CaseGovernment::getCauseName, causeName);
-        if (courtName != null && !courtName.isBlank()) wrapper.like(CaseGovernment::getCourtName, courtName);
-        if (caseYear != null && !caseYear.isBlank()) wrapper.eq(CaseGovernment::getCaseYear, caseYear);
-        // 法条筛选：匹配全文或判决依据
-        if (lawArticle != null && !lawArticle.isBlank()) {
-            filterCitation(wrapper, lawArticle);
-        }
-        // 法院层级筛选：按法院名称关键词匹配
-        if (courtLevel != null && !courtLevel.isBlank()) {
-            String prefix = levelPrefix(courtLevel);
-            if ("BASE".equalsIgnoreCase(courtLevel)) {
-                wrapper.apply("court_name REGEXP '(基层|区|县|旗|市)人民法院$|互联网法院$|铁路运输法院$'");
-            } else if ("INTERMEDIATE".equalsIgnoreCase(courtLevel)) {
-                wrapper.apply("court_name REGEXP '中级人民法院$|海事法院$|知识产权法院$'");
-            } else if (prefix != null) {
-                wrapper.like(CaseGovernment::getCourtName, prefix);
-            }
-        }
-
-        wrapper.orderByDesc(CaseGovernment::getId);
-        Page<CaseGovernment> page = caseMapper.selectPage(
-                new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
-
-        List<CaseGovernment> records = page.getRecords();
-        markRetired(records);
-
-        // Score results on current page for relevance ranking（多关键词，取各词命中次数之和）
-        if (!terms.isEmpty()) {
-            for (CaseGovernment cg : records) {
-                double count = 0;
-                for (String t : terms) {
-                    count += countOccurrences(cg.getFullText(), t);
-                    count += countOccurrences(cg.getAbstractText(), t);
-                    count += countOccurrences(cg.getFocusPoints(), t);
-                    count += countOccurrences(cg.getCauseName(), t);
-                    count += countOccurrences(cg.getKeywords(), t);
-                    count += countOccurrences(cg.getCourtName(), t);
-                    count += countOccurrences(cg.getJudgmentBasis(), t);
-                    count += countOccurrences(cg.getJudgmentResult(), t);
-                }
-                cg.setScore(count);
-            }
-            records.sort(Comparator.comparingDouble(
-                    (CaseGovernment cg) -> cg.getScore() != null ? cg.getScore() : 0).reversed());
-        } else {
-            records.forEach(cg -> cg.setScore(0.0));
-        }
-
-        return PageResult.of(records, page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
+    public PageResult<CaseGovernment> search(String keyword, String causeName, String courtName, String caseYear,
+                                              String lawArticle, String courtLevel, String sourceType,
+                                              String sort, PageParam pageParam) {
+        var query = CaseSearch.of(keyword, causeName, courtName, caseYear, lawArticle, courtLevel, sourceType, sort);
+        var page = JdbcPages.select(new NamedParameterJdbcTemplate(db), CaseGovernment.class, pageParam,
+                "c.*, c.abstract AS abstract_text, " + query.score() + " AS score",
+                query.scope(), query.order(), query.params());
+        markRetired(page.getList());
+        return page;
     }
 
-    private void filterCitation(LambdaQueryWrapper<CaseGovernment> wrapper, String input) {
-        if (input.length() > 256) throw new BusinessException("法条关键词最多 256 个字符");
-        ArticleNumber.Query query = ArticleNumber.query(input);
-        if (query.number() == null) {
-            wrapper.and(w -> w.like(CaseGovernment::getJudgmentBasis, input)
-                    .or().like(CaseGovernment::getFullText, input));
-            return;
-        }
-        // Match a citation in the same law segment, including lists such as 第7条、第10条.
-        String title = query.text().replaceFirst("^中华人民共和国", "");
-        String prefix = title.isBlank() ? "" : "(?:^|[《\\s，。；]|依照|根据)(?:中华人民共和国)?"
-                + Pattern.quote(title) + "[^《。；;\\n]{0,160}";
-        String pattern = prefix + "(?:" + String.join("|", query.number().variants()) + ")"
-                + (query.number().suffix() == 0 ? "(?!之)" : "(?![0-9一二三四五六七八九十])");
-        wrapper.and(w -> w.apply("REGEXP_LIKE(judgment_basis, {0})", pattern)
-                .or().apply("REGEXP_LIKE(full_text, {0})", pattern));
-    }
+    public record CaseLink(String feed, String title, String sourceUrl, String publishedOn) {}
 
-    /** 空白分隔多关键词，剔除空白项 */
-    private List<String> splitTerms(String keyword) {
-        if (keyword == null || keyword.isBlank()) {
-            return java.util.Collections.emptyList();
-        }
-        if (keyword.length() > 256) throw new BusinessException("查询关键词最多 256 个字符");
-        return Arrays.stream(keyword.trim().split("[\\s,，、;；]+"))
-                .filter(t -> !t.isBlank())
-                .collect(Collectors.toList());
+    public PageResult<CaseLink> links(String keyword, String feed, String year, PageParam page) {
+        var query = CaseSearch.directory(keyword, feed, year);
+        return JdbcPages.select(new NamedParameterJdbcTemplate(db), CaseLink.class, page,
+                "feed,title,source_url,DATE_FORMAT(published_on,'%Y-%m-%d') AS published_on",
+                query.scope(), query.order(), query.params());
     }
 
     /** 案例分维度聚合统计：总量 + 案由/法院 TOP + 年份分布 */
@@ -162,6 +66,10 @@ public class CaseService {
                        COUNT(CASE WHEN source IN ('本地演示案例','SEED_REF') THEN 1 END) AS demo
                 FROM case_government WHERE status=1
                 """));
+        result.put("linkCounts", db.queryForMap("""
+                SELECT COUNT(CASE WHEN feed='jiangsu' THEN 1 END) AS jiangsu,
+                       COUNT(CASE WHEN feed='ipc' THEN 1 END) AS ipc
+                """ + CaseSearch.DIRECTORY));
         result.put("causeTop", groupCount("cause_name", 8));
         result.put("courtTop", groupCount("court_name", 8));
         result.put("yearDist", groupCount("case_year", 8));
@@ -219,15 +127,6 @@ public class CaseService {
         return Map.of("focus", result[0], "basis", result[1]);
     }
 
-    /** 法院层级 → 法院名称关键词 */
-    private String levelPrefix(String courtLevel) {
-        switch (courtLevel.toUpperCase()) {
-            case "SUPREME": return "最高";
-            case "HIGH": return "高级";
-            default: return null;
-        }
-    }
-
     /** 提炼争议焦点与判决依据，返回 [focus, basis]，失败返回 null */
     private String[] extractFocusAndBasis(String fullText) {
         String raw = AiClient.chat(FOCUS_SYSTEM, fullText);
@@ -243,17 +142,5 @@ public class CaseService {
         } catch (Exception e) {
             return null;
         }
-    }
-
-    private int countOccurrences(String text, String keyword) {
-        if (text == null || keyword.isEmpty()) return 0;
-        int count = 0;
-        int idx = 0;
-        String lower = text.toLowerCase();
-        while ((idx = lower.indexOf(keyword, idx)) != -1) {
-            count++;
-            idx += keyword.length();
-        }
-        return count;
     }
 }

@@ -19,6 +19,7 @@ TENANT_TABLES = (
     "compliance_answer", "compliance_report", "contract_record",
 )
 LOOKUP_INDEXES = (
+    ("library_sync_item", "idx_library_published", "state,published_on,feed"),
     ("notification", "idx_inbox_owner", "user_id,is_read,create_time,id"),
     ("agenda_event", "idx_agenda_owner", "user_id,owner_role,event_date,start_time,id"),
     ("lawyer_task", "idx_task_case", "case_id,lawyer_id,done,due_date,id"),
@@ -143,6 +144,8 @@ class Database:
             self.execute("ALTER TABLE case_government MODIFY COLUMN source VARCHAR(512) NULL")
         columns = self.columns()
         additions = [
+            ("library_sync_job", "resume_page", "INT UNSIGNED NOT NULL DEFAULT 1"),
+            ("library_sync_item", "published_on", "DATE NULL"),
             ("case_government", "judgment_basis", "TEXT NULL"),
             ("enterprise_contract", "signer_name", "VARCHAR(64) NULL"),
             ("enterprise_contract", "sign_cert_no", "VARCHAR(128) NULL"),
@@ -227,8 +230,8 @@ class Database:
             "contract_obligation_event": ("id obligation_id revision actor_id action title category assignee "
                                           "due_date remind_days amount clause description completed_on note create_time"),
             "library_sync_job": ("feed state last_attempt last_success next_check requested_at lease_until "
-                                 "lease_token added articles reviewed failures message"),
-            "library_sync_item": "source_url feed title state checked_at",
+                                 "lease_token added articles reviewed failures resume_page message"),
+            "library_sync_item": "source_url feed title state checked_at published_on",
             "library_sync_heartbeat": "id last_seen interval_hours",
         }.items():
             required.update((table, column) for column in names.split())

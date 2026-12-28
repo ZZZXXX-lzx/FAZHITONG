@@ -25,7 +25,8 @@ const loaded = ref(null)
 const info = computed(() => props.status || loaded.value)
 const names = props.group === 'laws'
   ? { national: '国家法律法规数据库', local: '地方性法规', rules: '国家网信办规章', treaties: '外交部多边条约目录' }
-  : { guidance: '最高法指导性案例', court: '最高法典型案例', procuratorial: '最高检指导性案例', spp: '最高检典型案例', notices: '最高法不再参照通知' }
+  : { guidance: '最高法指导性案例', court: '最高法典型案例', procuratorial: '最高检指导性案例', spp: '最高检典型案例', notices: '最高法不再参照通知',
+      jiangsu: '江苏法院网原文索引', ipc: '最高法知产法庭原文索引' }
 const feeds = computed(() => (info.value?.feeds || []).filter(f => names[f.feed]))
 const delayed = computed(() => feeds.value.some(f => ['error', 'partial', 'interrupted'].includes(f.state)))
 const last = computed(() => format(feeds.value.map(f => f.lastSuccess).filter(Boolean).sort().at(-1)))

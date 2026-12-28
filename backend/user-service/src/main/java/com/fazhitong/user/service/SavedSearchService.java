@@ -18,9 +18,12 @@ import java.util.Set;
 public class SavedSearchService {
     private static final int LIMIT = 20;
     private static final Map<String, Set<String>> FIELDS = Map.of(
-            "cases", Set.of("keyword", "causeName", "courtName", "caseYear", "lawArticle", "courtLevel", "sourceType"),
-            "regulations", Set.of("keyword", "lawType"));
+            "cases", Set.of("keyword", "causeName", "courtName", "caseYear", "lawArticle", "courtLevel", "sourceType", "sort"),
+            "regulations", Set.of("keyword", "lawType", "edition", "titleOnly"));
     private static final Map<String, Set<String>> OPTIONS = Map.of(
+            "sort", Set.of("newest", "oldest"),
+            "edition", Set.of("history", "recent"),
+            "titleOnly", Set.of("true"),
             "sourceType", Set.of("court", "guidance", "procuratorial", "spp"),
             "courtLevel", Set.of("BASE", "INTERMEDIATE", "HIGH", "SUPREME"),
             "lawType", Set.of("法律", "行政法规", "司法解释", "部门规章", "地方性法规", "国际条约"));

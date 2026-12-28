@@ -52,7 +52,7 @@ function ordinal(text) {
   return total + section + digit
 }
 
-function articleKey(value) {
+export function articleKey(value) {
   if (typeof value !== 'string') return null
   const text = value.normalize('NFKC').replace(/\s+/g, '')
   // Accept a full article reference, optionally followed by a paragraph/item.
