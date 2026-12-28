@@ -1,4 +1,5 @@
 import { directory, timeline, fees, clauses, title, scenes, classify, checklist } from './core'
+import { analysisText } from './analysis.js'
 export function report(s, sections) {
   const rows = [
     s.name || '法律研究报告',
@@ -18,6 +19,7 @@ export function report(s, sections) {
         '引文　' + (r.judgmentBasis || '未单列'),
       )
   }
+  if (sections.includes('办案分析')) rows.push(analysisText(s))
   if (sections.includes('证据目录')) {
     const dir = directory(s.files)
     rows.push('◆ 证据目录')

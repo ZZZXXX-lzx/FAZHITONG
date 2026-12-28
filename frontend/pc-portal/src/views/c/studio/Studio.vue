@@ -45,6 +45,7 @@
     <div v-show="tab === 'files'">
       <Materials :s="s" @report="output('证据目录')" @deal="open('contract')" />
     </div>
+    <CaseAnalysis v-if="tab === 'analysis'" :s="s" @files="open('files')" @report="output('办案分析')" />
     <div v-show="tab === 'assist'"><Assistant :s="s" /></div>
     <div v-show="tab === 'work'"><Practice :s="s" /></div>
     <div v-show="tab === 'contract'"><Contract :s="s" /></div>
@@ -101,6 +102,7 @@ import { redact } from './core'
 import Collaboration from './Collaboration.vue'
 import Research from './Research.vue'
 import Materials from './Materials.vue'
+import CaseAnalysis from './CaseAnalysis.vue'
 import Assistant from './Assistant.vue'
 import Practice from './Practice.vue'
 import Laws from './Laws.vue'
@@ -133,6 +135,7 @@ const tabs = {
   study: '类案研究',
   laws: '法规追踪',
   files: '卷宗证据',
+  analysis: '办案分析',
   assist: '庭审与维权',
   work: '工时与交接',
   contract: '合同审阅',
@@ -140,7 +143,7 @@ const tabs = {
   export: '报告归档',
 }
 const tab = ref(Object.hasOwn(tabs, route.query.tab) ? route.query.tab : 'study')
-const sections = ['类案研究', '证据目录', '庭审准备', '工时交接', '合同检查']
+const sections = ['类案研究', '证据目录', '办案分析', '庭审准备', '工时交接', '合同检查']
 const password = ref(''),
   saving = ref(false),
   mask = ref(true),
@@ -239,7 +242,8 @@ async function restore(e) {
         throw Error('档案字段异常')
     }
     if (
-      !r.files.every((f) => typeof f.text === 'string' && typeof f.name === 'string') ||
+      (r.analysisNotes != null && typeof r.analysisNotes !== 'string') ||
+      !r.files.every((f) => (f.response == null || typeof f.response === 'string') && typeof f.text === 'string' && typeof f.name === 'string') ||
       !r.contracts.every((c) => typeof c.text === 'string')
     )
       throw Error('无效材料')

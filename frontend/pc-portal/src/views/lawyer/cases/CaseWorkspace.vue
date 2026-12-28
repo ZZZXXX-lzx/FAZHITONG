@@ -6,6 +6,7 @@
       <router-link v-else :to="{ path: '/lawyer/cases', query: route.query }">案件管理</router-link>
       <span>／</span>
       <router-link v-if="valid" :to="{path:'/studio',query:{tab:'files',matter:route.params.id}}">卷宗和证据目录</router-link>
+      <router-link v-if="valid" :to="{path:'/studio',query:{tab:'analysis',matter:route.params.id}}">办案分析与质证</router-link>
       <span>案件工作台</span>
     </nav>
     <CaseFile v-if="valid && user.token && user.userInfo.userId" :key="scope" :case-id="Number(route.params.id)" />
