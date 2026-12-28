@@ -5,6 +5,7 @@
       <router-link v-if="route.query.from === 'agenda'" :to="backToAgenda(route.query)">我的日程</router-link>
       <router-link v-else :to="{ path: '/lawyer/cases', query: route.query }">案件管理</router-link>
       <span>／</span>
+      <router-link v-if="valid" :to="{path:'/studio',query:{tab:'files',matter:route.params.id}}">卷宗和证据目录</router-link>
       <span>案件工作台</span>
     </nav>
     <CaseFile v-if="valid && user.token && user.userInfo.userId" :key="scope" :case-id="Number(route.params.id)" />

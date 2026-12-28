@@ -1,0 +1,133 @@
+<template>
+  <section>
+    <h2>卷宗与证据目录</h2>
+    <p>
+      文件只在本机提取文字。扫描 PDF 和图片使用中文
+      OCR。识别可能误读数字，请对照原件逐页核对日期、金额和证件号码。页码按输入顺序累计，Word
+      和文本页数需手动校正。
+    </p>
+    <div class="row">
+      <label class="pick"
+        >{{ reading ? '正在读取…' : '导入材料'
+        }}<input
+          hidden
+          type="file"
+          multiple
+          :disabled="reading"
+          accept=".docx,.pdf,.txt,.csv,.md,.png,.webp,.jpg,.jpeg"
+          @change="read"
+      /></label>
+      <button
+        @click="
+          s.files.push({
+            name: '记录 ' + (s.files.length + 1),
+            text: '',
+            purpose: '',
+            origin: '',
+            pages: 1,
+            verified: false,
+          })
+        "
+      >
+        新增文字记录
+      </button>
+      <button @click="$emit('report')">导出目录</button>
+    </div>
+    <p role="status">{{ message }}</p>
+    <p v-for="err in errors" :key="err">{{ err }}</p>
+    <input
+      v-if="s.files.length"
+      v-model="filter"
+      placeholder="在卷宗内搜索姓名、日期或关键词"
+      aria-label="卷宗内搜索"
+    />
+    <template v-for="(f, i) in s.files" :key="i">
+      <details
+        v-show="!filter || [f.name, f.text, f.purpose, f.origin].join(' ').includes(filter)"
+        :open="!f.verified"
+      >
+        <summary>{{ dir[i] }} · {{ f.verified ? '已核对' : '待核对' }}</summary>
+        <div class="row">
+          <label>名称<input v-model="f.name" @input="f.verified = false" /></label>
+          <label>来源<input v-model="f.origin" @input="f.verified = false" /></label>
+          <label
+            >页数<input type="number" min="1" max="9999" v-model.number="f.pages" @input="f.verified = false"
+          /></label>
+        </div>
+        <input
+          v-model="f.purpose"
+          placeholder="证明目的或关联争议点"
+          aria-label="证明目的"
+          @input="f.verified = false"
+        />
+        <textarea v-model="f.text" aria-label="材料正文" rows="5" @input="f.verified = false"></textarea>
+        <div class="row">
+          <label><input type="checkbox" v-model="f.verified" /> 已对照原件</label>
+          <button :disabled="i === 0" @click="s.files.splice(i - 1, 0, ...s.files.splice(i, 1))">上移</button>
+          <button @click="contract(f)">用于合同对比</button>
+          <button @click="remove(i)">移除</button>
+        </div>
+      </details>
+    </template>
+  </section>
+  <section>
+    <h2>案件时间线</h2>
+    <p>从正文抽取完整日期和附近原句，供比对时间顺序。每份最多识别 2,000 处。</p>
+    <div class="results">
+      <article v-for="(e, i) of events" :key="i">
+        <strong>{{ e.date }} · 证据 {{ e.id }}</strong
+        >　{{ e.quote }}
+      </article>
+    </div>
+    <p v-if="!events.length">暂无完整日期。可录入例如 2026年3月1日 的日期。</p>
+  </section>
+</template>
+<script setup>
+import { computed, ref } from 'vue'
+import { directory, timeline } from './core'
+const { s } = defineProps({ s: Object })
+const emit = defineEmits(['report', 'deal'])
+const dir = computed(() => directory(s.files)),
+  events = computed(() => timeline(s.files))
+const filter = ref(''),
+  message = ref(''),
+  errors = ref([]),
+  reading = ref(false)
+function contract(f) {
+  if (s.contracts.length >= 6) {
+    message.value = '最多比较 6 份合同，请先移除旧版本'
+    return
+  }
+  s.contracts.push({ name: f.name, text: f.text })
+  emit('deal')
+}
+function remove(i) {
+  if (confirm('从工作台移除这份材料？')) s.files.splice(i, 1)
+}
+async function read(e) {
+  const files = Array.from(e.target.files)
+  e.target.value = ''
+  reading.value = true
+  errors.value = []
+  filter.value = ''
+  let added = 0
+  try {
+    const { readFile } = await import('./files')
+    for (const file of files) {
+      message.value = '正在处理 ' + file.name
+      try {
+        const item = await readFile(file, (m) => (message.value = m))
+        s.files.push(item)
+        added++
+      } catch (err) {
+        errors.value.push(file.name + ' · ' + err.message)
+      }
+    }
+    message.value = '已导入 ' + added + ' 份'
+  } catch {
+    message.value = '加载解析器失败，请重新打开页面'
+  } finally {
+    reading.value = false
+  }
+}
+</script>

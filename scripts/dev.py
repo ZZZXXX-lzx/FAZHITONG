@@ -98,6 +98,10 @@ def run(web, preview=False):
     STOP.unlink(missing_ok=True)
     processes = {}
     worker, retry_at = None, 0.0
+    indexer, next_index = None, 0.0
+    index_python = env.get("CASE_INDEX_PYTHON")
+    index_path = Path(env.get("CASE_INDEX") or RUNTIME / "case-lsa.bin").resolve()
+    env["CASE_INDEX"] = str(index_path)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         for name, port, cmd, cwd in apps:
@@ -134,12 +138,27 @@ def run(web, preview=False):
                     except OSError:
                         print("资料更新进程启动失败，一分钟后重试", flush=True)
                         retry_at = time.monotonic() + 60
+            if index_python and not waiting and time.monotonic() >= next_index:
+                next_index = time.monotonic() + 60
+                if indexer is None or indexer.poll() is not None:
+                    try:
+                        if not index_path.exists() or time.time() - index_path.stat().st_mtime >= 43200:
+                            with (RUNTIME / "case-index.log").open("a", encoding="utf8") as log:
+                                indexer = subprocess.Popen(
+                                    [index_python, str(ROOT / "scripts/build_case_index.py")],
+                                    cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+                            next_index = time.monotonic() + 3600
+                    except OSError:
+                        print("语义索引更新启动失败，请检查 CASE_INDEX_PYTHON 与目录权限", flush=True)
+                        next_index = time.monotonic() + 3600
             time.sleep(0.5)
     except KeyboardInterrupt:
         pass
     finally:
         if worker is not None:
             processes["library-sync"] = worker
+        if indexer is not None:
+            processes["case-index"] = indexer
         cleanup(processes)
         STOP.unlink(missing_ok=True)
 

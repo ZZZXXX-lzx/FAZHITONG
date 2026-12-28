@@ -3,6 +3,7 @@
     <div class="page-header">
       <h2>案例检索</h2>
       <p>按案名、案由或法条检索，查看办案要点和关联条文。</p>
+      <router-link to="/studio">类案对比与研究报告 →</router-link>
       <LibraryFreshness group="cases" :status="stats?.library" />
     </div>
     <PracticeLibrary />
@@ -180,6 +181,7 @@
       <template v-if="currentCase">
         <div class="fzt-heading">
           <h3 v-html="highlightTerms(caseTitle(currentCase))"></h3>
+          <router-link :to="{path:'/studio',query:{example:currentCase.id}}">加入类案对比</router-link>
           <el-button type="primary" plain size="small" @click="research.open('CASE', currentCase.id, caseTitle(currentCase))">保存案例或批注</el-button>
         </div>
         <div class="case-meta">

@@ -12,7 +12,7 @@ SCHEMA = (
     "init-database", "phase1-compliance", "phase2-contract", "phase4-lawyer",
     "phase5-investment", "phase6-legal-review", "phase7-team", "phase7-system-config",
     "phase8-operation-log", "seed-regulations", "seed-regulation-articles", "phase10-platform",
-    "phase11-workspaces", "phase12-matters", "phase13-research", "phase14-agenda", "phase16-inbox",
+    "phase11-workspaces", "phase12-matters", "phase13-research", "phase14-agenda", "phase16-inbox", "phase17-workflow",
 )
 TENANT_TABLES = (
     "enterprise_contract", "ip_record", "investment_record", "legal_review",
@@ -232,6 +232,8 @@ class Database:
             "library_sync_job": ("feed state last_attempt last_success next_check requested_at lease_until "
                                  "lease_token added articles reviewed failures resume_page message"),
             "library_sync_item": "source_url feed title state checked_at published_on",
+            "studio_flow": "id owner_id first_id second_id kind title brief stage revision updated_at",
+            "studio_flow_event": "flow_id revision actor_id action note created_at",
             "library_sync_heartbeat": "id last_seen interval_hours",
         }.items():
             required.update((table, column) for column in names.split())

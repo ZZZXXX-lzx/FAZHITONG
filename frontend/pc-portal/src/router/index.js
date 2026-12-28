@@ -16,6 +16,7 @@ const routes = [
       { path: 'documents', name: 'Documents', component: () => import('@/views/c/documents/DocumentList.vue'), meta: { title: '文书生成' } },
       { path: 'documents/:id', name: 'DocumentDetail', component: () => import('@/views/c/documents/DocumentDetail.vue'), meta: { title: '文书详情' } },
       { path: 'consultation', name: 'Consultation', component: () => import('@/views/c/consultation/ConsultationPage.vue'), meta: { title: '法律咨询' } },
+      { path: 'studio', name: 'Studio', component: () => import('@/views/c/studio/Studio.vue'), meta: { title: '办案工作台' } },
       { path: 'cases', name: 'Cases', component: () => import('@/views/c/cases/CaseSearch.vue'), meta: { title: '案例检索' } },
       { path: 'regulations', name: 'Regulations', component: () => import('@/views/c/regulations/RegulationLibrary.vue'), meta: { title: '法律法规库' } },
       { path: 'templates', name: 'Templates', component: () => import('@/views/c/templates/TemplateList.vue'), meta: { title: '合同模板' } },

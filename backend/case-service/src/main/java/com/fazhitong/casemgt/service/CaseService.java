@@ -32,10 +32,29 @@ public class CaseService {
 
     private final CaseGovernmentMapper caseMapper;
     private final JdbcTemplate db;
+    private final CaseSimilarity similarity = new CaseSimilarity(java.nio.file.Path.of(
+            System.getenv().getOrDefault("CASE_INDEX", "../.runtime/case-lsa.bin")));
 
     public PageResult<CaseGovernment> search(String keyword, String causeName, String courtName, String caseYear,
                                               String lawArticle, String courtLevel, String sourceType,
                                               String sort, PageParam pageParam) {
+        if ("semantic".equals(sort)) {
+            var filter = CaseSearch.of(null, causeName, courtName, caseYear, lawArticle, courtLevel, sourceType, null);
+            var ids = similarity.nearest(keyword);
+            var params = new LinkedHashMap<>(filter.params());
+            params.put("ids", ids.isEmpty() ? List.of(-1L) : ids);
+            String issue = CaseSimilarity.issue(keyword);
+            String order = "FIELD(c.id,:ids)";
+            if (issue != null) {
+                params.put("issue", issue);
+                order = "(CONCAT_WS(' ',c.keywords,c.focus_points,c.abstract) REGEXP :issue) DESC," + order;
+            }
+            var results = JdbcPages.select(new NamedParameterJdbcTemplate(db), CaseGovernment.class, pageParam,
+                    "c.*, c.abstract AS abstract_text, 0 AS score", filter.scope() + " AND c.id IN (:ids)",
+                    order, params);
+            markRetired(results.getList());
+            return results;
+        }
         var query = CaseSearch.of(keyword, causeName, courtName, caseYear, lawArticle, courtLevel, sourceType, sort);
         var page = JdbcPages.select(new NamedParameterJdbcTemplate(db), CaseGovernment.class, pageParam,
                 "c.*, c.abstract AS abstract_text, " + query.score() + " AS score",

@@ -1,0 +1,225 @@
+.studio {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 20px 16px 100px;
+  color: #173c36;
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.studio * {
+  box-sizing: border-box;
+}
+.studio header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px;
+  background: linear-gradient(110deg, #083b37, #096b5c);
+  color: white;
+  border-radius: 18px;
+  padding: 24px 28px;
+}
+.studio header p,
+.studio header small {
+  color: #daf4eb;
+  margin: 0;
+}
+.studio h1 {
+  font-size: 27px;
+  margin: 4px 0;
+}
+.studio h2 {
+  font-size: 19px;
+  margin: 0 0 12px;
+}
+.studio h3 {
+  font-size: 16px;
+  margin: 16px 0 6px;
+}
+.studio .counts,
+.studio .row,
+.studio nav {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.studio .counts div {
+  padding: 0 14px;
+  border-left: 1px solid #ffffff50;
+}
+.studio .counts b {
+  display: block;
+  font-size: 25px;
+}
+.studio nav {
+  gap: 6px;
+}
+.studio nav button {
+  flex: 1 0 auto;
+}
+.studio button,
+.studio .pick {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: #07594f;
+  cursor: pointer;
+  border: 1px solid #c6dcd6;
+  background: white;
+  padding: 8px 14px;
+  border-radius: 9px;
+}
+.studio button:hover,
+.studio .pick:hover {
+  border-color: #087366;
+}
+.studio button.primary,
+.studio button[aria-pressed='true'],
+.studio .pick {
+  background: #08685b;
+  color: #fff;
+  border-color: #08685b;
+}
+.studio button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.studio section {
+  border-radius: 14px;
+  background: white;
+  border: 1px solid #dae6e3;
+  padding: 20px;
+  margin: 14px 0;
+}
+.studio p,
+.studio small {
+  color: #546965;
+  font-size: 14px;
+}
+.studio input:not([type='checkbox'], [hidden]),
+.studio textarea,
+.studio select {
+  font: inherit;
+  border: 1px solid #c7d7d2;
+  background: #fbfdfc;
+  color: #173c36;
+  border-radius: 8px;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  padding: 8px 10px;
+}
+.studio .row > input:not([hidden]),
+.studio .row > textarea,
+.studio .row > select,
+.studio .row > label:not(.pick),
+.studio .row > b {
+  flex: 1 1 140px;
+}
+.studio textarea {
+  resize: vertical;
+  min-height: 92px;
+  margin: 7px 0;
+}
+.studio pre {
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+}
+.studio .paper {
+  background: #f6f8f6;
+  padding: 22px;
+}
+.studio details,
+.studio article {
+  border-top: 1px solid #e0ebe7;
+  padding: 10px 0;
+}
+.studio summary,
+.studio a {
+  color: #036a5b;
+  font-weight: 600;
+  cursor: pointer;
+}
+.studio .compare {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: min(365px, 90%);
+  gap: 16px;
+  overflow: auto;
+  max-height: 620px;
+}
+.studio .results {
+  max-height: 430px;
+  overflow: auto;
+  padding-right: 8px;
+}
+.studio .bars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+.studio .bars span {
+  font-size: 13px;
+  padding: 5px 8px;
+  background: linear-gradient(90deg, #d6f2e8 var(--v), #f1f5f3 var(--v));
+  border-radius: 6px;
+}
+.studio .add {
+  background: #cff3dc;
+}
+.studio .del {
+  background: #ffe1db;
+  text-decoration: line-through;
+}
+.studio mark {
+  background: #fff1cd;
+  color: #714207;
+}
+@media (max-width: 600px) {
+  .studio {
+    padding: 10px 6px 100px;
+  }
+  .studio header,
+  .studio section {
+    padding: 14px;
+  }
+  .studio nav {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .studio nav button {
+    padding: 9px 2px;
+    font-size: 13px;
+  }
+  .studio .counts {
+    margin: 0;
+  }
+}
+@media print {
+  body:has(.studio) * {
+    visibility: hidden;
+  }
+  .studio .paper,
+  .studio .paper * {
+    visibility: visible !important;
+  }
+  .studio .paper {
+    position: absolute;
+    inset: 0 auto auto 0;
+    background: white;
+    max-width: 100%;
+    padding: 0;
+  }
+  body:has(.studio),
+  body:has(.studio) *:has(.studio),
+  .studio {
+    height: auto !important;
+    overflow: visible !important;
+  }
+}

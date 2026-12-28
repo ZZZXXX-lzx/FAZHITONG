@@ -12,6 +12,7 @@
           <p>{{ contract.contractNo || '未编号' }} · {{ contract.revision ? '最新版本 V' + contract.revision : '暂无版本' }}</p>
         </div>
         <div class="fzt-actions">
+          <router-link v-if="contract.revision" :to="{path:'/studio',query:{tab:'contract',contract:contract.id}}">合同审阅与条款检查</router-link>
           <el-tag :type="statusColor[contract.status]" size="large">{{ statuses[contract.status] }}</el-tag>
           <el-button @click="$router.push({ name: 'Agenda', query: { contractId: String(contract.id) } })">合同日程</el-button>
           <template v-if="isCurrent && !reading && !readFailed">

@@ -6,6 +6,7 @@
           <el-button v-if="returnToCases" size="small" @click="router.push(returnToCases)">返回案例列表</el-button>
           <h1>法律法规库</h1>
           <p>按法规名称、条号或正文检索，点击条文可直接阅读。</p>
+          <router-link style="color:inherit;text-decoration:underline" to="/studio?tab=laws">查指定日期版本与关注更新 →</router-link>
           <LibraryFreshness group="laws" />
         </div>
         <div class="hero-search">

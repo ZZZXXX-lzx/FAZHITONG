@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs'
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -5,6 +6,7 @@ import path from 'node:path'
 import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 
+const chi=path.resolve(import.meta.dirname,'node_modules/@tesseract.js-data/chi_sim/4.0.0_best_int/chi_sim.traineddata.gz')
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, path.resolve(import.meta.dirname, '../..'), ['GATEWAY_PORT', 'PC_PORTAL_PORT'])
   const proxy = {
@@ -13,6 +15,15 @@ export default defineConfig(({ mode, command }) => {
   const server = { host: '127.0.0.1', port: Number(env.PC_PORTAL_PORT || 3000), strictPort: true, proxy }
   return {
     plugins: [
+      {
+        name: 'local-chinese-ocr',
+        generateBundle(){
+          this.emitFile({type:'asset',fileName:'ocr/chi_sim.traineddata.gz',source:readFileSync(chi)})
+        },
+        configureServer(server){
+          server.middlewares.use('/ocr/chi_sim.traineddata.gz',(_,res)=>res.end(readFileSync(chi)))
+        }
+      },
       vue(),
       Components({ dts: false, resolvers: [ElementPlusResolver({ importStyle: command === 'serve' ? false : 'css' })] }),
       mode !== 'desktop' && mode !== 'mobile' && VitePWA({
@@ -35,6 +46,7 @@ export default defineConfig(({ mode, command }) => {
           ],
         },
         workbox: {
+          globIgnores: ['**/tesseract-core*.js','**/worker.min-*.js'],
           navigateFallbackDenylist: [/^\/api(?:\/|$)/],
           globPatterns: ['**/*.{js,css,html,jpg,svg,png,ico,woff2}'],
           runtimeCaching: [
