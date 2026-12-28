@@ -20,6 +20,18 @@ class ResearchDataTest(unittest.TestCase):
             cls.laws.setdefault(row["title"], row)
         cls.registry = {x["source_url"]: x["feed"] for x in catalog()}
 
+    def test_practice_materials_are_separate_and_traceable(self):
+        path = DATA.parents[1] / 'frontend/pc-portal/src/views/c/cases/practice.json'
+        rows = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(Counter(r['kind'] for r in rows), {'司法改革':78, '法庭建设':61, '基层治理':60})
+        self.assertEqual(len({r['name'] for r in rows}), 199)
+        self.assertEqual(len({r['url'] for r in rows}), 13)
+        for row in rows:
+            self.assertRegex(row['url'], r'^https://www\.court\.gov\.cn/zixun/xiangqing/\d+\.html$')
+            self.assertNotIn(row['url'], self.registry)
+            self.assertGreater(len(row['body']), 100)
+            self.assertTrue(row['org'] and row['source'])
+
     def test_coverage_and_sources(self):
         rows = self.editions
         self.assertEqual(Counter(x["law_type"] for x in rows), {
@@ -28,11 +40,11 @@ class ResearchDataTest(unittest.TestCase):
         })
         self.assertEqual(len({r["source_url"] for r in rows}), len(rows))
         self.assertEqual(sum(len(r["articles"]) for r in rows), 114072)
-        self.assertEqual(len(self.cases), 6042)
+        self.assertEqual(len(self.cases), 6081)
         self.assertEqual(len(set(map(identity, self.cases))), len(self.cases))
         self.assertEqual(Counter(r["status"] for r in rows if not r["articles"]),
                          {"条约索引": 131, "收录版本": 218, "历史版本": 115})
-        self.assertEqual(len(self.registry), 9740)
+        self.assertEqual(len(self.registry), 9748)
         for row in rows:
             if row["source_url"].startswith("https://flk.npc.gov.cn/"):
                 self.assertIn(self.registry[row["source_url"]], ("national", "local"))
@@ -86,7 +98,7 @@ class ResearchDataTest(unittest.TestCase):
                 self.assertRegex(url, r"^https://www\.spp\.gov\.cn/(?:[a-z0-9_]+/){1,4}\d{6}/t\d{8}_\d+\.shtml$")
                 self.assertRegex(suffix, r"^(case|procuratorial)-[0-9a-f]{32}$")
                 counts["spp" if suffix.startswith("case-") else "procuratorial"] += 1
-        self.assertEqual(counts, {"guidance": 272, "court": 3266, "procuratorial": 261, "spp": 2243})
+        self.assertEqual(counts, {"guidance": 272, "court": 3285, "procuratorial": 261, "spp": 2263})
 
     def test_guidance_numbers(self):
         ids = set()

@@ -343,7 +343,7 @@ def parse_batch(page, url, batch, date, feed):
             labels[prev] = '要旨'
     parts = _parts(lines, labels)
     if feed == 'spp' and not any(label in FACTS for label in labels):
-        parts = list(_grouped_parts(lines)) or narrative_parts(lines)
+        parts = list(_grouped_parts(lines)) or list(narrative_parts(lines)) or numbered_prose(lines)
     for name, full, sections in parts:
         facts = _first(sections, FACTS)
         focus = _first(sections, FOCUS)
@@ -440,3 +440,19 @@ def narrative_parts(lines):
             continue
         yield name, '\n'.join(lines[i:end]), {'基本案情': '\n'.join(paragraphs[:-1]),
                                             '要旨': '原文末段摘录：' + paragraphs[-1]}
+
+
+def numbered_prose(lines):
+    """Older SPP bulletins have a heading followed by uninterrupted paragraphs."""
+    starts = [(i, m[1]) for i, text in enumerate(lines)
+              if (m := re.fullmatch(r'案例[一二三四五六七八九十0-9]+[：:](.{4,110})', text))]
+    if len(starts) < 2 or len(set(name for _, name in starts)) != len(starts):
+        return
+    for pos, (start, name) in enumerate(starts):
+        end = starts[pos + 1][0] if pos + 1 < len(starts) else len(lines)
+        body = lines[start+1:end]
+        if len(body) < 2 or not all(s.endswith(('。', '。”')) and len(s) >= 12
+                                    and not s.startswith(('案例', '问：', '答：', '【')) for s in body):
+            continue
+        yield name, '\n'.join(lines[start:end]), {'基本案情': '\n'.join(body[:-1]),
+                                               '要旨': '原文末段摘录：' + body[-1]}

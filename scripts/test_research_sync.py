@@ -372,5 +372,17 @@ class Worker(unittest.TestCase):
             self.assertIn('lease_token=NULL', sql)
 
 
+class NumberedBulletins(unittest.TestCase):
+    def test_preserves_original_paragraph_boundaries(self):
+        paragraphs = ['案例一：甲监督测试案', '第一案的事实材料仅用于测试解析。'*8, '这是第一案的最后一段，不应进入第二案。',
+                      '案例二：乙监督测试案', '第二案的事实材料仅用于测试解析。'*8, '这是第二案的最后一段，不应进入第一案。']
+        rows = cases.parse_batch(body(*paragraphs), 'https://www.spp.gov.cn/test', '典型案例', '2026-01-01', 'spp')
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(rows[0]['focus_points'].endswith(paragraphs[2]))
+        self.assertNotIn(paragraphs[4], rows[0]['full_text'])
+        self.assertEqual(list(cases.numbered_prose(paragraphs + paragraphs)), [])
+        self.assertEqual(len(list(cases.numbered_prose(paragraphs[:-1]))), 1)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -3,16 +3,16 @@
   "articles": 114072,
   "caseLinks": 5783,
   "cases": {
-    "count": 6042,
-    "sha256": "a304ce246a47f3f959a37abcc80ab449a0283f81aa9809e753d288c128f94666"
+    "count": 6081,
+    "sha256": "732e9a6e9daaf218dd0c7849226660bfb8a331c475ff2ed50bdd80fa2ac6c7df"
   },
   "regulations": {
     "count": 2876,
     "sha256": "3cf21b00dd1094a87cb723d8818565e30d1829c3e57388a1e6ea15de952e499f"
   },
   "catalog": {
-    "count": 9740,
-    "sha256": "508190f225dbf973aae1e6ba215640c8063b181800d284bf36442b5aa55a57ca"
+    "count": 9748,
+    "sha256": "95b5b9acec885f2982d965162b2527e5b5eec41da1a03b82e8dae951aa3611e7"
   },
   "supplement": "2026-12-28"
 }
