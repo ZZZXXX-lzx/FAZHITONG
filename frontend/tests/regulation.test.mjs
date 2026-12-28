@@ -330,3 +330,16 @@ test('searching by provision links back to the precise edition, article, and fil
   assert.equal(back.pathname, '/regulations')
   assert.deepEqual(Object.fromEntries(back.searchParams), { law: '4', article: '第七条', page: '3', titleOnly: 'true', keyword: '劳动' })
 })
+
+test('article groups retain inserted articles and deduplicate in document order', () => {
+  const rows = ['第九条', '第十条', '第十条之一', '第十一条', '第十二条'].map(articleNo => ({ articleNo }))
+  for (const q of ['１２，１０-１１、11', '第十条至第十二条', '10、10条之1、11~12']) {
+    assert.deepEqual(regulation.articleSelection(rows, q), rows.slice(1))
+  }
+  for (const q of ['9-13', '12至9', '9、', '9、13', '9-10-11']) {
+    assert.deepEqual(regulation.articleSelection(rows, q), [])
+  }
+  assert.deepEqual(regulation.articleSelection([...rows, rows[0]], '9-11'), [])
+  assert.equal(regulation.articleSelection(rows, '合同、协议'), null)
+  assert.equal(regulation.articleSelection(rows, '第十条之一'), null)
+})

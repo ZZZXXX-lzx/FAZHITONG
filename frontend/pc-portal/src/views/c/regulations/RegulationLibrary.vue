@@ -116,11 +116,11 @@
 
         <div v-if="allArticles.length || detailLoading" class="article-toolbar">
           <span class="toolbar-title">条文目录 <small v-if="!detailLoading">{{ filteredArticles.length }} 条</small></span>
-          <el-input v-model="articleKeyword" placeholder="条号或正文，如 577" aria-label="在本法规内搜索条文" clearable size="small" />
+          <el-input v-model="articleKeyword" placeholder="正文或条号，如 577-580、585" aria-label="在本法规内搜索条文" clearable size="small" />
         </div>
 
         <div v-if="detailLoading" class="article-tip">条文加载中…</div>
-        <div v-else-if="!detailError && filteredArticles.length === 0 && (allArticles.length || !detail.content)" class="article-tip">{{ allArticles.length ? '未找到匹配条文，请调整关键词' : '暂未录入全文条文' }}</div>
+        <div v-else-if="!detailError && filteredArticles.length === 0 && (allArticles.length || !detail.content)" class="article-tip">{{ allArticles.length ? '未找到匹配条文，请检查关键词、条号和区间顺序' : '暂未录入全文条文' }}</div>
         <div v-else class="article-jump">
           <button
             v-for="(a, i) in filteredArticles"
@@ -162,7 +162,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { regulationApi } from '@/api'
 import { highlight } from '@/utils/highlight'
 import { useMobile } from '@/utils/device'
-import { regulationStatus, regulationSource, findReferencedArticle } from '@/utils/regulation'
+import { regulationStatus, regulationSource, findReferencedArticle, articleSelection } from '@/utils/regulation'
 import { readSearchState, searchQuery, caseSearchReturnPath } from '@/utils/searchQuery'
 import LibraryFreshness from '@/components/LibraryFreshness.vue'
 import EditionCompare from './EditionCompare.vue'
@@ -338,6 +338,8 @@ let detailVersion = 0
 const filteredArticles = computed(() => {
   const k = articleKeyword.value.trim()
   if (!k) return allArticles.value
+  const selection = articleSelection(allArticles.value, k)
+  if (selection) return selection
   const exact = findReferencedArticle(allArticles.value, k)
   if (exact) return [exact]
   return allArticles.value.filter(a => (a.articleNo || '').includes(k) || (a.content || '').includes(k))

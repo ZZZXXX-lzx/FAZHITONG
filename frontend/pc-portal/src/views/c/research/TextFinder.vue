@@ -1,8 +1,8 @@
 <template>
   <section>
     <div class="find">
-      <el-input v-model="query" maxlength="100" clearable placeholder="在原文中查找" aria-label="在原文中查找"
-        @keydown.enter.prevent="move($event.shiftKey ? -1 : 1)" />
+      <el-input v-model="query" maxlength="100" clearable placeholder="查找原文，多词用空格分隔" aria-label="在原文中查找"
+        @keydown.enter.prevent="!$event.isComposing && move($event.shiftKey ? -1 : 1)" />
       <small aria-live="polite">{{ count ? (index + 1) + ' / ' + count : query.trim() ? '未找到' : '' }}</small>
       <el-button size="small" :disabled="!count" @click="move(-1)">上一处</el-button>
       <el-button size="small" :disabled="!count" @click="move(1)">下一处</el-button>
@@ -18,7 +18,7 @@ const reading = ref(null)
 const query = ref('')
 const index = ref(0)
 const count = ref(0)
-const html = computed(() => highlight(props.text, [query.value.trim()]))
+const html = computed(() => highlight(props.text, query.value.trim().split(/\s+/)))
 let hits = []
 function move(step) {
   if (!hits.length) return

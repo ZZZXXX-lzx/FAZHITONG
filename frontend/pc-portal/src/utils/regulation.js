@@ -72,3 +72,24 @@ export function findReferencedArticle(articles, reference) {
   const matches = articles.filter(article => articleKey(article.articleNo) === key)
   return matches.length === 1 ? matches[0] : null
 }
+
+// Resolve both endpoints in this edition. Preserve inserted articles and document order.
+export function articleSelection(rows, input) {
+  const parts = input.normalize('NFKC').split(/[,、;]+/).map(s => s.trim())
+  const ranges = parts.map(part => part.split(/[-至到~—–]/))
+  if (parts.length === 1 && ranges[0].length === 1) return null
+  if (!ranges.some(pair => articleKey(pair[0]))) return null
+  const positions = new Map()
+  rows.forEach((row, i) => {
+    const key = articleKey(row.articleNo)
+    if (key) positions.set(key, positions.has(key) ? -1 : i)
+  })
+  const selected = new Set()
+  for (const pair of ranges) {
+    const lo = positions.get(articleKey(pair[0]))
+    const hi = positions.get(articleKey(pair[pair.length - 1]))
+    if (pair.length > 2 || !(lo >= 0 && hi >= lo)) return []
+    for (let i = lo; i <= hi; i++) selected.add(i)
+  }
+  return rows.filter((_, i) => selected.has(i))
+}
