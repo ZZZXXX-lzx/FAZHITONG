@@ -27,6 +27,7 @@ async function page(searchApi, query = {}, detail = {}) {
       useRouter: () => ({ push: value => navigations.push(value), replace: async value => { replacements.push(value); route.query = value.query } }),
     },
     '@/utils/searchQuery': searchQuery,
+    '../research/TextFinder.vue': { default: {} },
     '@/components/LibraryFreshness.vue': { default: {} },
     './OfficialCaseIndex.vue': { default: {} },
     '@/components/SavedSearches.vue': { default: {} },

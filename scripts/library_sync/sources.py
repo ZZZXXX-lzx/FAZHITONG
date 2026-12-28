@@ -52,6 +52,20 @@ class Client:
         self.heartbeat = heartbeat
 
     def read(self, url, payload=None, limit=5_000_000):
+        for attempt in range(3):
+            try:
+                return self._read_once(url, payload, limit)
+            except Unavailable as exc:
+                cause = exc.__cause__
+                if isinstance(cause, urllib.error.HTTPError):
+                    transient = cause.code in (502, 503, 504) and not cause.headers.get('Retry-After')
+                else:
+                    transient = isinstance(cause, (TimeoutError, ConnectionError, urllib.error.URLError))
+                if payload is not None or not transient or attempt == 2:
+                    raise
+                time.sleep(2 ** (attempt + 1))
+
+    def _read_once(self, url, payload, limit):
         allowed(url)
         host = urlsplit(url).hostname
         self.heartbeat()

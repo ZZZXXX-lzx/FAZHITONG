@@ -111,7 +111,8 @@
         <EditionCompare v-if="!detailLoading && detail.editions?.length > 1" :key="detail.id" :law="detail" @read="openById" />
         <el-alert v-if="detailError" :title="detailError" type="error" :closable="false" show-icon />
         <el-alert v-if="referenceNotice" :title="referenceNotice" type="warning" :closable="false" show-icon />
-        <p v-if="detail.content && !detailLoading && !detail.content.startsWith('第一条')" class="detail-summary">{{ detail.content }}</p>
+        <TextFinder v-if="detail.content && !detailLoading && !allArticles.length" :key="detail.id" :text="detail.content" />
+        <p v-else-if="detail.content && !detailLoading && !detail.content.startsWith('第一条')" class="detail-summary">{{ detail.content }}</p>
 
         <div v-if="allArticles.length || detailLoading" class="article-toolbar">
           <span class="toolbar-title">条文目录 <small v-if="!detailLoading">{{ filteredArticles.length }} 条</small></span>
@@ -155,6 +156,7 @@
 </template>
 
 <script setup>
+import TextFinder from '../research/TextFinder.vue'
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { regulationApi } from '@/api'

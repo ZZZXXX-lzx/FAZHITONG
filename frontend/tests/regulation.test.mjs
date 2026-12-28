@@ -78,6 +78,7 @@ async function page(getDetail, search = async () => ({ total: 0 }), query = {}) 
     '@/utils/device': { useMobile: () => ({ value: false }) },
     '@/utils/regulation': regulation,
     '@/utils/searchQuery': searchQuery,
+    '../research/TextFinder.vue': { default: {} },
     '@/components/LibraryFreshness.vue': { default: {} },
     './EditionCompare.vue': { default: {} },
     '@/components/SavedSearches.vue': { default: {} },

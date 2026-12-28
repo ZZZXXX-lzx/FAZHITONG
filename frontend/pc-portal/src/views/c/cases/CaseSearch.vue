@@ -209,7 +209,7 @@
         <p v-if="currentCase.judgmentResult" class="case-body" v-html="highlightTerms(currentCase.judgmentResult)"></p>
         <details v-if="currentCase.fullText" class="full-text">
           <summary>查看收录原文</summary>
-          <p>{{ currentCase.fullText }}</p>
+          <TextFinder :key="currentCase.id" :text="currentCase.fullText" />
         </details>
         <section v-if="currentCase.fullText && user.isLoggedIn" class="analysis">
           <h4>AI 辅助分析</h4>
@@ -228,6 +228,7 @@
 </template>
 
 <script setup>
+import TextFinder from '../research/TextFinder.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useUserStore } from '@/store/user'
