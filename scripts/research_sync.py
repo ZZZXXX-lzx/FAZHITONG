@@ -7,7 +7,7 @@ import time
 
 from config import environment
 from database import Database
-from library_sync.sources import Client, FEEDS, collect
+from library_sync.sources import CASE_FEEDS, Client, FEEDS, collect
 from research_data import statements
 
 
@@ -173,10 +173,10 @@ def sync(db, client, feed, hours, *, force=False, backfill=False):
     return state
 
 
-def backfill_laws(db, hours):
+def backfill_laws(db, hours, feeds=("national", "local")):
     init(db)
     client = Client()
-    remaining = ['national', 'local']
+    remaining = list(feeds)
     errors = {}
     while remaining:
         for name in remaining.copy():
@@ -225,7 +225,7 @@ def run(db, hours, *, once=False, feed=None):
 
 def main():
     parser = argparse.ArgumentParser(description='法智通官方资料增量更新')
-    parser.add_argument('action', choices=('worker', 'once', 'backfill'))
+    parser.add_argument('action', choices=('worker', 'once', 'backfill', 'backfill-cases'))
     parser.add_argument('--feed', choices=FEEDS)
     args = parser.parse_args()
     if args.feed and args.action != 'once':
@@ -235,6 +235,8 @@ def main():
         return
     db = Database(env)
     db.check()
+    if args.action == 'backfill-cases':
+        return backfill_laws(db, interval(env), CASE_FEEDS)
     if args.action == 'backfill':
         return backfill_laws(db, interval(env))
     if not run(db, interval(env), once=args.action == 'once', feed=args.feed):

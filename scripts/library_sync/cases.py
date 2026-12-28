@@ -398,7 +398,14 @@ def parse_guidance(page, url, title, date, excluded=EXCLUDED_GUIDANCE):
     raw = body_text(page)
     if not re.search(r'指导性?案例\s*' + str(n) + '号', raw[:210]):
         return []
-    s = raw.replace('执行实施要点', '裁判要点').replace('执行结果', '裁判结果')
+    # Normalize section headings only. Retain the publisher's original text.
+    mediation = all(re.search(r'(?m)^【?' + heading + r'】?[：: ]*$', raw)
+                    for heading in ('调解指引', '调解经过', '调解结果'))
+    s = raw
+    if mediation:
+        for heading, key in [('调解指引', '裁判要点'), ('调解经过', '裁判理由'), ('调解结果', '裁判结果')]:
+            s = re.sub(r'(?m)^【?' + heading + r'】?[：: ]*$', key, s)
+    s = s.replace('执行实施要点', '裁判要点').replace('执行结果', '裁判结果')
     s = s.replace('执行理由', '裁判理由').replace('关 键 词', '关键词').replace('相关法 条', '相关法条')
     s = re.sub(r'(?m)^(裁判要点|裁判结果|基本案情|相关法条|裁判理由|关键词)[：: ]*', r'【\1】', s)
     parts = re.split(r'【(裁判要点|裁判结果|基本案情|相关法条|裁判理由|关键词)】', s)
@@ -406,7 +413,7 @@ def parse_guidance(page, url, title, date, excluded=EXCLUDED_GUIDANCE):
     if len(sections) != 6 or not all(sections.values()) or max(len(v.encode()) for v in sections.values())>61000:
         return []
     tags = re.sub(r'\s*[/／]+\s*|\s+', ',', sections['关键词']).strip('：: ,')
-    keys = f'指导案例{n}号,指导性案例{n}号,' + tags
+    keys = f'指导案例{n}号,指导性案例{n}号,' + ('调解指引,' if mediation else '') + tags
     return [dict(cause_name=theme(name, tags.replace(',', ' '), '指导性案例'), court_name='',
                  case_year=date[:4], judgment_result=sections['裁判结果'], keywords=keys[:255],
                  abstract=name+'\n'+sections['基本案情'], focus_points=sections['裁判要点'],

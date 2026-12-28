@@ -58,6 +58,7 @@ export const consultationApi = {
 }
 
 export const libraryApi = {
+  quality: () => request.get('/case/library/quality'),
   status: () => request.get('/case/library/status'),
   sync: () => request.post('/case/library/sync'),
 }

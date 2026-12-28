@@ -111,6 +111,37 @@ class CaseSources(unittest.TestCase):
         result = sources.collect(client, 'court', seen.union(urls[:10]), {}, pending={urls[10]})
         self.assertEqual(set(result.items), {urls[10]})
 
+    def test_known_page_does_not_hide_older_missing_case(self):
+        client = Mock()
+        tail = '<a href="/zixun/gengduo/104_2.html">尾页</a>'
+        client.text.side_effect = [listing(1, 2, 3) + tail, listing(4), body(*sample('旧'))]
+        seen = {cases.COURT + f'/zixun/xiangqing/{n}.html' for n in range(1, 4)}
+        result = sources.collect(client, 'court', seen, {})
+        self.assertEqual(len(result.cases), 1)
+        self.assertEqual(result.resume_page, 1)
+        self.assertFalse(result.failed)
+
+    def test_resume_revisits_front_and_boundary(self):
+        client = Mock()
+        tail = '<a href="/zixun/gengduo/104_10.html">尾页</a>'
+        client.text.side_effect = [listing(1) + tail, listing(1), sources.Unavailable()]
+        result = sources.collect(client, 'court', {self.url}, {}, resume_page=6)
+        self.assertEqual(result.failed, 1)
+        self.assertEqual(result.resume_page, 6)
+        self.assertEqual([c.args[0] for c in client.text.call_args_list],
+                         [sources.page_url('court', n) for n in (1, 5, 6)])
+        self.assertEqual(sources.last_page('spp', "createPageHTML('page_div',13, 1,'index','shtml',371)"), 13)
+        self.assertIsNone(sources.last_page('spp', "createPageHTML('page_div',0, 1)"))
+
+    def test_mediation_preserves_publisher_wording(self):
+        raw = body('指导性案例290号', '关键词', '测试', '调解指引', '测试指引', '基本案情', '测试案情',
+                   '调解经过', '测试经过', '调解结果', '测试结果', '相关法条', '测试条文')
+        row, = cases.parse_guidance(raw, self.url, '指导性案例290号', '2026-01-01')
+        self.assertIn('调解指引', row['full_text'])
+        self.assertEqual('测试结果', row['judgment_result'])
+        self.assertEqual('测试指引', row['focus_points'])
+        self.assertFalse(cases.parse_guidance(raw.replace('调解经过', ''), self.url, '指导性案例290号', '2026-01-01'))
+
     def test_safety_and_page_limit(self):
         for url in ('https://www.court.gov.cn.other.example/a', 'http://www.court.gov.cn/',
                     'https://user@www.spp.gov.cn/', self.url + '#fake'):

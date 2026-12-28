@@ -200,7 +200,7 @@
         </div>
         <p class="case-tags" v-if="caseTags(currentCase)" v-html="highlightTerms(caseTags(currentCase))"></p>
         <div v-if="currentCase.focusPoints" class="case-points">
-          <h4>{{ isBatch(currentCase) ? '案例要点与意义' : isReference(currentCase) ? '裁判要旨' : courtSource(currentCase) ? '裁判要点' : '争议焦点' }}</h4>
+          <h4>{{ mediation(currentCase) ? '调解指引' : isBatch(currentCase) ? '案例要点与意义' : isReference(currentCase) ? '裁判要旨' : courtSource(currentCase) ? '裁判要点' : '争议焦点' }}</h4>
           <p class="case-body" v-html="highlightTerms(currentCase.focusPoints)"></p>
         </div>
         <h4>{{ courtSource(currentCase) ? '相关法条' : '判决依据' }}</h4>
@@ -221,7 +221,7 @@
         <el-divider />
         <h4>{{ courtSource(currentCase) ? '基本案情' : '摘要' }}</h4>
         <p class="case-body" v-html="highlightTerms(caseFacts(currentCase))"></p>
-        <h4 v-if="currentCase.judgmentResult">{{ isBatch(currentCase) ? '案件办理与结果' : '裁判结果' }}</h4>
+        <h4 v-if="currentCase.judgmentResult">{{ mediation(currentCase) ? '调解结果' : isBatch(currentCase) ? '案件办理与结果' : '裁判结果' }}</h4>
         <p v-if="currentCase.judgmentResult" class="case-body" v-html="highlightTerms(currentCase.judgmentResult)"></p>
         <details v-if="currentCase.fullText" class="full-text">
           <summary>查看收录原文</summary>
@@ -261,6 +261,7 @@ import ResearchEditor from '@/views/c/research/ResearchEditor.vue'
 
 const research = ref(null)
 
+const mediation = row => /^指导案例\d+号,指导性案例\d+号,调解指引,/.test(row.keywords || '')
 const following = ref(false)
 async function followCase() {
   if (following.value) return

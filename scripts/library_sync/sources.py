@@ -147,12 +147,34 @@ def page_url(feed, n):
     return f'{stem}_{n}.{suffix}'
 
 
+CASE_FEEDS = ('court', 'guidance', 'spp', 'procuratorial')
+
+
+def last_page(feed, html):
+    if feed in ('court', 'guidance'):
+        stem = re.escape(urlsplit(LISTS[feed]).path[:-5])
+        match = re.search(stem + r'_(\d+)\.html["\x27][^>]*>\s*尾页', html)
+    else:
+        match = re.search(r"createPageHTML\(\s*['\"]page_div['\"]\s*,\s*(\d+)", html)
+    if match and 0 < int(match[1]) <= 10000:
+        return int(match[1])
+    return None
+
+
 def headlines(client, feed, known, pending=(), changes=None):
     changes = changes or Changes()
     resume = changes.resume_page
     done = set()
-    for page in changes.pages():
+    deep = feed in CASE_FEEDS
+    end = None
+    # Revisit the first page even when processing a much older gap.
+    for page in (law_pages(changes) if deep else changes.pages()):
+        if end and page > end:
+            changes.resume_page = 1
+            break
         html = client.text(page_url(feed, page))
+        if deep and page == 1:
+            end = last_page(feed, html)
         if feed in links.LISTS:
             rows = list(links.directory(html, feed))
         elif feed == 'rules':
@@ -184,6 +206,11 @@ def headlines(client, feed, known, pending=(), changes=None):
             overlap = 0
             yield url, title, issued
         # After a long outage a page of already imported releases can hide unfinished work.
+        if end:
+            if page >= end:
+                changes.resume_page = 1
+                break
+            continue
         if ((page >= resume and overlap >= 3) or feed in ('rules', 'notices')
                 or len(rows) < links.PAGE_SIZE.get(feed, 10)):
             changes.resume_page = 1

@@ -35,16 +35,16 @@ class ResearchDataTest(unittest.TestCase):
     def test_coverage_and_sources(self):
         rows = self.editions
         self.assertEqual(Counter(x["law_type"] for x in rows), {
-            "法律": 482, "行政法规": 850, "司法解释": 826,
-            "部门规章": 23, "地方性法规": 1145, "国际条约": 133,
+            "法律": 482, "行政法规": 853, "司法解释": 833,
+            "部门规章": 23, "地方性法规": 1400, "国际条约": 133,
         })
         self.assertEqual(len({r["source_url"] for r in rows}), len(rows))
-        self.assertEqual(sum(len(r["articles"]) for r in rows), 137042)
-        self.assertEqual(len(self.cases), 6081)
+        self.assertEqual(sum(len(r["articles"]) for r in rows), 147428)
+        self.assertEqual(len(self.cases), 6097)
         self.assertEqual(len(set(map(identity, self.cases))), len(self.cases))
         self.assertEqual(Counter(r["status"] for r in rows if not r["articles"]),
-                         {"条约索引": 131, "收录版本": 218, "历史版本": 115})
-        self.assertEqual(len(self.registry), 10331)
+                         {"条约索引": 131, "收录版本": 228, "历史版本": 115})
+        self.assertEqual(len(self.registry), 10612)
         for row in rows:
             if row["source_url"].startswith("https://flk.npc.gov.cn/"):
                 self.assertIn(self.registry[row["source_url"]], ("national", "local"))
@@ -53,7 +53,7 @@ class ResearchDataTest(unittest.TestCase):
     def test_directory_is_distinct_from_local_cases(self):
         entries = catalog()
         links = [row for row in entries if row["state"] == "listed"]
-        self.assertEqual(Counter(row["feed"] for row in links), {"jiangsu": 5398, "ipc": 385})
+        self.assertEqual(Counter(row["feed"] for row in links), {"jiangsu": 5401, "ipc": 385})
         self.assertFalse({r["source"].split("#")[0] for r in self.cases} & {r["source_url"] for r in links})
         records = [r["prior_sha256"] for r in self.cases if "prior_sha256" in r]
         self.assertEqual((len(records), len(set(records))), (93, 93))
@@ -98,7 +98,7 @@ class ResearchDataTest(unittest.TestCase):
                 self.assertRegex(url, r"^https://www\.spp\.gov\.cn/(?:[a-z0-9_]+/){1,4}\d{6}/t\d{8}_\d+\.shtml$")
                 self.assertRegex(suffix, r"^(case|procuratorial)-[0-9a-f]{32}$")
                 counts["spp" if suffix.startswith("case-") else "procuratorial"] += 1
-        self.assertEqual(counts, {"guidance": 272, "court": 3285, "procuratorial": 261, "spp": 2263})
+        self.assertEqual(counts, {"guidance": 284, "court": 3285, "procuratorial": 261, "spp": 2267})
 
     def test_guidance_numbers(self):
         ids = set()
@@ -112,7 +112,7 @@ class ResearchDataTest(unittest.TestCase):
             ids.add(number)
             self.assertRegex(row["abstract"].split("\n", 1)[0], r"^指导性?案例%d号" % number)
             self.assertGreater(len(row["abstract"].split("\n", 1)), 1)
-        self.assertEqual(len(ids), 272)
+        self.assertEqual(len(ids), 284)
         self.assertFalse(ids.intersection(EXCLUDED_GUIDANCE))
         case = next(x for x in self.cases if x["keywords"].startswith("指导案例237号,"))
         self.assertIn("劳动合同法", case["judgment_basis"])

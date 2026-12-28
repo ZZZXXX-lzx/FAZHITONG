@@ -20,6 +20,11 @@ public class LibraryUpdatesController {
         return ApiResult.success(updates.status(true));
     }
 
+    @GetMapping("/quality")
+    public ApiResult<Map<String, Object>> quality() {
+        return ApiResult.success(updates.quality());
+    }
+
     @PostMapping("/sync")
     public ApiResult<Map<String, Object>> request() {
         return ApiResult.success(updates.request());

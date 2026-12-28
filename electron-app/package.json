@@ -1,6 +1,6 @@
 {
   "name": "fazhitong-desktop",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "description": "法智通智能法律服务平台 - 桌面应用",
   "main": "main.js",
   "scripts": {
