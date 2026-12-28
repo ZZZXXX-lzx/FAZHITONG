@@ -11,6 +11,12 @@
         <el-button :icon="Refresh" :loading="panel?.loading" @click="refresh">刷新</el-button>
       </div>
     </div>
+    <div v-if="desktopSupported" class="desktop-setting">
+      <button type="button" class="el-button" :aria-pressed="app.desktop" @click="toggleDesktop">
+        {{ app.desktop ? '关闭桌面提醒' : '开启桌面提醒' }}
+      </button>
+      <span role="status">{{ permissionHint || '仅本标签页后台运行时检查未读或到期数量增加。刷新后关闭，提醒不展示业务内容。' }}</span>
+    </div>
     <nav aria-label="消息与提醒">
       <router-link to="/notifications" :aria-current-value="!state.reminders ? 'page' : 'false'" :class="{ active: !state.reminders }">
         <el-icon><Message /></el-icon>站内消息
@@ -41,6 +47,24 @@ const route = useRoute(), router = useRouter()
 const state = computed(() => inboxState(route.query, user.userType))
 const panel = ref(null)
 
+const desktopSupported = window.isSecureContext && typeof window.Notification === 'function'
+const permissionHint = ref('')
+async function toggleDesktop() {
+  permissionHint.value = ''
+  if (app.desktop) return app.stopDesktop()
+  const token = user.token
+  try {
+    const permission = await Notification.requestPermission()
+    if (user.token !== token) return
+    if (permission !== 'granted') {
+      permissionHint.value = '浏览器未授权，请在站点设置中允许通知。'
+      return
+    }
+    app.desktop = true
+    app.refreshInbox()
+  } catch { permissionHint.value = '此浏览器暂不支持桌面通知。' }
+}
+
 function refresh() {
   panel.value?.load()
 }
@@ -53,6 +77,7 @@ function move(patch, page = 1) {
 </script>
 
 <style scoped>
+.desktop-setting { display:flex; align-items:center; flex-wrap:wrap; gap:10px; font-size:13px; color:var(--muted); margin-bottom:16px; }
 .inbox { width: min(1040px, calc(100% - 48px)); margin: 30px auto 64px; }
 .fzt-actions a { gap: 6px; color: var(--green); }
 nav { border-bottom: 1px solid var(--line); display: flex; gap: 28px; margin-bottom: 20px; }

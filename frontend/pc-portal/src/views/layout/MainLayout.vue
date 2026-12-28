@@ -102,7 +102,7 @@ const inboxTitle = computed(() => app.inboxReady
 watch(() => user.token, (token, previous, onCleanup) => {
   app.resetInbox()
   if (!token || !user.userInfo.userId) return
-  const refresh = () => { if (!document.hidden && user.token === token) app.refreshInbox() }
+  const refresh = () => { if ((!document.hidden || app.desktop) && user.token === token) app.refreshInbox() }
   const timer = window.setInterval(refresh, 60000)
   document.addEventListener('visibilitychange', refresh)
   window.addEventListener('pageshow', refresh)

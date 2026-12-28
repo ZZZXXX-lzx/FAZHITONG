@@ -3,7 +3,7 @@
     class="notice-detail" destroy-on-close @close="invalidate">
     <section v-if="message">
       <div class="meta">{{ noticeLabel(message) }}　{{ dateText(message.createTime) }}</div>
-      <p v-if="!link" class="content">{{ message.content || '暂无正文' }}</p>
+      <p v-if="!link || message.type === 'BIZ_STUDIO'" class="content">{{ message.content || '暂无正文' }}</p>
       <el-skeleton v-else-if="loading" :rows="4" animated />
       <div v-else-if="error" class="retry" role="alert">
         <p>未能打开关联记录，请检查记录是否仍可访问。</p>
@@ -41,7 +41,7 @@
     </section>
     <template #footer>
       <el-button @click="visible = false">关闭</el-button>
-      <router-link v-if="link && record && !error" :to="link.to" class="el-button el-button--primary">{{ link.label }}</router-link>
+      <router-link v-if="link && (record || message.type === 'BIZ_STUDIO') && !error" :to="link.to" class="el-button el-button--primary">{{ link.label }}</router-link>
     </template>
   </el-dialog>
 </template>
@@ -79,7 +79,7 @@ async function open(item) {
   error.value = false
   record.value = null
   try {
-    if (link.value) {
+    if (link.value && item.type !== 'BIZ_STUDIO') {
       const data = await readers[item.type](item.refId)
       if (current !== request) return
       if (!data || String(data.id) !== String(item.refId)) throw new Error('关联记录不匹配')

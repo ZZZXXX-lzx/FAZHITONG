@@ -74,3 +74,11 @@ test('业务消息只使用预置路由和正整数编号，系统消息不跳�
   }
   for (const type of ['SYSTEM', 'constructor', 'BIZ_OTHER']) assert.equal(detailLink({ ...msg, type }), null)
 })
+
+test('协作消息按数字编号定位，撤回提醒没有链接', () => {
+  const item = {type:'BIZ_STUDIO',refId:123}
+  assert.deepEqual(detailLink(item).to,{path:'/studio',query:{tab:'team',ref:'123'}})
+  assert.equal(detailLink({...item,refId:'../123'}),null)
+  assert.equal(detailLink({...item,type:'BIZ_STUDIO_CLOSED'}),null)
+  for (const role of ['USER','LAWYER','ENTERPRISE']) assert.ok(typesFor(role).some(([id])=>id===item.type))
+})

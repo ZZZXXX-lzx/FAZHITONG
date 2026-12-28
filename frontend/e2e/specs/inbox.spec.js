@@ -365,3 +365,32 @@ test('按类别批量已读只作用于当前页面，后退与刷新保留筛�
   await expect(page.locator('article')).toHaveCount(2)
   await expect(row(page, '平台已回复你的反馈')).toBeVisible()
 })
+
+test('协作通知直达经办记录，办理后从待办转入已完成', async ({ page, browser }) => {
+  await join(page)
+  const peer = await browser.newPage({ baseURL: portal, viewport: compact })
+  try {
+    const account = await join(peer)
+    const id = await peer.evaluate(() => JSON.parse(localStorage.getItem('userInfo')).userId)
+    await create(page, '/user/studio', {
+      first: { id, account }, kind: 'CASE', title: '模拟协作', brief: '模拟内容',
+    })
+    await peer.goto(notices)
+    await row(peer, '有新的协作待经办').locator('button.body').click()
+    await dialog(peer).getByText('查看协作进度').click()
+    await expect(peer.getByText('模拟内容', { exact: true })).toBeVisible()
+    await checkWidth(peer)
+    await button(peer, '返回全部协作').click()
+    const scope = peer.getByLabel('协作范围')
+    await scope.selectOption('TODO')
+    await button(peer, '查看记录').click()
+    await peer.getByLabel('办理意见').fill('处理完成')
+    peer.once('dialog', prompt => prompt.accept())
+    await button(peer, '通过并提交').click()
+    await expect(peer.getByText('本页暂无协作记录')).toBeVisible()
+    await scope.selectOption('DONE')
+    await expect(peer.getByText('模拟协作', { exact: true })).toBeVisible()
+  } finally {
+    await peer.close()
+  }
+})

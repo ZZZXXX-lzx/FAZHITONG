@@ -71,6 +71,22 @@
         </form>
       </details>
       <div class="row">
+        <button v-if="reference" :disabled="busy" @click="clearFilters">返回全部协作</button>
+        <template v-else>
+          <select v-model="scope" aria-label="协作范围" :disabled="busy" @change="load(1)">
+            <option v-for="(label, key) in scopes" :key="key" :value="key">{{ label }}</option>
+          </select>
+          <input
+            v-model.trim="keyword"
+            type="search"
+            placeholder="按协作标题检索"
+            aria-label="协作标题检索"
+            maxlength="120"
+            :disabled="busy"
+            @keyup.enter="load(1)"
+            @search="load(1)"
+          />
+        </template>
         <button @click="load(1)" :disabled="busy">刷新协作列表</button>
         <button :disabled="busy || page <= 1" @click="load(page - 1)">上一页</button>第 {{ page }} 页
         <button :disabled="busy || rows.length < 20" @click="load(page + 1)">下一页</button>
@@ -78,9 +94,8 @@
       <p role="status">{{ message }}</p>
       <article v-for="r in rows" :key="r.id">
         <div class="row">
-          <b>{{ r.title }}</b
-          >{{ kinds[r.kind] }} · {{ stages[r.stage] }} <mark v-if="canAct(r)">待我办理</mark
-          ><button @click="view(r)" :disabled="busy">查看记录</button>
+          <b>{{ r.title }}</b>{{ kinds[r.kind] }} · {{ stages[r.stage] }}
+          <mark v-if="canAct(r)">待我办理</mark><button @click="view(r)" :disabled="busy">查看记录</button>
         </div>
         <small
           >发起人 #{{ r.ownerId }} · 经办人 #{{ r.firstId }}
@@ -113,6 +128,7 @@
 </template>
 <script setup>
 import { ref, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { useUserStore } from '@/store/user'
 import request from '@/api/request'
 import { report } from './report'
@@ -129,6 +145,27 @@ const first = ref({}),
   title = ref(''),
   brief = ref(''),
   busy = ref(false)
+const scopes = {
+  ALL: '全部协作',
+  TODO: '待我办理',
+  MINE: '我发起的',
+  RETURNED: '已退回',
+  DONE: '已完成',
+  CANCELLED: '已撤回',
+}
+const route = useRoute()
+const key = route.query.ref
+const reference = ref(
+  typeof key === 'string' && /^[1-9][0-9]{0,15}$/.test(key) && Number.isSafeInteger(+key) ? key : '',
+)
+const scope = ref('ALL'),
+  keyword = ref('')
+async function clearFilters() {
+  reference.value = ''
+  scope.value = 'ALL'
+  keyword.value = ''
+  await load(1)
+}
 const page = ref(1),
   rows = ref([]),
   opened = ref(''),
@@ -148,9 +185,17 @@ async function load(n) {
   detail.value = null
   rows.value = []
   try {
-    rows.value = await request.get(url, { params: { page: n } })
+    rows.value = await request.get(url, {
+      params: {
+        page: n,
+        view: scope.value,
+        ref: reference.value || undefined,
+        keyword: keyword.value || undefined,
+      },
+    })
     page.value = n
-    message.value = rows.value.length ? '' : '本页暂无协作记录'
+    message.value = rows.value.length ? '' : reference.value ? '协作已撤回或不可访问' : '本页暂无协作记录'
+    if (reference.value && rows.value.length) await view(rows.value[0])
   } catch {
     message.value = '读取列表失败'
   } finally {
@@ -181,7 +226,7 @@ async function create() {
     second.value = {}
     title.value = ''
     brief.value = ''
-    await load(1)
+    await clearFilters()
   } catch {
     message.value = '提交失败，请核对接收人和内容'
   } finally {
@@ -195,8 +240,8 @@ async function view(r) {
   try {
     const d = await request.get(url + '/' + r.id)
     if (d.revision !== r.revision) {
-      await load(page.value)
-      message.value = '状态已变化，请重新选择'
+      opened.value = ''
+      message.value = '状态已变化，请刷新协作列表'
       return
     }
     detail.value = d

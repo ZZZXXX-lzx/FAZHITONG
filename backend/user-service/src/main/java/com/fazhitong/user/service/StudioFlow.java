@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
+import static com.fazhitong.common.db.BusinessNotice.*;
 
 @Service
 @RequiredArgsConstructor
@@ -42,13 +43,40 @@ public class StudioFlow {
         event(id,1,uid,"CREATE","");
         return id;
     }
-    public List<Map<String,Object>> list(long uid, int page) {
-        if (page<1 || page>100000) throw new BusinessException(400,"页码无效");
+    public List<Map<String,Object>> list(long uid, int page, String view, Long ref, String keyword) {
+        if (page < 1 || page > 100000) throw new BusinessException(400,"页码无效");
+        var args = new ArrayList<Object>(List.of(uid, uid, uid));
+        String filter = switch (view) {
+            case "ALL" -> "";
+            case "TODO" -> {
+                args.add(uid);
+                args.add(uid);
+                yield " AND ((stage='FIRST' AND first_id=?) OR (stage='SECOND' AND second_id=?))";
+            }
+            case "MINE" -> {
+                args.add(uid);
+                yield " AND owner_id=?";
+            }
+            case "RETURNED", "DONE", "CANCELLED" -> {
+                args.add(view);
+                yield " AND stage=?";
+            }
+            default -> throw new BusinessException(400, "未知协作视图");
+        };
+        if (ref != null) {
+            filter += " AND id=(SELECT flow_id FROM studio_reference WHERE ref_id=?)";
+            args.add(ref);
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            filter += " AND LOCATE(?, title)>0";
+            args.add(field(keyword, 120));
+        }
+        args.add((page - 1) * 20);
         return db.queryForList("""
                 SELECT id,owner_id AS ownerId,first_id AS firstId,second_id AS secondId,
                        kind,title,stage,revision,updated_at AS updatedAt
                 FROM studio_flow WHERE
-                """+SCOPE+" ORDER BY updated_at DESC,id LIMIT 20 OFFSET ?",uid,uid,uid,(page-1)*20);
+                """ + SCOPE + filter + " ORDER BY updated_at DESC,id LIMIT 20 OFFSET ?", args.toArray());
     }
     @Transactional(readOnly=true)
     public Map<String,Object> detail(long uid,String id) {
@@ -79,5 +107,32 @@ public class StudioFlow {
     }
     private void event(String id,int revision,long actor,String action,String note){
         db.update("INSERT INTO studio_flow_event(flow_id,revision,actor_id,action,note) VALUES(?,?,?,?,?)",id,revision,actor,action,note);
+        // Called after the winning write locks this flow, including records created before v1.0.11.
+        db.update("INSERT INTO studio_reference(flow_id) VALUES(?) ON DUPLICATE KEY UPDATE flow_id=flow_id", id);
+        db.queryForObject("""
+                SELECT ref_id,owner_id,first_id,second_id,stage FROM studio_flow
+                JOIN studio_reference ON flow_id=id WHERE id=?
+                """, (rs, row) -> {
+            long ref = rs.getLong("ref_id"), owner = rs.getLong("owner_id"), first = rs.getLong("first_id");
+            Long second = rs.getObject("second_id", Long.class);
+            switch (rs.getString("stage")) {
+                case "FIRST" -> STUDIO_FIRST.send(db, first, ref);
+                case "SECOND" -> {
+                    STUDIO_SECOND.send(db, second, ref);
+                    STUDIO_PROGRESS.send(db, owner, ref);
+                }
+                case "RETURNED", "DONE" -> {
+                    var notice = "RETURN".equals(action) ? STUDIO_RETURN : STUDIO_DONE;
+                    notice.send(db, owner, ref);
+                    if (actor != first) notice.send(db, first, ref);
+                }
+                case "CANCELLED" -> {
+                    STUDIO_CANCEL.send(db, first, ref);
+                    if (second != null) STUDIO_CANCEL.send(db, second, ref);
+                }
+                default -> throw new IllegalStateException("无效协作状态");
+            }
+            return ref;
+        }, id);
     }
 }

@@ -9,8 +9,25 @@ import { userApi, notificationApi } from '@/api'
 export const useAppStore = defineStore('app', () => {
   const config = ref({})
   const unread = ref(0), due = ref(0), inboxReady = ref(false)
-  let inboxRequest = 0
+  const desktop = ref(false)
+  let alertWindow, inboxRequest = 0
+  function stopDesktop() {
+    desktop.value = false
+    alertWindow?.close()
+    alertWindow = undefined
+  }
+  function desktopAlert() {
+    try {
+      alertWindow?.close()
+      alertWindow = new Notification('法智通', {
+        body: '有新的消息或到期事项，请打开消息中心查看。',
+        tag: 'fzt-inbox'
+      })
+      alertWindow.onclick = () => { window.focus(); alertWindow?.close() }
+    } catch { stopDesktop() }
+  }
   function resetInbox() {
+    stopDesktop()
     inboxRequest++
     unread.value = due.value = 0
     inboxReady.value = false
@@ -20,6 +37,8 @@ export const useAppStore = defineStore('app', () => {
     try {
       const result = await notificationApi.overview()
       if (request !== inboxRequest) return
+      if (desktop.value && inboxReady.value && document.hidden &&
+          (result.unread > unread.value || result.due > due.value)) desktopAlert()
       unread.value = result.unread
       due.value = result.due
       inboxReady.value = true
@@ -51,5 +70,5 @@ export const useAppStore = defineStore('app', () => {
     document.title = title ? title + ' - ' + brandName.value : brandName.value + ' - 智能法律服务平台'
   }
 
-  return { brandName, unread, due, inboxReady, resetInbox, refreshInbox, config, loaded, platformName, servicePhone, loadConfig, applyTitle }
+  return { desktop, stopDesktop, brandName, unread, due, inboxReady, resetInbox, refreshInbox, config, loaded, platformName, servicePhone, loadConfig, applyTitle }
 })

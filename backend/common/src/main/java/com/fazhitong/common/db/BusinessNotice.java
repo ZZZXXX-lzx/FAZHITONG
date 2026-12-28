@@ -7,6 +7,12 @@ import java.time.LocalDateTime;
 
 /** Fixed summaries only. Details stay with the owning service and require a fresh authorization check. */
 public enum BusinessNotice {
+    STUDIO_FIRST("STUDIO", "有新的协作待经办", "请在办案工作台核对内容并办理。"),
+    STUDIO_SECOND("STUDIO", "有协作待复核", "请在办案工作台查看经办意见。"),
+    STUDIO_PROGRESS("STUDIO", "协作已转交复核", "经办人已提交处理结果。"),
+    STUDIO_DONE("STUDIO", "协作已完成", "请在办案工作台核对最终结果。"),
+    STUDIO_RETURN("STUDIO", "协作已退回", "请在办案工作台查看退回意见。"),
+    STUDIO_CANCEL("STUDIO_CLOSED", "协作已撤回", "发起人已停止共享，原记录不再可访问。"),
     CONSULT_REPLIED("CONSULT", "律师已答复你的咨询", "查看问题和律师的答复。"),
     ASSIGNED("RECEIVED", "收到新的委托", "请核对委托内容，再决定是否受理。"),
     CANCELLED("RECEIVED", "委托人已取消委托", "这项委托已取消，无需受理。"),

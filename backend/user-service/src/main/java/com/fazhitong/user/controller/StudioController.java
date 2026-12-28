@@ -18,8 +18,10 @@ public class StudioController {
         return ApiResult.success(flow.create(user,s));
     }
     @GetMapping
-    public ApiResult<?> list(@RequestAttribute("authenticatedUserId") long user,@RequestParam(defaultValue="1") int page) {
-        return ApiResult.success(flow.list(user,page));
+    public ApiResult<?> list(@RequestAttribute("authenticatedUserId") long user,@RequestParam(defaultValue="1") int page,
+            @RequestParam(defaultValue="ALL") String view, @RequestParam(required=false) Long ref,
+            @RequestParam(required=false) String keyword) {
+        return ApiResult.success(flow.list(user,page,view,ref,keyword));
     }
     @GetMapping("/{id}")
     public ApiResult<?> detail(@RequestAttribute("authenticatedUserId") long user,@PathVariable String id) {
