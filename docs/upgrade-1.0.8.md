@@ -1,6 +1,6 @@
 # 法智通 v1.0.8
 
-基于 v1.0.7。新增最高法 19 个、最高检 20 个公开案例，共 6,081 个。资料库另有 5,783 条法院原文索引，法规等资料和条文数保持不变。新版同步器可识别最高检部分以“案例一：案名”连续排列的公告，末段按原文摘录，不能据此推断案件已判决。
+基于 v1.0.7。新增最高法 19 个、最高检 20 个公开案例，共 6,081 个。资料库另有 5,783 条法院原文索引，新增 56 份地方性法规，合计 2,932 份法规等资料、116,020 条编号正文。新版同步器可识别最高检部分以“案例一：案名”连续排列的公告，末段按原文摘录，不能据此推断案件已判决。
 
 ## 使用方法
 
@@ -20,3 +20,12 @@
     python3 scripts/database.py library
 
 按项目 README 重新构建并发布前后端，重启资料同步进程。已提前同步的记录会影响新增数。离线 HTML 可直接打开，查看官方链接需联网。
+
+## 可选扩充
+
+运行 `python3 scripts/research_sync.py backfill` 低频补扫全国和地方目录，中断后可重跑。自动更新服务继续负责日常增量。
+
+第三方整理案例单独导入，不计入上述官方快照。下载[指定版本案例库](https://raw.githubusercontent.com/wesky820/rmfy-case-reader/cd89999960bbde44e9ef7584b4feccefe03c196c/Resources/seed_cases.sqlite.gz)，解压后在项目根目录运行以下命令。先查看去重统计，确认后执行第二条。预览库实测新增 5,139 篇，具体数量随已有数据变化。整理来源及许可见 docs/research-library.md 和 docs/CaseReaderCN-LICENSE.txt。
+
+    python3 scripts/import_reference_cases.py seed_cases.sqlite
+    python3 scripts/import_reference_cases.py seed_cases.sqlite --apply
