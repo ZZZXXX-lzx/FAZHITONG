@@ -82,3 +82,10 @@ test('协作消息按数字编号定位，撤回提醒没有链接', () => {
   assert.equal(detailLink({...item,type:'BIZ_STUDIO_CLOSED'}),null)
   for (const role of ['USER','LAWYER','ENTERPRISE']) assert.ok(typesFor(role).some(([id])=>id===item.type))
 })
+
+test('法规提醒仅使用合法订阅编号并定位到当前账号', () => {
+  const msg = {type:'BIZ_LAW',refId:61}
+  assert.deepEqual(detailLink(msg).to,{path:'/studio',query:{tab:'laws',watch:'61'}})
+  assert.equal(detailLink({...msg,refId:'61/2'}),null)
+  assert.equal(inboxState({ type:'BIZ_LAW' },'USER').type,'BIZ_LAW')
+})

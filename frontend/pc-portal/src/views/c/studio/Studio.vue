@@ -41,7 +41,7 @@
         @report="output('类案研究')"
       />
     </div>
-    <div v-show="tab === 'laws'"><Laws @count="updates = $event" /></div>
+    <div v-show="tab === 'laws'"><Laws :active="tab === 'laws'" @count="updates = $event" /></div>
     <div v-show="tab === 'files'">
       <Materials :s="s" @report="output('证据目录')" @deal="open('contract')" />
     </div>

@@ -30,8 +30,9 @@
       </button>
     </article>
   </section>
+  <AccountLaws :law="versions[0]" :active="props.active" />
   <section>
-    <h2>法规变动提醒</h2>
+    <h2>此浏览器的关注</h2>
     <p>
       仅在此浏览器保存公开法规名和版本标记，同设备用户可见。打开工作台和每隔 30 分钟检查一次，最多关注 10
       项。离开页面后不发送站外消息。
@@ -74,6 +75,8 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { regulationApi } from '@/api';
+import AccountLaws from './AccountLaws.vue';
+const props=defineProps({active:Boolean});
 const key = 'fzt.lawWatch.v1';
 const name = ref(''),
   date = ref(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10));

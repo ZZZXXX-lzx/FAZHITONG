@@ -394,3 +394,23 @@ test('协作通知直达经办记录，办理后从待办转入已完成', async
     await peer.close()
   }
 })
+
+test('法规账号订阅在刷新后保留，可检查和取消', async ({ page }) => {
+  await join(page)
+  await page.setViewportSize(compact)
+  await page.goto('/studio?tab=laws')
+  await page.getByLabel('法规名称').fill(process.env.FZT_TEST_WATCH_TITLE || '民法典')
+  await button(page, '查看版本').click()
+  await page.getByRole('button', { name: /^订阅到账号/ }).click()
+  await expect(page.getByText('已订阅 1 / 50')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('已订阅 1 / 50')).toBeVisible()
+  await button(page, '立即检查订阅').click()
+  await expect(page.getByText(/检查完成/)).toBeVisible()
+  await checkWidth(page)
+  page.once('dialog', prompt => prompt.accept())
+  await button(page, '取消账号订阅').click()
+  await expect(page.getByText('已取消账号订阅')).toBeVisible()
+  await page.reload()
+  await expect(page.getByText(/浏览器关注不会自动转入账号/)).toBeVisible()
+})

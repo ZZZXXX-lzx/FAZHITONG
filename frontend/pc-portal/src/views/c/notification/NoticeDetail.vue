@@ -3,7 +3,7 @@
     class="notice-detail" destroy-on-close @close="invalidate">
     <section v-if="message">
       <div class="meta">{{ noticeLabel(message) }}　{{ dateText(message.createTime) }}</div>
-      <p v-if="!link || message.type === 'BIZ_STUDIO'" class="content">{{ message.content || '暂无正文' }}</p>
+      <p v-if="!link || direct(message)" class="content">{{ message.content || '暂无正文' }}</p>
       <el-skeleton v-else-if="loading" :rows="4" animated />
       <div v-else-if="error" class="retry" role="alert">
         <p>未能打开关联记录，请检查记录是否仍可访问。</p>
@@ -41,7 +41,7 @@
     </section>
     <template #footer>
       <el-button @click="visible = false">关闭</el-button>
-      <router-link v-if="link && (record || message.type === 'BIZ_STUDIO') && !error" :to="link.to" class="el-button el-button--primary">{{ link.label }}</router-link>
+      <router-link v-if="link && (record || direct(message)) && !error" :to="link.to" class="el-button el-button--primary">{{ link.label }}</router-link>
     </template>
   </el-dialog>
 </template>
@@ -56,6 +56,7 @@ const visible = ref(false), loading = ref(false), error = ref(false)
 const message = ref(null), record = ref(null)
 const link = computed(() => message.value && detailLink(message.value))
 const states = { 0: '待受理', 1: '已受理', 2: '办理中', 3: '已完成', 5: '已取消' }
+const direct = item => ['BIZ_STUDIO', 'BIZ_LAW'].includes(item.type)
 const readers = {
   BIZ_CONSULT: consultationApi.getById,
   BIZ_FEEDBACK: feedbackApi.detail,
@@ -79,7 +80,7 @@ async function open(item) {
   error.value = false
   record.value = null
   try {
-    if (link.value && item.type !== 'BIZ_STUDIO') {
+    if (link.value && !direct(item)) {
       const data = await readers[item.type](item.refId)
       if (current !== request) return
       if (!data || String(data.id) !== String(item.refId)) throw new Error('关联记录不匹配')

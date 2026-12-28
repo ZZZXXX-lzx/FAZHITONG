@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 
 /** Fixed summaries only. Details stay with the owning service and require a fresh authorization check. */
 public enum BusinessNotice {
+    LAW_CHANGED("LAW", "订阅的法规收录信息有变化", "请查看本次检查记录，核对版本和官方原文。"),
     STUDIO_FIRST("STUDIO", "有新的协作待经办", "请在办案工作台核对内容并办理。"),
     STUDIO_SECOND("STUDIO", "有协作待复核", "请在办案工作台查看经办意见。"),
     STUDIO_PROGRESS("STUDIO", "协作已转交复核", "经办人已提交处理结果。"),

@@ -36,15 +36,15 @@ class ResearchDataTest(unittest.TestCase):
         rows = self.editions
         self.assertEqual(Counter(x["law_type"] for x in rows), {
             "法律": 482, "行政法规": 850, "司法解释": 826,
-            "部门规章": 23, "地方性法规": 634, "国际条约": 133,
+            "部门规章": 23, "地方性法规": 1057, "国际条约": 133,
         })
         self.assertEqual(len({r["source_url"] for r in rows}), len(rows))
-        self.assertEqual(sum(len(r["articles"]) for r in rows), 116569)
+        self.assertEqual(sum(len(r["articles"]) for r in rows), 133363)
         self.assertEqual(len(self.cases), 6081)
         self.assertEqual(len(set(map(identity, self.cases))), len(self.cases))
         self.assertEqual(Counter(r["status"] for r in rows if not r["articles"]),
                          {"条约索引": 131, "收录版本": 218, "历史版本": 115})
-        self.assertEqual(len(self.registry), 9820)
+        self.assertEqual(len(self.registry), 10243)
         for row in rows:
             if row["source_url"].startswith("https://flk.npc.gov.cn/"):
                 self.assertIn(self.registry[row["source_url"]], ("national", "local"))
