@@ -183,6 +183,7 @@
       <template v-if="currentCase">
         <div class="fzt-heading">
           <h3 v-html="highlightTerms(caseTitle(currentCase))"></h3>
+          <router-link :to="{path:'/case-insights',query:{id:currentCase.id}}">案例深度分析与推荐</router-link>
           <router-link :to="{path:'/studio',query:{example:currentCase.id}}">加入类案对比</router-link>
           <el-button v-if="user.isLoggedIn" size="small" :loading="following" @click="followCase">关注单篇</el-button>
           <el-button type="primary" plain size="small" @click="research.open('CASE', currentCase.id, caseTitle(currentCase))">保存案例或批注</el-button>

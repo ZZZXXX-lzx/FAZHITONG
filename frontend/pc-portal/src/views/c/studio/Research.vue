@@ -83,6 +83,7 @@
             <pre>{{ r.abstractText }} {{ r.focusPoints }}</pre>
           </details>
           <button :disabled="busy" @click="similar(r)">找相似案例</button>
+          <router-link :to="{path:'/case-insights',query:{id:r.id}}">裁判统计与推荐</router-link>
         </article>
       </div>
     </template>
