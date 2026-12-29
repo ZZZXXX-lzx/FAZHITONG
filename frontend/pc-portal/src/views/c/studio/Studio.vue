@@ -102,6 +102,7 @@ import { redact } from './core'
 import Collaboration from './Collaboration.vue'
 import Research from './Research.vue'
 import Materials from './Materials.vue'
+import {validWorkflow} from './workflow'
 import CaseAnalysis from './CaseAnalysis.vue'
 import Assistant from './Assistant.vue'
 import Practice from './Practice.vue'
@@ -242,6 +243,7 @@ async function restore(e) {
         throw Error('档案字段异常')
     }
     if (
+      !validWorkflow(r) ||
       (r.analysisNotes != null && typeof r.analysisNotes !== 'string') ||
       !r.files.every((f) => (f.response == null || typeof f.response === 'string') && typeof f.text === 'string' && typeof f.name === 'string') ||
       !r.contracts.every((c) => typeof c.text === 'string')

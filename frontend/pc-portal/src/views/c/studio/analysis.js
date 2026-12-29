@@ -1,3 +1,4 @@
+import { relation, discrepancies, questionDone } from './workflow.js'
 import { classify, scenes, directory, timeline } from './core.js'
 
 function snippet(text, index, length) {
@@ -82,23 +83,41 @@ export function analyze(s) {
   })
   for (const line of scene[3].split(',')) {
     const [name, ...terms] = line.split('|'),
-      links = []
+      links = [],
+      excluded = []
     const claim = locate(facts, terms)
     files.forEach((f, i) => {
       const hit = locate(f.text, terms)
-      if (!hit) return
+      const mode = relation(f, scene[0], name)
+      if (mode === 'exclude') {
+        excluded.push(dir[i])
+        return
+      }
+      if (!hit && mode !== 'include') return
       const item = evidence[i]
       item.links.push(name)
-      links.push({ ...hit, index: i, name: item.name, verified: item.verified })
+      links.push({
+        ...hit,
+        manual: mode === 'include',
+        found: !!hit,
+        quote: hit?.quote || '人工指定，正文未命中关键词，请核对原件。',
+        index: i,
+        name: item.name,
+        verified: item.verified,
+      })
     })
     const reason = !links.length
-      ? '正文未定位'
-      : links.every((l) => l.denied)
-        ? '只有疑似否定表述'
-        : !links.some((l) => l.verified && !l.denied)
-          ? '相关原件待核'
-          : '已定位原件核对记录'
-    if (!links.length || !links.some((l) => l.verified && !l.denied))
+      ? excluded.length
+        ? '无保留关联'
+        : '正文未定位'
+      : !links.some((l) => l.found)
+        ? '仅人工关联，正文待核'
+        : links.filter((l) => l.found).every((l) => l.denied)
+          ? '只有疑似否定表述'
+          : !links.some((l) => l.found && l.verified && !l.denied)
+            ? '相关原件待核'
+            : '已定位原件核对记录'
+    if (!links.length || !links.some((l) => l.found && l.verified && !l.denied))
       risks.push({
         name: '证据缺口 · ' + name,
         basis: reason + '，检索词 ' + terms.join('、'),
@@ -113,7 +132,7 @@ export function analyze(s) {
           .join('；'),
         action: '核实否定的对象、范围和时间，避免把提及当作认可。',
       })
-    issues.push({ name, terms, claim, links, reason })
+    issues.push({ name, terms, claim, links, reason, excluded })
   }
   for (const item of evidence) {
     if (!item.links.length && item.purpose)
@@ -138,6 +157,7 @@ export function analyze(s) {
       basis: money.map((x) => x.source + ' ' + Number(x.amount.toFixed(4)) + ' 元').join('；'),
       action: '分项核对本金、付款和余额。不同金额可能属于不同交易。',
     })
+  risks.push(...discrepancies(facts, files, dir))
   const outline = [
     '核对当事人身份、代理范围和各项请求，确认哪些事实无争议。',
     scene[4],
@@ -169,18 +189,28 @@ export function analysisText(s, a = analyze(s)) {
     ...a.issues.flatMap((i) => [
       i.name + '　' + i.reason,
       '检索词 ' + i.terms.join('、'),
+      i.excluded.length ? '人工排除 ' + i.excluded.join('、') : '',
       i.claim ? '案情陈述 ' + i.claim.quote : '案情未定位',
       ...i.links.map(
         (l) =>
-          l.name + ' ' + (l.verified ? '已对照' : '待核') + (l.denied ? ' · 疑似否定' : '') + '　' + l.quote,
+          l.name +
+          (l.manual ? ' 人工关联 ' : ' 自动命中 ') +
+          (l.verified ? '已对照' : '待核') +
+          (l.denied ? ' · 疑似否定' : '') +
+          '　' +
+          l.quote,
       ),
     ]),
     '◆ 金额线索（各来源前 8 种）',
     ...a.money.map((m) => m.source + '　' + m.quote),
     '◆ 风险与补查依据',
     ...a.risks.map((r) => r.name + '　' + r.basis + '　' + r.action),
+    '◆ 补查任务（生成时依据）',
+    ...(s.tasks || [])
+      .filter((t) => t.reviewKey)
+      .map((t) => [t.done ? '完成' : '待办', t.task, t.owner, t.due || '未定期限', t.reviewBasis].join('　')),
     '◆ 庭审提纲',
-    ...a.outline.map((line, i) => i + 1 + '．' + line),
+    ...a.outline.map((line, i) => i + 1 + '．' + (questionDone(s, line) ? '已完成　' : '待核实　') + line),
     '◆ 逐件质证工作稿',
     ...a.evidence.flatMap((e) => [
       e.name + '　' + (e.verified ? '已对照原件' : '待核对原件'),

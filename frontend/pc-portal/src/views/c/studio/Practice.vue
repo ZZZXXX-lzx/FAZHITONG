@@ -30,7 +30,8 @@
       <input type="date" required v-model="due" aria-label="期限" /><button>加入清单</button>
     </form>
     <article v-for="(r, i) in s.tasks" :key="i" class="row">
-      <label><input type="checkbox" v-model="r.done" /> {{ r.task }} · {{ r.owner }} · {{ r.due }}</label>
+      <label><input type="checkbox" v-model="r.done" /> {{ r.task }} · {{ r.owner }} · {{ r.due || '未定期限' }}</label>
+      <details v-if="r.reviewKey"><summary>生成时依据</summary>{{r.reviewBasis}}</details>
       <mark v-if="!r.done && new Date(r.due + 'T23:59:59') < new Date()">已逾期</mark>
       <button @click="s.tasks.splice(i, 1)">移除</button>
     </article>

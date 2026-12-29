@@ -25,7 +25,7 @@
       <p>直接导出会遮盖常见号码和邮箱。文件未加密，请核对姓名、地址等其他敏感信息。</p>
       <p role="status">{{ message }}</p>
     </section>
-    <template v-if="ready">
+    <template v-if="ready || s.versions?.length">
       <div class="row">
         <button
           v-for="[key, name, count] in tabs"
@@ -36,7 +36,9 @@
           {{ name }} · {{ count }}
         </button>
       </div>
-      <section v-if="panel === 'events'">
+      <EvidenceMap v-if="panel === 'map'" :a="a" :s="s" @inspect="inspect" />
+      <ReportHistory v-else-if="panel === 'versions'" :a="a" :s="s" :ready="!!ready" />
+      <section v-else-if="panel === 'events'">
         <h2>事实时间轴</h2>
         <p>日期来自案情和材料正文，按年月日排列，最多 2000 条。页码按卷宗顺序估算。</p>
         <p v-if="!a.dates.length">没有定位到完整日期，请核对案情或补充带日期的材料。</p>
@@ -55,15 +57,19 @@
       </section>
       <section v-else-if="panel === 'proof'">
         <h2>争点与证据链</h2>
-        <p>只从正文定位材料。每个争点在每份材料展示第一处命中，需核对其他上下文。</p>
+        <p>
+          自动关联只从正文定位材料，也可在证据图谱手动调整。每个争点在每份材料展示第一处命中，需核对其他上下文。
+        </p>
         <article v-for="item in a.issues" :key="item.name">
           <h3>
             {{ item.name }}　<small>{{ item.reason }}</small>
           </h3>
+          <p v-if="item.excluded.length">人工排除 · {{ item.excluded.join('、') }}</p>
           <p>检索词 · {{ item.terms.join('、') }}</p>
           <p v-if="item.claim">案情陈述 · {{ item.claim.quote }}</p>
           <blockquote v-for="link in item.links" :key="link.name">
-            <b>{{ link.name }}</b> · {{ link.verified ? '已对照原件' : '原件待核' }}
+            <b>{{ link.name }}</b> · {{ link.manual ? '人工关联' : '自动命中' }} ·
+            {{ link.verified ? '已对照原件' : '原件待核' }}
             <strong v-if="link.denied">疑似否定</strong>
             <p>{{ link.quote }}</p>
             <button @click="inspect(link.index)">核对正文</button>
@@ -73,25 +79,56 @@
         <h3>争议表述 · 各来源前 5 处</h3>
         <p v-if="!a.disputes.length">未定位到明显分歧表述，可在庭审笔记中补充。</p>
         <article v-for="(d, i) in a.disputes" :key="i">
-          <b>{{ d.word }}</b
-          >　{{ d.source }}
+          <b>{{ d.word }}</b>　{{ d.source }}
           <p>{{ d.quote }}</p>
         </article>
       </section>
       <section v-else-if="panel === 'risks'">
         <h2>风险与补查依据</h2>
+        <p>
+          将下方待查项转为本页“工时与交接”清单。保留生成时的依据，重复生成会跳过相同任务。材料变化后请复核旧任务。
+        </p>
+        <div class="row">
+          <label>补查负责人<input v-model="owner" placeholder="待分配" maxlength="60" /></label>
+          <label>补查期限<input type="date" v-model="due" /></label>
+          <button class="primary" :disabled="!a.risks.length" @click="createTasks">生成补查任务</button>
+        </div>
+        <p role="status">{{ taskNotice }}</p>
+        <details v-if="reviews.length" open>
+          <summary>
+            补查清单 · 已完成 {{ reviews.filter((r) => r.done).length }} / {{ reviews.length }}
+          </summary>
+          <article v-for="(task, i) in reviews" :key="i">
+            <label><input type="checkbox" v-model="task.done" /> {{ task.task }}</label>
+            <p>{{ task.owner }} · {{ task.due || '未定期限' }} · 生成时依据 {{ task.reviewBasis }}</p>
+          </article>
+        </details>
+        <h3>当前待核事项</h3>
         <p v-if="!a.risks.length">当前规则没有发现待查项，仍需人工复核。</p>
         <article v-for="(r, i) in a.risks" :key="i">
           <h3>{{ r.name }}</h3>
-          <p>依据 · {{ r.basis }}</p>
+          <p style="white-space: pre-wrap">依据 · {{ r.basis }}</p>
           <b>建议核查</b>　{{ r.action }}
         </article>
         <button @click="$emit('files')">返回材料核查</button>
       </section>
       <section v-else>
         <h2>庭审提纲</h2>
+        <p>
+          已完成 {{ a.outline.filter((step) => questionDone(s, step)).length }} /
+          {{ a.outline.length }} 项。提纲文字改变后需重新确认。
+        </p>
         <ol>
-          <li v-for="(step, i) in a.outline" :key="i">{{ step }}</li>
+          <li v-for="(step, i) in a.outline" :key="i">
+            <label
+              ><input
+                type="checkbox"
+                :checked="questionDone(s, step)"
+                @change="markQuestion(s, step, $event.target.checked)"
+              />
+              {{ step }}</label
+            >
+          </li>
         </ol>
         <h3>逐件质证工作稿</h3>
         <p v-if="!a.evidence.length">添加卷宗后可逐件记录意见。</p>
@@ -132,10 +169,21 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { scenes, redact } from './core'
+import EvidenceMap from './EvidenceMap.vue'
+import ReportHistory from './ReportHistory.vue'
+import { questionDone, markQuestion, generateTasks } from './workflow'
 import { analyze, analysisText } from './analysis'
 const { s } = defineProps({ s: Object })
 defineEmits(['files', 'report'])
 const a = computed(() => analyze(s))
+const owner = ref(''),
+  due = ref(''),
+  taskNotice = ref('')
+const reviews = computed(() => s.tasks.filter((t) => t.reviewKey))
+function createTasks() {
+  const n = generateTasks(s, a.value, owner.value, due.value)
+  taskNotice.value = '新增 ' + n + ' 项，跳过 ' + (a.value.risks.length - n) + ' 项已有任务。'
+}
 const ready = computed(() => s.files.length || s.facts.trim())
 const panel = ref('events'),
   limit = ref(30),
@@ -150,9 +198,11 @@ function inspect(i) {
 }
 const tabs = computed(() => [
   ['events', '事实时间轴', a.value.dates.length],
+  ['map', '证据图谱', s.files.length],
   ['proof', '争点与证据链', a.value.issues.length],
   ['risks', '风险与补查', a.value.risks.length],
   ['hearing', '庭审与质证', a.value.evidence.length],
+  ['versions', '报告版本', s.versions?.length || 0],
 ])
 async function download() {
   saving.value = true
