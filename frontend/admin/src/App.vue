@@ -1,10 +1,11 @@
 <template>
   <el-config-provider :locale="zhCn">
+    <PageNotice />
     <router-view v-if="route.name === 'Login'" />
-    <div v-else class="admin" @keydown.esc="expanded = false">
+    <div v-else-if="route.name" class="admin">
       <button v-if="expanded" class="veil" aria-label="收起导航" @click="expanded = false"></button>
-      <aside :class="{ expanded }" id="sidebar">
-        <router-link class="logo" to="/"><img src="/favicon.svg" alt="" width="36" height="36" />法智通<small>管理端</small></router-link>
+      <aside ref="sidebar" :class="{ expanded }" id="sidebar">
+        <router-link class="logo" to="/" @click="expanded = false"><img src="/favicon.svg" alt="" width="36" height="36" />法智通<small>管理端</small></router-link>
         <nav aria-label="管理导航" @click="expanded = false">
           <section v-for="group in groups" :key="group.label">
             <h2>{{ group.label }}</h2>
@@ -14,9 +15,9 @@
           </section>
         </nav>
       </aside>
-      <div class="container">
+      <div class="container" :inert="expanded">
         <header>
-          <button class="toggle" :aria-expanded="expanded" aria-controls="sidebar" aria-label="展开导航" @click="expanded = !expanded"><el-icon :size="22"><Menu /></el-icon></button>
+          <button ref="toggle" class="toggle" :aria-expanded="expanded" aria-controls="sidebar" aria-label="展开导航" @click="expanded = !expanded"><el-icon :size="22"><Menu /></el-icon></button>
           <span class="crumb">管理后台 <el-icon><ArrowRight /></el-icon></span>
           <strong>{{ route.meta.title }}</strong>
           <div class="user">
@@ -32,7 +33,9 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import PageNotice from '../../shared/PageNotice.vue'
+import { ref, watch } from 'vue'
+import { useCompact } from '../../shared/useCompact.js'
 import { useRoute, useRouter } from 'vue-router'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { Menu, SwitchButton, ArrowRight, DataBoard, User, Briefcase, OfficeBuilding, Document, Reading, Collection,
@@ -42,7 +45,30 @@ import { useAdminStore } from '@/store/admin'
 const route = useRoute()
 const router = useRouter()
 const account = useAdminStore()
+const compact = useCompact()
 const expanded = ref(false)
+const toggle = ref(null)
+const sidebar = ref(null)
+
+watch([compact, () => route.fullPath], () => { expanded.value = false })
+watch(expanded, (open, previous, cleanup) => {
+  if (!open) {
+    if (compact.value) toggle.value?.focus({ preventScroll: true })
+    return
+  }
+  // WebKit does not focus buttons on a pointer click. Move focus into the drawer.
+  const active = sidebar.value?.querySelector('nav a[aria-current="page"]')
+  const first = sidebar.value?.querySelector('nav a')
+  const link = active || first
+  link?.focus()
+  link?.scrollIntoView({ block: 'nearest' })
+  function close(event) {
+    if (event.key === 'Escape') expanded.value = false
+  }
+  window.addEventListener('keydown', close)
+  cleanup(() => window.removeEventListener('keydown', close))
+}, { flush: 'post' })
+
 const groups = [
   { label: '工作台', links: [['/', '数据看板', DataBoard], ['/users', '用户管理', User], ['/lawyers', '律师审核', Briefcase],
     ['/enterprises', '企业审核', OfficeBuilding]] },
@@ -66,6 +92,7 @@ aside { position: fixed; width: var(--aside); inset: 0 auto 0 0; background: #07
 nav h2 { margin: 22px 12px 8px; font-size: 12px; color: #94b7b1; font-weight: 500; letter-spacing: .06em; }
 nav a { display: flex; gap: 12px; padding: 10px 14px; border-radius: 8px; align-items: center; color: #d8e8e5; font-size: 14px; margin-top: 2px; }
 nav a:hover { background: #ffffff10; }
+aside a:focus-visible { outline: 2px solid #efd097; outline-offset: 2px; }
 nav a.router-link-exact-active { background: #186055; font-weight: 600; color: #fff; }
 nav a.router-link-exact-active i { color: #efd097; }
 .container { margin-left: var(--aside); }

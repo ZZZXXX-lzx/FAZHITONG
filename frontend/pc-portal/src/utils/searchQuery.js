@@ -19,6 +19,16 @@ export function searchQuery(filters, page, fields) {
   return query
 }
 
+const knowledgeFields = { keyword: null, categoryId: null, sort: ['hot'] }
+
+export function knowledgeSearchState(query) {
+  const { filters, page } = readSearchState(query, knowledgeFields)
+  if (!/^[1-9]\d*$/.test(filters.categoryId) || !Number.isSafeInteger(Number(filters.categoryId))) {
+    delete filters.categoryId
+  }
+  return { filters, page, query: searchQuery(filters, page, knowledgeFields) }
+}
+
 export function caseSearchReturnPath(value) {
   return typeof value === 'string' && /^\/cases(?:\?|$)/.test(value) ? value : ''
 }

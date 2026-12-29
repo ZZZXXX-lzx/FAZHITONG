@@ -10,18 +10,12 @@
       <div class="tool-section">
         <div class="section-title">智能法律助手（AI）</div>
         <div class="tool-grid">
-          <el-card
-            v-for="tool in aiTools"
-            :key="tool.key"
-            class="tool-card ai-card"
-            shadow="hover"
-            @click="openAi(tool)"
-          >
+          <router-link v-for="tool in aiTools" :key="tool.key" :to="tool.path" class="tool-card ai-card">
             <el-icon :size="40" class="tool-icon ai-icon"><component :is="tool.icon" /></el-icon>
             <div class="tool-name">{{ tool.name }}</div>
             <div class="tool-desc">{{ tool.desc }}</div>
             <div class="ai-badge">AI</div>
-          </el-card>
+          </router-link>
         </div>
       </div>
 
@@ -29,33 +23,31 @@
       <div class="tool-section">
         <div class="section-title">常用计算器</div>
         <div class="tool-grid">
-          <el-card
-            v-for="tool in tools"
-            :key="tool.key"
-            class="tool-card"
-            shadow="hover"
-            @click="activeTool = tool.key"
-          >
+          <router-link v-for="tool in tools" :key="tool.key" class="tool-card"
+            :to="{ name: 'Toolbox', query: { tool: tool.key } }">
             <el-icon :size="40" class="tool-icon"><component :is="tool.icon" /></el-icon>
             <div class="tool-name">{{ tool.name }}</div>
             <div class="tool-desc">{{ tool.desc }}</div>
-          </el-card>
+          </router-link>
         </div>
       </div>
     </div>
 
     <div v-else class="tool-detail">
-      <el-page-header @back="activeTool = ''" :content="currentToolName" style="margin-bottom: 24px" />
+      <div class="tool-header">
+        <router-link to="/toolbox" replace>← 返回工具箱</router-link>
+        <h3>{{ currentToolName }}</h3>
+      </div>
 
       <!-- 诉讼费计算器 -->
       <el-card v-if="activeTool === 'litigation'" class="calc-card">
-        <el-form label-width="120px">
+        <el-form label-width="120px" :label-position="isMobile ? 'top' : 'right'" @submit.prevent="calcLitigation">
           <el-form-item label="诉讼标的额">
             <el-input-number v-model="litigation.amount" :min="0" :precision="2" style="width: 240px" />
             <span class="unit">元</span>
           </el-form-item>
           <el-form-item>
-            <el-button type="primary" @click="calcLitigation">计算</el-button>
+            <el-button type="primary" native-type="submit">计算</el-button>
             <el-button @click="clearLitigation">清空</el-button>
           </el-form-item>
         </el-form>
@@ -97,7 +89,7 @@
 
       <!-- 利息计算器 -->
       <el-card v-if="activeTool === 'interest'" class="calc-card">
-        <el-form label-width="120px">
+        <el-form label-width="120px" :label-position="isMobile ? 'top' : 'right'" @submit.prevent="calcInterest">
           <el-form-item label="本金">
             <el-input-number v-model="interest.principal" :min="0" :precision="2" style="width: 240px" />
             <span class="unit">元</span>
@@ -111,7 +103,7 @@
             <span class="unit">年</span>
           </el-form-item>
           <el-form-item>
-            <el-button type="primary" @click="calcInterest">计算</el-button>
+            <el-button type="primary" native-type="submit">计算</el-button>
             <el-button @click="clearInterest">清空</el-button>
           </el-form-item>
         </el-form>
@@ -146,7 +138,7 @@
 
       <!-- 工伤赔偿计算器 -->
       <el-card v-if="activeTool === 'injury'" class="calc-card">
-        <el-form label-width="140px">
+        <el-form label-width="140px" :label-position="isMobile ? 'top' : 'right'" @submit.prevent="calcInjury">
           <el-form-item label="本人工资（月）">
             <el-input-number v-model="injury.salary" :min="0" :precision="2" style="width: 240px" />
             <span class="unit">元/月</span>
@@ -161,7 +153,7 @@
             <span class="unit">月</span>
           </el-form-item>
           <el-form-item>
-            <el-button type="primary" @click="calcInjury">计算</el-button>
+            <el-button type="primary" native-type="submit">计算</el-button>
             <el-button @click="clearInjury">清空</el-button>
           </el-form-item>
         </el-form>
@@ -225,7 +217,7 @@
 
       <!-- 个税计算器 -->
       <el-card v-if="activeTool === 'tax'" class="calc-card">
-        <el-form label-width="140px">
+        <el-form label-width="140px" :label-position="isMobile ? 'top' : 'right'" @submit.prevent="calcTax">
           <el-form-item label="月工资收入">
             <el-input-number v-model="tax.income" :min="0" :precision="2" style="width: 240px" />
             <span class="unit">元</span>
@@ -243,7 +235,7 @@
             <span class="unit">元</span>
           </el-form-item>
           <el-form-item>
-            <el-button type="primary" @click="calcTax">计算</el-button>
+            <el-button type="primary" native-type="submit">计算</el-button>
             <el-button @click="clearTax">清空</el-button>
           </el-form-item>
         </el-form>
@@ -321,12 +313,13 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed } from 'vue'
-import { useRouter } from 'vue-router'
+import { reactive, computed } from 'vue'
+import { useRoute } from 'vue-router'
+import { useMobile } from '@/utils/device'
 import { Coin, TrendCharts, Warning, Money, MagicStick, OfficeBuilding } from '@element-plus/icons-vue'
 
-const router = useRouter()
-const activeTool = ref('')
+const route = useRoute()
+const isMobile = useMobile()
 
 const aiTools = [
   { key: 'litigation', name: '诉讼风险评估', desc: '输入案情，AI 智能分析诉前风险与胜诉要点', icon: MagicStick, path: '/litigation' },
@@ -340,14 +333,9 @@ const tools = [
   { key: 'tax', name: '个税计算器', desc: '个人所得税计算', icon: Money },
 ]
 
-function openAi(tool) {
-  router.push(tool.path)
-}
-
-const currentToolName = computed(() => {
-  const t = tools.find(t => t.key === activeTool.value)
-  return t ? t.name : ''
-})
+const current = computed(() => tools.find(tool => tool.key === route.query.tool))
+const currentToolName = computed(() => current.value?.name)
+const activeTool = computed(() => current.value?.key)
 
 // 诉讼费计算器
 const litigation = reactive({
@@ -642,13 +630,20 @@ function calcTax() {
   background: linear-gradient(135deg, var(--green), #158175);
   padding: 2px 8px; border-radius: 10px; line-height: 1.4;
 }
+.tool-header { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin-bottom: 24px; }
+.tool-header a { color: var(--green); font-weight: 600; }
 .tool-card {
-  cursor: pointer;
+  display: block;
+  padding: 24px 16px;
+  border: 1px solid #dfe9e7;
+  border-radius: 10px;
+  background-color: white;
   text-align: center;
-  transition: transform 0.2s;
+  transition: transform 0.2s, box-shadow 0.2s;
 }
 .tool-card:hover {
   transform: translateY(-4px);
+  box-shadow: 0 6px 16px rgba(26, 54, 48, 0.08);
 }
 .tool-icon {
   color: var(--green);
@@ -792,9 +787,9 @@ function calcTax() {
   .calc-card :deep(.el-input-number) {
     width: 100% !important;
   }
-  .calc-card :deep(.el-form-item__label) {
-    width: 90px !important;
-  }
+  .toolbox-page { padding: 16px 12px; }
+  .step-body { min-width: 0; overflow-wrap: anywhere; }
+  .deduct-hint { margin-left: 0; }
   .tool-detail {
     padding: 0;
   }

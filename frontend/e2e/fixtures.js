@@ -14,6 +14,10 @@ const test = base.extend({
   },
 })
 
+// A service worker can bypass route() on WebKit and Firefox. Only tests
+// injecting HTTP failures use this fixture. Normal browsing keeps the worker.
+const interceptTest = test.extend({ serviceWorkers: 'block' })
+
 test.beforeAll(() => {
   if (process.env.FZT_TEST_MODE !== 'isolated' || ['AI_API_KEY', 'DEEPSEEK_API_KEY', 'OPENAI_API_KEY'].some(key => process.env[key])) {
     throw Error('请关闭外部模型，在独立测试环境中设置 FZT_TEST_MODE=isolated')
@@ -75,4 +79,4 @@ async function signedContract(page, data) {
   return create(page, action + 'SIGN&signerName=' + encodeURIComponent('示例签署人'))
 }
 
-export { test, expect, account, button, checkWidth, create, day, loginAdmin, register, signedContract, snapshot }
+export { test, interceptTest, expect, account, button, checkWidth, create, day, loginAdmin, register, signedContract, snapshot }

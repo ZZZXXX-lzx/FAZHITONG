@@ -11,9 +11,16 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="apple-touch-icon" href="/pwa-192x192.svg">
   <title>法智通 - 智能法律服务平台</title>
+  <style>
+    .boot-notice { margin: 12vh auto; padding: 18px; text-align: center; color: #35514a; font: 15px/1.8 system-ui, sans-serif; animation: boot 1.2s step-end; }
+    .boot-notice a { color: #07594f; }
+    @keyframes boot { from { visibility: hidden; } to { visibility: visible; } }
+  </style>
 </head>
 <body>
-  <div id="app"></div>
+  <div id="app">
+    <p class="boot-notice" role="status">正在打开法智通…<br>如果长时间未打开，请检查网络后<a href="">重新加载</a>。</p>
+  </div>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

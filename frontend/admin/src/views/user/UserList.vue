@@ -14,33 +14,22 @@
         <el-button @click="reset">重置</el-button>
       </form>
       <el-alert v-if="failed" type="error" :closable="false">用户列表加载失败 <el-button link type="primary" @click="load()">重试</el-button></el-alert>
-      <el-table :data="rows" v-loading="loading" row-key="id" empty-text="暂无符合条件的用户">
-        <el-table-column label="账号" min-width="165">
-          <template #default="{ row }"><strong>{{ row.account }}</strong><p class="fzt-sub">#{{ row.id }}　{{ row.nickname }}</p></template>
-        </el-table-column>
-        <el-table-column prop="phone" label="联系电话" min-width="133" />
-        <el-table-column label="身份" min-width="93">
-          <template #default="{ row }">{{ roles[row.userType] || row.userType }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="83">
-          <template #default="{ row }"><el-tag :type="row.status === 1 ? 'success' : 'danger'">{{ row.status === 1 ? '启用' : '禁用' }}</el-tag></template>
-        </el-table-column>
-        <el-table-column label="注册时间" min-width="145">
-          <template #default="{ row }">{{ row.createTime?.replace('T', ' ').slice(0, 16) }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="176">
-          <template #default="{ row }">
-            <el-button link type="primary" :disabled="busy !== null" @click="open(row)">编辑</el-button>
-            <template v-if="row.id !== account.userInfo.userId">
-              <el-button link :type="row.status === 1 ? 'warning' : 'success'" :disabled="busy !== null" @click="change(row)">
-                {{ row.status === 1 ? '禁用' : '启用' }}
-              </el-button>
-              <el-button link type="danger" :disabled="busy !== null" @click="change(row, true)">删除</el-button>
-            </template>
-            <small v-else>当前账号</small>
+      <ResponsiveTable :data="rows" :loading="loading" row-key="id" empty-text="暂无符合条件的用户" label="用户列表" :columns="recordColumns">
+        <template #account="{ row }"><strong>{{ row.account }}</strong><p class="fzt-sub">#{{ row.id }}　{{ row.nickname }}</p></template>
+        <template #userType="{ row }">{{ roles[row.userType] || row.userType }}</template>
+        <template #status="{ row }"><el-tag :type="row.status === 1 ? 'success' : 'danger'">{{ row.status === 1 ? '启用' : '禁用' }}</el-tag></template>
+        <template #createdAt="{ row }">{{ row.createTime?.replace('T', ' ').slice(0, 16) }}</template>
+        <template #actions="{ row }">
+          <el-button link type="primary" :disabled="busy !== null" @click="open(row)">编辑</el-button>
+          <template v-if="row.id !== account.userInfo.userId">
+            <el-button link :type="row.status === 1 ? 'warning' : 'success'" :disabled="busy !== null" @click="change(row)">
+              {{ row.status === 1 ? '禁用' : '启用' }}
+            </el-button>
+            <el-button link type="danger" :disabled="busy !== null" @click="change(row, true)">删除</el-button>
           </template>
-        </el-table-column>
-      </el-table>
+          <small v-else>当前账号</small>
+        </template>
+      </ResponsiveTable>
       <el-pagination v-if="total" background :current-page="page" layout="total, prev, pager, next" :pager-count="5" :total="total" :page-size="size" @current-change="load" />
     </section>
     <el-dialog v-model="dialog" :title="form.id ? '编辑用户' : '新增用户'" width="490px" :close-on-click-modal="false" @closed="form = {}">
@@ -66,6 +55,7 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../shared/ResponsiveTable.vue'
 import { ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { Plus, Search } from '@element-plus/icons-vue'
@@ -73,6 +63,15 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAdminStore } from '@/store/admin'
 import { userApi } from '@/api'
 import { usePagedList } from '@/utils/usePagedList'
+
+const recordColumns = [
+  { prop: 'account', label: '账号', minWidth: 165 },
+  { prop: 'phone', label: '联系电话', minWidth: 133 },
+  { prop: 'userType', label: '身份', minWidth: 93 },
+  { prop: 'status', label: '状态', width: 83 },
+  { prop: 'createdAt', label: '注册时间', minWidth: 145 },
+  { prop: 'actions', label: '操作', width: 176 },
+]
 
 const roles = { USER: '个人', LAWYER: '律师', ENTERPRISE: '企业', ADMIN: '管理员' }
 const route = useRoute()

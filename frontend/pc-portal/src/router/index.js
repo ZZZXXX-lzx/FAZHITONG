@@ -1,4 +1,7 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { shallowRef } from 'vue'
+import { installPageLoading } from '../../../shared/navigation.js'
+import { localPath } from '../../../shared/redirect.js'
+import { createRouter, createWebHistory, loadRouteLocation } from 'vue-router'
 import { useAppStore } from '@/store/app'
 import { useUserStore } from '@/store/user'
 import { ElMessage } from 'element-plus'
@@ -66,19 +69,45 @@ const router = createRouter({
   routes,
 })
 
-router.beforeEach(to => {
+export const pageNotice = shallowRef(null)
+router.beforeEach(async (to, from) => {
   const user = useUserStore()
+  if (user.isLoggedIn && !user.profileReady && to.path !== '/login' && to.path !== '/register') {
+    const loading = { title: '账户资料', loading: true }
+    pageNotice.value = loading
+    const restored = await user.restoreProfile()
+    if (pageNotice.value !== loading) return false
+    pageNotice.value = null
+    if (!restored) {
+      const login = { path: '/login', query: { redirect: to.fullPath } }
+      if (!user.isLoggedIn) return login
+      pageNotice.value = {
+        title: '账户资料', initial: !from.matched.length,
+        href: localPath(to.fullPath) ? to.fullPath : '/',
+        login: router.resolve(login).href,
+      }
+      return false
+    }
+  }
   const roles = to.meta.roles
   if ((roles || to.meta.requiresAuth) && !user.isLoggedIn) {
-    ElMessage.warning('请先登录')
     return { path: '/login', query: { redirect: to.fullPath } }
   }
   if (roles && !roles.includes(user.userType)) {
-    ElMessage.warning('您没有权限访问该页面')
+    const remove = router.afterEach(target => {
+      remove()
+      if (target.path === '/') ElMessage.warning('您没有权限访问该页面')
+    })
     return '/'
   }
 })
 
-router.afterEach(to => useAppStore().applyTitle(to.meta.title))
+installPageLoading(router, loadRouteLocation, pageNotice)
+
+router.afterEach((to, from, failure) => {
+  if (!failure) {
+    useAppStore().applyTitle(to.meta.title)
+  }
+})
 
 export default router

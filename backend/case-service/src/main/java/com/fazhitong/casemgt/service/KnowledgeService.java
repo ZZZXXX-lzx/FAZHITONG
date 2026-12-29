@@ -13,6 +13,10 @@ import com.fazhitong.common.exception.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -49,10 +53,10 @@ public class KnowledgeService {
         }
         if ("hot".equals(sort)) {
             wrapper.orderByDesc(KnowledgeArticle::getViewCount)
-                   .orderByDesc(KnowledgeArticle::getCreateTime);
+                   .orderByDesc(KnowledgeArticle::getCreateTime).orderByDesc(KnowledgeArticle::getId);
         } else {
             wrapper.orderByDesc(KnowledgeArticle::getIsTop)
-                   .orderByDesc(KnowledgeArticle::getCreateTime);
+                   .orderByDesc(KnowledgeArticle::getCreateTime).orderByDesc(KnowledgeArticle::getId);
         }
 
         Page<KnowledgeArticle> page = articleMapper.selectPage(
@@ -61,19 +65,30 @@ public class KnowledgeService {
                 (int) page.getCurrent(), (int) page.getSize());
     }
 
-    /**
-     * 查详情, 检查null抛BusinessException, 同时 viewCount+1
-     */
-    public KnowledgeArticle getArticle(Long id) {
+    public record ArticleLink(Long id, String title, LocalDateTime createTime) {}
+    public record ArticleDetail(@JsonUnwrapped KnowledgeArticle article, ArticleLink previous,
+                                ArticleLink next, List<ArticleLink> related) {}
+
+    public ArticleDetail getArticle(Long id) {
         KnowledgeArticle article = articleMapper.selectById(id);
         if (article == null || !Integer.valueOf(1).equals(article.getStatus())) {
             throw new BusinessException(404, "文章不存在或已下架");
+        }
+        ArticleLink previous = null, next = null;
+        List<ArticleLink> related = new ArrayList<>(3);
+        if (article.getCategoryId() != null) {
+            for (var item : articleMapper.nearby(article.getCategoryId(), id)) {
+                var link = new ArticleLink(item.id(), item.title(), item.createTime());
+                if (item.direction() == -1) previous = link;
+                if (item.direction() == 1) next = link;
+                if (related.size() < 3) related.add(link);
+            }
         }
         articleMapper.update(null, new LambdaUpdateWrapper<KnowledgeArticle>()
                 .eq(KnowledgeArticle::getId, id)
                 .setSql("view_count = COALESCE(view_count, 0) + 1"));
         article.setViewCount(article.getViewCount() == null ? 1 : article.getViewCount() + 1);
-        return article;
+        return new ArticleDetail(article, previous, next, related);
     }
 
     /**
@@ -97,7 +112,7 @@ public class KnowledgeService {
                     .or().like(KnowledgeArticle::getSummary, keyword)
                     .or().like(KnowledgeArticle::getTags, keyword));
         }
-        wrapper.orderByDesc(KnowledgeArticle::getCreateTime);
+        wrapper.orderByDesc(KnowledgeArticle::getCreateTime).orderByDesc(KnowledgeArticle::getId);
 
         Page<KnowledgeArticle> page = articleMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);

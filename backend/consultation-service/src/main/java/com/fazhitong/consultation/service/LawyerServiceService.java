@@ -61,7 +61,7 @@ public class LawyerServiceService {
                 new Page<>(pageParam.getPage(), pageParam.getSize()),
                 new LambdaQueryWrapper<LawyerService>()
                         .eq(LawyerService::getUserId, userId)
-                        .orderByDesc(LawyerService::getCreateTime));
+                        .orderByDesc(LawyerService::getCreateTime).orderByDesc(LawyerService::getId));
         return PageResult.of(page.getRecords(), page.getTotal(),
                 (int) page.getCurrent(), (int) page.getSize());
     }
@@ -75,7 +75,7 @@ public class LawyerServiceService {
         if (status != null) {
             wrapper.eq(LawyerService::getStatus, status);
         }
-        wrapper.orderByDesc(LawyerService::getCreateTime);
+        wrapper.orderByDesc(LawyerService::getCreateTime).orderByDesc(LawyerService::getId);
         Page<LawyerService> page = lawyerServiceMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
         return PageResult.of(page.getRecords(), page.getTotal(),
@@ -156,7 +156,7 @@ public class LawyerServiceService {
                 new LambdaQueryWrapper<LawyerServicePrice>()
                         .eq(LawyerServicePrice::getLawyerId, lawyerId)
                         .eq(LawyerServicePrice::getStatus, 1)
-                        .orderByDesc(LawyerServicePrice::getCreateTime));
+                        .orderByDesc(LawyerServicePrice::getCreateTime).orderByDesc(LawyerServicePrice::getId));
     }
 
     /**

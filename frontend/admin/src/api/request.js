@@ -40,9 +40,12 @@ request.interceptors.response.use(
       if (!store.token || authorization !== `Bearer ${store.token}` || localStorage.getItem('admin_token') !== store.token) {
         return Promise.reject(error)
       }
-      store.logout()
-      if (router.currentRoute.value.path !== '/login') router.replace('/login')
-      ElMessage.error('登录已过期，请重新登录')
+      store.logout('expired')
+      const { path, fullPath } = router.currentRoute.value
+      if (path !== '/login' && path !== '/register') {
+        const redirect = fullPath && fullPath !== '/' ? { redirect: fullPath } : undefined
+        router.replace(redirect ? { path: '/login', query: redirect } : '/login')
+      }
     } else {
       ElMessage.error(error.response?.data?.msg || error.message || '网络错误')
     }

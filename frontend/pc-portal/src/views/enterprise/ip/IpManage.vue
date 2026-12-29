@@ -24,36 +24,23 @@
 
       <el-tag v-if="recordId" closable @close="clearRecord">指定记录 #{{ recordId }}</el-tag>
       <el-alert v-if="failed" type="error" :closable="false">记录加载失败 <el-button link type="primary" @click="load()">重试</el-button></el-alert>
-      <el-table :data="records" stripe v-loading="loading">
-        <el-table-column label="类型" width="100">
-          <template #default="{ row }">{{ typeText(row.ipType) }}</template>
-        </el-table-column>
-        <el-table-column prop="name" label="名称" />
-        <el-table-column prop="registerNo" label="注册/申请号" width="180" />
-        <el-table-column label="状态" width="110">
-          <template #default="{ row }">
-            <el-tag :type="statusTag(row.status)">{{ statusText(row.status) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="owner" label="权利人" width="160" />
-        <el-table-column label="到期日" width="130">
-          <template #default="{ row }">{{ row.expireDate ? row.expireDate.slice(0, 10) : '-' }}</template>
-        </el-table-column>
-        <el-table-column label="到期预警" width="110">
-          <template #default="{ row }">
-            <el-tag v-if="row.daysToExpire !== null && row.daysToExpire !== undefined && row.daysToExpire <= 90" type="danger" size="small">
-              {{ row.daysToExpire < 0 ? '已到期' : row.daysToExpire === 0 ? '今天到期' : row.daysToExpire + ' 天' }}
-            </el-tag>
-            <span v-else>-</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="140" fixed="right">
-          <template #default="{ row }">
-            <el-button size="small" @click="openEdit(row)">编辑</el-button>
-            <el-button size="small" type="danger" @click="remove(row)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <ResponsiveTable :data="records" stripe :loading="loading" label="知识产权" :columns="recordColumns">
+        <template #ipType="{ row }">{{ typeText(row.ipType) }}</template>
+        <template #status="{ row }">
+          <el-tag :type="statusTag(row.status)">{{ statusText(row.status) }}</el-tag>
+        </template>
+        <template #expireDate="{ row }">{{ row.expireDate ? row.expireDate.slice(0, 10) : '-' }}</template>
+        <template #daysToExpire="{ row }">
+          <el-tag v-if="row.daysToExpire !== null && row.daysToExpire !== undefined && row.daysToExpire <= 90" type="danger" size="small">
+            {{ row.daysToExpire < 0 ? '已到期' : row.daysToExpire === 0 ? '今天到期' : row.daysToExpire + ' 天' }}
+          </el-tag>
+          <span v-else>-</span>
+        </template>
+        <template #actions="{ row }">
+          <el-button size="small" @click="openEdit(row)">编辑</el-button>
+          <el-button size="small" type="danger" @click="remove(row)">删除</el-button>
+        </template>
+      </ResponsiveTable>
       <el-pagination v-if="total > pageSize" background layout="total, prev, pager, next" :pager-count="5"
         :total="total" :current-page="page" :page-size="pageSize" @current-change="load" style="margin-top: 16px" />
     </el-card>
@@ -90,12 +77,24 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../../shared/ResponsiveTable.vue'
 import { computed, ref, reactive, watch } from 'vue'
 import { backToAgenda } from '@/utils/agenda'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useLedger, ledgerDate } from '../useLedger'
 import { contractApi } from '@/api'
+
+const recordColumns = [
+  { prop: 'ipType', label: '类型', width: 100 },
+  { prop: 'name', label: '名称' },
+  { prop: 'registerNo', label: '注册/申请号', width: 180 },
+  { prop: 'status', label: '状态', width: 110 },
+  { prop: 'owner', label: '权利人', width: 160 },
+  { prop: 'expireDate', label: '到期日', width: 130 },
+  { prop: 'daysToExpire', label: '到期预警', width: 110 },
+  { prop: 'actions', label: '操作', width: 140, fixed: 'right' },
+]
 
 const route = useRoute(), router = useRouter()
 const recordId = computed(() => {

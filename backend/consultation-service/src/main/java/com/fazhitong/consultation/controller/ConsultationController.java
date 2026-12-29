@@ -48,8 +48,10 @@ public class ConsultationController {
 
     @GetMapping("/my")
     public ApiResult<PageResult<Consultation>> myConsultations(
-            @RequestAttribute("authenticatedUserId") Long userId, PageParam pageParam) {
-        return ApiResult.success(consultationService.listByUser(userId, pageParam));
+            @RequestAttribute("authenticatedUserId") Long userId,
+            @RequestParam(required = false) String type,
+            @RequestParam(required = false) Integer status, PageParam pageParam) {
+        return ApiResult.success(consultationService.listByUser(userId, type, status, pageParam));
     }
 
     @Access(Access.Level.LAWYER)

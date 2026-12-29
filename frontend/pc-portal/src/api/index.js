@@ -11,6 +11,7 @@ export const profileReviewApi = {
 }
 
 export const userApi = {
+  current: () => request.get('/user/me', { quiet: true, timeout: 8000, restoreSession: true }),
   getById: (id) => request.get(`/user/${id}`),
   list: (params) => request.get('/user/list', { params }),
   create: (data) => request.post('/user', data),
@@ -60,7 +61,7 @@ export const documentApi = {
 export const consultationApi = {
   create: ({ title, question, type }) => request.post('/consultation', { title, question, type }),
   answer: (id, _lawyerId, answer) => request.post(`/consultation/${id}/answer`, { answer }),
-  my: (userId, params) => request.get('/consultation/my', { params: { userId, ...params } }),
+  my: params => request.get('/consultation/my', { params, quiet: true }),
   lawyer: (lawyerId, params) => request.get('/consultation/lawyer', { params: { lawyerId, ...params } }),
   pending: (params) => request.get('/consultation/pending', { params }),
   all: (params) => request.get('/consultation/all', { params }),
@@ -198,9 +199,9 @@ export const dashboardApi = {
 }
 
 export const knowledgeApi = {
-  categories: () => request.get('/case/knowledge/categories'),
-  articles: (params) => request.get('/case/knowledge/articles', { params }),
-  getArticle: (id) => request.get(`/case/knowledge/articles/${id}`),
+  categories: () => request.get('/case/knowledge/categories', { quiet: true }),
+  articles: (params) => request.get('/case/knowledge/articles', { params, quiet: true }),
+  getArticle: (id) => request.get(`/case/knowledge/articles/${id}`, { quiet: true }),
   retrieve: (query, topK) => request.post('/case/kb/retrieve', { query, topK }),
   kgGraph: (domain) => request.get('/case/kg/graph', { params: { domain } }),
   kgDomains: () => request.get('/case/kg/domains'),

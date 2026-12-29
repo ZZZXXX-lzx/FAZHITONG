@@ -36,29 +36,18 @@
       </template>
 
       <el-alert v-if="failed" type="error" :closable="false">记录加载失败 <el-button link type="primary" @click="load()">重试</el-button></el-alert>
-      <el-table :data="records" stripe v-loading="loading">
-        <el-table-column prop="title" label="审核事项" min-width="180" />
-        <el-table-column label="类型" width="110">
-          <template #default="{ row }">{{ typeText(row.reviewType) }}</template>
-        </el-table-column>
-        <el-table-column prop="submitter" label="提交人" width="120" />
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="statusTag(row.status)">{{ statusText(row.status) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="reviewer" label="审核人" width="120" />
-        <el-table-column label="审核时间" width="160">
-          <template #default="{ row }">{{ row.reviewTime ? row.reviewTime.slice(0, 16).replace('T', ' ') : '-' }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
-          <template #default="{ row }">
-            <el-button size="small" type="primary" @click="openReview(row)">{{ canReview(row) ? '审核' : '详情' }}</el-button>
-            <el-button v-if="canReview(row)" size="small" @click="openEdit(row)">编辑</el-button>
-            <el-button size="small" type="danger" @click="remove(row)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <ResponsiveTable :data="records" stripe :loading="loading" label="审核事项" :columns="recordColumns">
+        <template #reviewType="{ row }">{{ typeText(row.reviewType) }}</template>
+        <template #status="{ row }">
+          <el-tag :type="statusTag(row.status)">{{ statusText(row.status) }}</el-tag>
+        </template>
+        <template #reviewTime="{ row }">{{ row.reviewTime ? row.reviewTime.slice(0, 16).replace('T', ' ') : '-' }}</template>
+        <template #actions="{ row }">
+          <el-button size="small" type="primary" @click="openReview(row)">{{ canReview(row) ? '审核' : '详情' }}</el-button>
+          <el-button v-if="canReview(row)" size="small" @click="openEdit(row)">编辑</el-button>
+          <el-button size="small" type="danger" @click="remove(row)">删除</el-button>
+        </template>
+      </ResponsiveTable>
       <el-pagination v-if="total > pageSize" background layout="total, prev, pager, next" :pager-count="5"
         :total="total" :current-page="page" :page-size="pageSize" @current-change="load" style="margin-top: 16px" />
     </el-card>
@@ -107,10 +96,21 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../../shared/ResponsiveTable.vue'
 import { ref, reactive } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useLedger } from '../useLedger'
 import { contractApi } from '@/api'
+
+const recordColumns = [
+  { prop: 'title', label: '审核事项', minWidth: 180 },
+  { prop: 'reviewType', label: '类型', width: 110 },
+  { prop: 'submitter', label: '提交人', width: 120 },
+  { prop: 'status', label: '状态', width: 100 },
+  { prop: 'reviewer', label: '审核人', width: 120 },
+  { prop: 'reviewTime', label: '审核时间', width: 160 },
+  { prop: 'actions', label: '操作', width: 200, fixed: 'right' },
+]
 
 const filterType = ref('')
 const filterStatus = ref('')

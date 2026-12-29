@@ -47,20 +47,27 @@ export default defineConfig(({ mode, command }) => {
         },
         workbox: {
           globIgnores: ['**/tesseract-core*.js','**/worker.min-*.js'],
-          navigateFallbackDenylist: [/^\/api(?:\/|$)/],
+          // Fresh HTML on reload, with a precached shell only when offline.
+          navigateFallback: null,
+          directoryIndex: null,
           globPatterns: ['**/*.{js,css,html,jpg,svg,png,ico,woff2}'],
           runtimeCaching: [
             {
               // Never replay authenticated responses across user sessions.
-              urlPattern: ({ url }) => url.pathname.startsWith('/api/'),
+              urlPattern: ({ url }) => /^\/api(?:\/|$)/.test(url.pathname),
               handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: ({ request, sameOrigin }) => sameOrigin && request.mode === 'navigate',
+              handler: 'NetworkOnly',
+              options: { precacheFallback: { fallbackURL: '/index.html' } },
             },
           ],
         },
       }),
     ],
     resolve: {
-      dedupe: ['vue'],
+      dedupe: ['vue', 'element-plus'],
       alias: {
         '@': path.resolve(import.meta.dirname, 'src'),
       },

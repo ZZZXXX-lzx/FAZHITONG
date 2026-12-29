@@ -29,6 +29,26 @@ class Inbox(unittest.TestCase):
         cls.lawyer = setup_lawyer(cls.admin, "agent")
         cls.other = register("USER", "other")
 
+    def test_filter_consultations_before_paging(self):
+        owner = register("USER", "filter")
+        url = "/consultation/my"
+        earlier = call("/consultation", owner, {"title": TAG, "question": "归档咨询", "type": "AI"})
+        for i in range(11):
+            call("/consultation", owner, {"title": f"{TAG}-{i}", "question": "测试材料", "type": "LAWYER"})
+        first = call(url, owner, page=1, size=10)
+        self.assertEqual(first["total"], 12)
+        self.assertNotIn(earlier["id"], [row["id"] for row in first["list"]])
+        for params in ({"type": "AI"}, {"status": 1}, {"type": "AI", "status": 1}):
+            matches = call(url, owner, **params)
+            self.assertEqual(matches["total"], 1)
+            self.assertEqual(matches["list"][0]["id"], earlier["id"])
+        pending = call(url, owner, page=2, size=10, status=0, type="LAWYER")
+        self.assertEqual((pending["total"], len(pending["list"])), (11, 1))
+        self.assertEqual(call(url, owner, type="AI", status=0)["total"], 0)
+        self.assertEqual(call(url, self.other, type="AI", userId=owner["userId"])["total"], 0)
+        call(url, owner, type="INVALID", expected=400)
+        call(url, owner, status=2, expected=400)
+
     def test_consultation_and_atomic_selection(self):
         owner = register("USER", "consult")
         entry = call("/consultation", owner, {"title": TAG, "question": "内部资料", "type": "LAWYER"})
@@ -142,6 +162,19 @@ class Inbox(unittest.TestCase):
                 result = call(history, account, profileId=pid)
                 self.assertEqual([r["revision"] for r in result["list"]], [2, 1])
                 self.assertEqual([r["decision"] for r in result["list"]], [1, -1])
+
+    def test_feedback_paging_in_creation_order(self):
+        user = register("ENTERPRISE", "rapid")
+        feedback = "/user/feedback"
+        ids = [call(feedback, user, {"type": "BUG", "title": f"{TAG}-{i}", "content": "连续提交"})["id"]
+               for i in range(13)]
+        expected = ids[::-1]
+        for account, endpoint in ((user, "/my"), (self.admin, "/list")):
+            found = []
+            for page in (1, 2):
+                rows = call(feedback + endpoint, account, page=page, size=10)["list"]
+                found.extend(row["id"] for row in rows if row["id"] in ids)
+            self.assertEqual(found, expected)
 
     def test_feedback_and_aid(self):
         user = register("USER", "help")

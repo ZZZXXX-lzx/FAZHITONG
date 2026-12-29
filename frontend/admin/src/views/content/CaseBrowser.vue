@@ -10,26 +10,17 @@
   <el-alert v-if="failed" type="error" :closable="false">
     案例加载失败 <el-button link type="primary" @click="load()">重试</el-button>
   </el-alert>
-  <el-table :data="rows" v-loading="loading" row-key="id" empty-text="暂无符合条件的案例">
-    <el-table-column label="案例名称与主题" min-width="230">
-      <template #default="{ row }">{{ titleOf(row) }}</template>
-    </el-table-column>
-    <el-table-column label="法院或发布机关" min-width="145">
-      <template #default="{ row }">{{ row.courtName || publisher(row) }}</template>
-    </el-table-column>
-    <el-table-column prop="caseYear" label="年份" width="80" />
-    <el-table-column label="来源" min-width="120">
-      <template #default="{ row }">
-        <a v-if="linkOf(row)" :href="linkOf(row)" target="_blank" rel="noopener noreferrer">{{ publisher(row) }} ↗</a>
-        <span v-else>{{ row.source }}</span>
-      </template>
-    </el-table-column>
-    <el-table-column label="操作" width="86">
-      <template #default="{ row }">
-        <el-button link type="primary" @click="open(row)">详情</el-button>
-      </template>
-    </el-table-column>
-  </el-table>
+  <ResponsiveTable :data="rows" :loading="loading" row-key="id" empty-text="暂无符合条件的案例" label="案例记录" :columns="recordColumns">
+    <template #title="{ row }">{{ titleOf(row) }}</template>
+    <template #court="{ row }">{{ row.courtName || publisher(row) }}</template>
+    <template #source="{ row }">
+      <a v-if="linkOf(row)" :href="linkOf(row)" target="_blank" rel="noopener noreferrer">{{ publisher(row) }} ↗</a>
+      <span v-else>{{ row.source }}</span>
+    </template>
+    <template #actions="{ row }">
+      <el-button link type="primary" @click="open(row)">详情</el-button>
+    </template>
+  </ResponsiveTable>
   <el-pagination v-if="total" :current-page="page" :page-size="size" :total="total" :pager-count="5"
     layout="total, prev, pager, next" @current-change="load" />
 
@@ -53,11 +44,20 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../shared/ResponsiveTable.vue'
 import LibraryUpdates from './LibraryUpdates.vue'
 import { ref } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 import { caseApi } from '@/api'
 import { usePagedList } from '@/utils/usePagedList'
+
+const recordColumns = [
+  { prop: 'title', label: '案例名称与主题', minWidth: 230 },
+  { prop: 'court', label: '法院或发布机关', minWidth: 145 },
+  { prop: 'caseYear', label: '年份', width: 80 },
+  { prop: 'source', label: '来源', minWidth: 120 },
+  { prop: 'actions', label: '操作', width: 86 },
+]
 
 function linkOf(row) {
   return /^https:\/\/www\.(court|spp)\.gov\.cn\/[\w/]+\.s?html(?:#(?:case|procuratorial)-[a-f0-9]{32})?$/.test(row.source) ? row.source.split('#')[0] : ''

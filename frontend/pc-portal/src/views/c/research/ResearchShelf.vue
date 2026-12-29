@@ -33,7 +33,7 @@
           <el-option label="全部类型" value="ALL" />
           <el-option v-for="(title, code) in sourceTypes" :key="code" :value="code" :label="title" />
         </el-select>
-        <el-input v-model="keyword" clearable placeholder="搜索标题或批注" maxlength="120" @clear="search" />
+        <el-input v-model="keyword" clearable aria-label="搜索标题或批注" placeholder="搜索标题或批注" maxlength="120" @clear="search" />
         <el-button native-type="submit" :icon="Search" aria-label="搜索研究资料" />
       </form>
       <div v-loading="loading" class="results">
@@ -210,5 +210,9 @@ time { margin-left: auto; font-size: 12px; }
   .annotation p { margin-top: 4px; }
   .meta time { margin-left: 0; }
   .meta { gap: 6px; }
+}
+@media (max-width: 375px) {
+  .search { grid-template-columns: minmax(0, 1fr) 42px; gap: 8px; }
+  .search .el-select { grid-column: 1 / -1; }
 }
 </style>

@@ -7,7 +7,11 @@
         <el-button :icon="Refresh" :loading="loading || deadlines?.loading || plans?.loading" @click="refresh">刷新</el-button>
       </div>
     </div>
-    <section class="stats" v-loading="loading">
+    <div v-if="summaryFailed" class="fzt-panel fzt-actions" role="alert">
+      企业统计加载失败
+      <el-button link type="primary" :loading="loading" @click="load">重新加载统计</el-button>
+    </div>
+    <section v-else class="stats" v-loading="loading">
       <router-link v-for="[key, label, to] in stats" :key="key" :to="to">
         <span>{{ label }}</span><strong>{{ summary?.[key] ?? '—' }}</strong>
       </router-link>
@@ -20,7 +24,7 @@
       <section class="fzt-panel">
         <h2>法务管理</h2>
         <div class="tools">
-          <router-link v-for="item in enterpriseServices" :key="item.path" :to="item.path">
+          <router-link v-for="item in tools" :key="item.path" :to="item.path">
             <el-icon :size="24"><component :is="item.icon" /></el-icon>
             <div><strong>{{ item.title }}</strong><p class="fzt-sub">{{ item.desc }}</p></div>
           </router-link>
@@ -62,11 +66,11 @@
 
 <script setup>
 import ProfileReviews from '../../../../../shared/ProfileReviews.vue'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Refresh } from '@element-plus/icons-vue'
 import { useBusinessDay } from '@/composables/useBusinessDay'
-import { enterpriseServices } from '@/config/services'
+import { enterpriseServices, filterServices } from '@/config/services'
 import AgendaWeek from '@/views/agenda/AgendaWeek.vue'
 import { useUserStore } from '@/store/user'
 import { contractApi, userApi } from '@/api'
@@ -74,6 +78,8 @@ import ObligationSummary from '../obligations/ObligationSummary.vue'
 import EnterpriseDeadlines from './EnterpriseDeadlines.vue'
 
 const user = useUserStore()
+const tools = computed(() => filterServices(enterpriseServices, user.userType, user.isLoggedIn, user.permCodes)
+  .filter(item => item.path !== '/enterprise'))
 const week = ref(null), deadlines = ref(null), plans = ref(null)
 const loading = ref(false)
 const saving = ref(false)
@@ -82,6 +88,7 @@ const profile = ref(null)
 const profileFailed = ref(false)
 const form = ref({})
 const summary = ref(null)
+const summaryFailed = ref(false)
 const stats = [
   ['contracts', '合同总数', '/enterprise/contracts'], ['pendingSign', '待签署', '/enterprise/contracts?status=PENDING_SIGN'],
   ['ipTotal', '知识产权', '/enterprise/ip'], ['pending', '待审核事项', '/enterprise/legal-review'],
@@ -99,6 +106,7 @@ async function load() {
   if (loading.value) return
   loading.value = true
   const [stats, data] = await Promise.allSettled([contractApi.summary(), userApi.enterprise(user.userInfo.userId)])
+  summaryFailed.value = stats.status === 'rejected'
   summary.value = stats.value
   profileFailed.value = data.status === 'rejected'
   profile.value = data.value
@@ -152,9 +160,11 @@ h2 { font-size: 19px; }
 }
 @media(max-width: 620px) {
   .workspace { width: calc(100% - 28px); margin-top: 18px; }
-  .stats { grid-template-columns: repeat(3, 1fr); gap: 18px 0; padding: 18px 0; }
-  .stats a { font-size: 13px; }
-  .stats strong { font-size: 25px; }
+  .stats { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px 0; padding: 18px 0; }
+  .stats a { grid-column: span 2; padding: 0 5px; text-align: center; font-size: 13px; }
+  .stats a:nth-child(n + 4) { grid-column: span 3; }
+  .stats a:nth-child(4) { border-left: 0; }
+  .stats strong { font-size: 25px; overflow-wrap: anywhere; }
   .tools { gap: 10px; }
   .tools a { flex-direction: column; align-items: start; padding: 13px; gap: 8px; }
   .tools p { font-size: 12px; }

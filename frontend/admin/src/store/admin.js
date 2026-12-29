@@ -14,16 +14,19 @@ export const useAdminStore = defineStore('admin', () => {
   const token = ref(localStorage.getItem('admin_token') || '')
   const userInfo = ref(readUserInfo())
 
+  const sessionExpired = ref(false)
   const isLoggedIn = computed(() => !!token.value)
 
   function setUser(data) {
+    sessionExpired.value = false
     token.value = data.token
     userInfo.value = { userId: data.userId, nickname: data.nickname, userType: data.userType }
     localStorage.setItem('admin_userInfo', JSON.stringify(userInfo.value))
     localStorage.setItem('admin_token', data.token)
   }
 
-  function logout() {
+  function logout(reason) {
+    sessionExpired.value = reason === 'expired'
     const previousToken = token.value
     token.value = ''
     userInfo.value = {}
@@ -33,5 +36,5 @@ export const useAdminStore = defineStore('admin', () => {
     }
   }
 
-  return { token, userInfo, isLoggedIn, setUser, logout }
+  return { token, userInfo, isLoggedIn, sessionExpired, setUser, logout }
 })

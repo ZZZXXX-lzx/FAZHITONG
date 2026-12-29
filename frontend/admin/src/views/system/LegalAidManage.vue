@@ -12,29 +12,18 @@
       </div>
 
       <el-alert v-if="failed" type="error" :closable="false">加载失败 <el-button link @click="search">重试</el-button></el-alert>
-      <el-table :data="list" stripe v-loading="loading">
-        <el-table-column prop="applicantName" label="申请人" width="120" />
-        <el-table-column prop="phone" label="电话" width="140" />
-        <el-table-column label="案件类型" width="120">
-          <template #default="{ row }">{{ caseTypeLabel(row.caseType) }}</template>
-        </el-table-column>
-        <el-table-column prop="caseDesc" label="案情描述" min-width="200" show-overflow-tooltip />
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="statusColor(row.status)" size="small">
-              {{ statusLabel(row.status) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="时间" width="180">
-          <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="100" fixed="right">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="openAuditDialog(row)">{{ row.status === 0 ? '审核' : '详情' }}</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <ResponsiveTable :data="list" stripe :loading="loading" label="法律援助" :columns="recordColumns">
+        <template #caseType="{ row }">{{ caseTypeLabel(row.caseType) }}</template>
+        <template #status="{ row }">
+          <el-tag :type="statusColor(row.status)" size="small">
+            {{ statusLabel(row.status) }}
+          </el-tag>
+        </template>
+        <template #createdAt="{ row }">{{ formatTime(row.createTime) }}</template>
+        <template #actions="{ row }">
+          <el-button link type="primary" @click="openAuditDialog(row)">{{ row.status === 0 ? '审核' : '详情' }}</el-button>
+        </template>
+      </ResponsiveTable>
 
       <el-pagination
         v-if="total > 0"
@@ -93,11 +82,22 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../shared/ResponsiveTable.vue'
 import { ref, reactive } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { usePagedList } from '@/utils/usePagedList'
 import { legalAidApi } from '@/api'
+
+const recordColumns = [
+  { prop: 'applicantName', label: '申请人', width: 120 },
+  { prop: 'phone', label: '电话', width: 140 },
+  { prop: 'caseType', label: '案件类型', width: 120 },
+  { prop: 'caseDesc', label: '案情描述', minWidth: 200, showOverflowTooltip: true },
+  { prop: 'status', label: '状态', width: 100 },
+  { prop: 'createdAt', label: '时间', width: 180 },
+  { prop: 'actions', label: '操作', width: 100, fixed: 'right' },
+]
 
 const route = useRoute()
 const filterStatus = ref(['0','1','-1'].includes(route.query.status) ? Number(route.query.status) : null)

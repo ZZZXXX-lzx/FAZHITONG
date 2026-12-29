@@ -1,4 +1,6 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { shallowRef } from 'vue'
+import { installPageLoading } from '../../../shared/navigation.js'
+import { createRouter, createWebHistory, loadRouteLocation } from 'vue-router'
 import { useAdminStore } from '@/store/admin'
 
 const routes = [
@@ -26,11 +28,19 @@ const router = createRouter({
 
 router.beforeEach(to => {
   const adminStore = useAdminStore()
-  document.title = to.meta.title ? `${to.meta.title} - 法智通管理后台` : '法智通管理后台'
   if (to.meta.requiresAuth && !adminStore.isLoggedIn) {
     return { path: '/login', query: { redirect: to.fullPath } }
   } else if (to.path === '/login' && adminStore.isLoggedIn) {
     return '/'
+  }
+})
+
+export const pageNotice = shallowRef(null)
+installPageLoading(router, loadRouteLocation, pageNotice)
+
+router.afterEach((to, from, failure) => {
+  if (!failure) {
+    document.title = to.meta.title ? `${to.meta.title} - 法智通管理后台` : '法智通管理后台'
   }
 })
 

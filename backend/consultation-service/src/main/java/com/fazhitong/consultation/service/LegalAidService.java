@@ -47,7 +47,7 @@ public class LegalAidService {
                 new Page<>(pageParam.getPage(), pageParam.getSize()),
                 new LambdaQueryWrapper<LegalAid>()
                         .eq(LegalAid::getUserId, userId)
-                        .orderByDesc(LegalAid::getCreateTime));
+                        .orderByDesc(LegalAid::getCreateTime).orderByDesc(LegalAid::getId));
         page.getRecords().forEach(item -> item.setIdCard(null));
         return PageResult.of(page.getRecords(), page.getTotal(),
                 (int) page.getCurrent(), (int) page.getSize());
@@ -61,7 +61,7 @@ public class LegalAidService {
         if (status != null) {
             wrapper.eq(LegalAid::getStatus, status);
         }
-        wrapper.orderByDesc(LegalAid::getCreateTime);
+        wrapper.orderByDesc(LegalAid::getCreateTime).orderByDesc(LegalAid::getId);
         Page<LegalAid> page = legalAidMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
         page.getRecords().forEach(item -> item.setIdCard(null));

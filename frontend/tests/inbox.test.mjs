@@ -103,3 +103,11 @@ test('案例变动消息只能按有效追踪编号定位', () => {
   assert.equal(detailLink({...item,refId:'-1'}),null)
   assert.equal(inboxState({type:item.type},'USER').type,item.type)
 })
+
+test('feedback notification opens the referenced reply, including older pages', () => {
+  const item = { type: 'BIZ_FEEDBACK', refId: 17 }
+  assert.deepEqual(detailLink(item).to, { path: '/feedback', query: { record: '17' }, hash: '#history' })
+  for (const refId of ['1/2', '0', '01', [1], '9007199254740992']) {
+    assert.equal(detailLink({ ...item, refId }), null)
+  }
+})

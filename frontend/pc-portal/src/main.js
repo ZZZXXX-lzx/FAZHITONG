@@ -20,7 +20,8 @@ app.use(router)
 // 应用启动时同步一次用户可见服务模块权限，反映后台角色权限调整
 import { useUserStore } from '@/store/user'
 const userStore = useUserStore(pinia)
-userStore.loadPerms()
+// When only the token survived, the router restores the account before fetching permissions.
+if (!userStore.isLoggedIn || userStore.profileReady) userStore.loadPerms()
 
 // 应用启动时加载全局系统配置（平台名称、客服电话等），并写入页面标题
 import { useAppStore } from '@/store/app'

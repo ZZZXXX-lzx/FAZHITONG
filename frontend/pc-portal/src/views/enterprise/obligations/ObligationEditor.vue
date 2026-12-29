@@ -42,10 +42,12 @@
           </span>
         </div>
         <div v-if="showing" class="source-panel">
-          <div class="source"><span>在下方选中原文，再点击摘录</span>
-            <el-button link type="primary" @mousedown.prevent @click="extract">摘录选中内容</el-button>
+          <div class="source"><span>选中下方原文后点击摘录，或按 Ctrl / ⌘ + Enter。</span>
+            <el-button ref="quoteButton" link type="primary" @mousedown.prevent @blur="clearQuote"
+              @click="extract">摘录选中内容</el-button>
           </div>
-          <div ref="body" role="region" aria-label="签署版原文" tabindex="0" class="content">{{ source }}</div>
+          <div ref="body" role="region" aria-label="签署版原文" tabindex="0" class="content"
+            @keydown.ctrl.enter.prevent="extract" @keydown.meta.enter.prevent="extract">{{ source }}</div>
         </div>
       </el-form-item>
       <el-form-item label="执行要求">
@@ -66,11 +68,13 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { contractApi, obligationApi } from '@/api'
 import { locateQuote, quoteLines } from '@/utils/contracts'
+import { useClauseSelection } from '@/utils/useClauseSelection'
 import { isFinancial, types, validAmount } from '@/utils/obligations'
 
 const emit = defineEmits(['saved', 'conflict'])
 const visible = ref(false), busy = ref(false), conflict = ref(false), contract = ref({}), item = ref(null)
 const form = ref({}), source = ref(null), body = ref(null), showing = ref(false), reading = ref(false)
+const { quoteButton, selectedQuote, clearQuote } = useClauseSelection(body)
 const version = computed(() => contract.value.revision ? '签署版 V' + contract.value.revision : '历史合同，无正文快照')
 const financial = computed(() => isFinancial(form.value.category))
 const badAmount = computed(() => financial.value && !!form.value.amount && !validAmount(form.value.amount))
@@ -105,12 +109,10 @@ async function toggleSource() {
   finally { if (request === epoch) reading.value = false }
 }
 
-function extract() {
-  const selection = window.getSelection()
-  if (!selection?.rangeCount || !body.value?.contains(selection.getRangeAt(0).commonAncestorContainer) || selection.isCollapsed) {
-    return ElMessage.warning('请在签署版原文中选择条款')
-  }
-  const text = quoteLines(selection.toString().trim())
+function extract(event) {
+  if (!showing.value || event?.repeat) return
+  const text = selectedQuote(event)
+  if (text == null) return ElMessage.warning('请在签署版原文中选择条款')
   if (!text || text.length > 500) return ElMessage.warning('请选择 1 至 500 个字符')
   form.value.clause = text
   if (match.value) showing.value = false

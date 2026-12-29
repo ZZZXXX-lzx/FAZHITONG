@@ -67,7 +67,7 @@ public class FeedbackService {
         }
         LambdaQueryWrapper<Feedback> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Feedback::getUserId, userId)
-                .orderByDesc(Feedback::getCreateTime);
+                .orderByDesc(Feedback::getCreateTime).orderByDesc(Feedback::getId);
         Page<Feedback> page = feedbackMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
@@ -93,7 +93,7 @@ public class FeedbackService {
         if (status != null) {
             wrapper.eq(Feedback::getStatus, status);
         }
-        wrapper.orderByDesc(Feedback::getCreateTime);
+        wrapper.orderByDesc(Feedback::getCreateTime).orderByDesc(Feedback::getId);
         Page<Feedback> page = feedbackMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());

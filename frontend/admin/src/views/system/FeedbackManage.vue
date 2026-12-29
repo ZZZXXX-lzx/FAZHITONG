@@ -17,32 +17,20 @@
       </div>
 
       <el-alert v-if="failed" type="error" :closable="false">加载失败 <el-button link @click="search">重试</el-button></el-alert>
-      <el-table :data="list" stripe v-loading="loading">
-        <el-table-column label="类型" width="100">
-          <template #default="{ row }">
-            <el-tag :type="typeColor(row.type)" size="small">{{ typeLabel(row.type) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="title" label="标题" min-width="160" />
-        <el-table-column prop="content" label="内容" min-width="200" show-overflow-tooltip />
-        <el-table-column prop="contact" label="联系方式" width="140" />
-        <el-table-column label="状态" width="80">
-          <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
-              {{ row.status === 1 ? '已回复' : '待处理' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="reply" label="回复" min-width="160" show-overflow-tooltip />
-        <el-table-column label="时间" width="180">
-          <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="100" fixed="right">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="openReplyDialog(row)">回复</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <ResponsiveTable :data="list" stripe :loading="loading" label="意见反馈" :columns="recordColumns">
+        <template #type="{ row }">
+          <el-tag :type="typeColor(row.type)" size="small">{{ typeLabel(row.type) }}</el-tag>
+        </template>
+        <template #status="{ row }">
+          <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
+            {{ row.status === 1 ? '已回复' : '待处理' }}
+          </el-tag>
+        </template>
+        <template #createdAt="{ row }">{{ formatTime(row.createTime) }}</template>
+        <template #actions="{ row }">
+          <el-button link type="primary" @click="openReplyDialog(row)">回复</el-button>
+        </template>
+      </ResponsiveTable>
 
       <el-pagination
         v-if="total > 0"
@@ -56,24 +44,29 @@
       />
     </el-card>
 
-    <el-dialog v-model="replyDialogVisible" title="回复反馈" width="600px">
+    <el-dialog v-model="replyDialogVisible" title="回复反馈" width="600px" :close-on-click-modal="false"
+      :close-on-press-escape="!submitting" :show-close="!submitting">
       <template v-if="currentFeedback">
         <div style="margin-bottom: 16px">
           <p><strong>标题：</strong>{{ currentFeedback.title }}</p>
           <p><strong>类型：</strong>{{ typeLabel(currentFeedback.type) }}</p>
           <p><strong>内容：</strong></p>
-          <div style="background: #f5f7fa; padding: 12px; border-radius: 6px; white-space: pre-wrap">{{ currentFeedback.content }}</div>
+          <div class="original" tabindex="0" aria-label="原反馈内容">{{ currentFeedback.content }}</div>
         </div>
         <el-divider />
         <el-input
           v-model="replyContent"
           type="textarea"
           :rows="4"
+          aria-label="回复内容"
+          :disabled="submitting"
+          maxlength="15000"
+          show-word-limit
           placeholder="请输入回复内容"
         />
       </template>
       <template #footer>
-        <el-button @click="replyDialogVisible = false">取消</el-button>
+        <el-button :disabled="submitting" @click="replyDialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="handleReply">确认回复</el-button>
       </template>
     </el-dialog>
@@ -81,11 +74,23 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../shared/ResponsiveTable.vue'
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
 import { usePagedList } from '@/utils/usePagedList'
 import { feedbackApi } from '@/api'
+
+const recordColumns = [
+  { prop: 'type', label: '类型', width: 100 },
+  { prop: 'title', label: '标题', minWidth: 160 },
+  { prop: 'content', label: '内容', minWidth: 200, showOverflowTooltip: true },
+  { prop: 'contact', label: '联系方式', width: 140 },
+  { prop: 'status', label: '状态', width: 80 },
+  { prop: 'reply', label: '回复', minWidth: 160, showOverflowTooltip: true },
+  { prop: 'createdAt', label: '时间', width: 180 },
+  { prop: 'actions', label: '操作', width: 100, fixed: 'right' },
+]
 
 const route = useRoute()
 const filterType = ref('')
@@ -121,21 +126,20 @@ function openReplyDialog(row) {
 }
 
 async function handleReply() {
-  if (submitting.value) return
-  if (!replyContent.value.trim()) {
+  if (submitting.value || !currentFeedback.value) return
+  const reply = replyContent.value.trim()
+  if (!reply) {
     ElMessage.warning('请输入回复内容')
     return
   }
   submitting.value = true
   try {
-    await feedbackApi.reply(currentFeedback.value.id, replyContent.value.trim())
+    await feedbackApi.reply(currentFeedback.value.id, reply)
     ElMessage.success('回复成功')
-    currentFeedback.value.status = 1
-    currentFeedback.value.reply = replyContent.value.trim()
     replyDialogVisible.value = false
     await onPageChange()
   } catch {
-    ElMessage.error('回复失败')
+    // Keep the reply open for retry. The request interceptor displays the error.
   } finally {
     submitting.value = false
   }
@@ -150,4 +154,13 @@ function formatTime(time) {
 </script>
 
 <style scoped>
+.original {
+  max-height: min(28vh, 240px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding: 12px;
+  border-radius: 6px;
+  background: #f5f7fa;
+}
 </style>

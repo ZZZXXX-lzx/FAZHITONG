@@ -47,7 +47,7 @@ public class KnowledgeController {
      */
     @Access(Access.Level.PUBLIC)
     @GetMapping("/articles/{id}")
-    public ApiResult<KnowledgeArticle> article(@PathVariable Long id) {
+    public ApiResult<KnowledgeService.ArticleDetail> article(@PathVariable Long id) {
         return ApiResult.success(knowledgeService.getArticle(id));
     }
 

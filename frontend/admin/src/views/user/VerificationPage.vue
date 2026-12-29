@@ -10,18 +10,12 @@
         <el-radio-button v-for="(name, value) in statuses" :key="value" :value="String(value)">{{ name }}</el-radio-button>
       </el-radio-group>
       <el-alert v-if="failed" title="资料加载失败，请刷新后重试" type="error" :closable="false" />
-      <el-table :data="rows" v-loading="loading" empty-text="暂无符合条件的申请" row-key="id">
-        <el-table-column prop="userId" label="账号 ID" width="90" />
-        <el-table-column v-for="[key, label, width] in fields.slice(0,3)" :key="key" :prop="key" :label="label" :min-width="width" show-overflow-tooltip />
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }"><el-tag :type="colors[row.status] || 'info'">{{ statuses[row.status] || '未知' }}</el-tag></template>
-        </el-table-column>
-        <el-table-column label="操作" width="112">
-          <template #default="{ row }">
-            <el-button type="primary" link @click="open(row)">{{ row.status === 0 ? '核对并审核' : '查看详情' }}</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <ResponsiveTable :data="rows" :loading="loading" empty-text="暂无符合条件的申请" row-key="id" label="资质审核" :columns="recordColumns">
+        <template #status="{ row }"><el-tag :type="colors[row.status] || 'info'">{{ statuses[row.status] || '未知' }}</el-tag></template>
+        <template #actions="{ row }">
+          <el-button type="primary" link @click="open(row)">{{ row.status === 0 ? '核对并审核' : '查看详情' }}</el-button>
+        </template>
+      </ResponsiveTable>
       <el-pagination v-if="total > size" :current-page="page" :page-size="size" :total="total" layout="total, prev, pager, next" :pager-count="5" @current-change="load" />
     </section>
     <el-dialog v-model="dialog" :title="kind + '资料核对'" width="610px" :close-on-click-modal="false">
@@ -53,6 +47,7 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../shared/ResponsiveTable.vue'
 import { ref } from 'vue'
 import ProfileReviews from '../../../../shared/ProfileReviews.vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -72,6 +67,13 @@ const fields = props.enterprise ? [
   ['lawFirm', '所属律所', 200], ['practiceCertNo', '执业证号', 170], ['specialty', '专业领域', 160],
   ['yearsExp', '执业年限'], ['description', '个人简介'],
 ]
+const recordColumns = [
+  { prop: 'userId', label: '账号 ID', width: 90 },
+  ...fields.slice(0, 3).map(([prop, label, minWidth]) => ({ prop, label, minWidth })),
+  { prop: 'status', label: '状态', width: 100 },
+  { prop: 'actions', label: '操作', width: 112 },
+]
+
 const statuses = { 0: '待审核', 1: '已通过', '-1': '已驳回' }
 const colors = { 0: 'warning', 1: 'success', '-1': 'danger' }
 const filter = ref(Object.hasOwn(statuses, route.query.status) ? String(route.query.status) : '')

@@ -41,9 +41,18 @@ request.interceptors.response.use(
       if (!store.token || authorization !== `Bearer ${store.token}` || localStorage.getItem('token') !== store.token) {
         return Promise.reject(error)
       }
-      store.logout()
-      ElMessage.error('登录已过期，请重新登录')
-      if (router.currentRoute.value.path !== '/login') router.replace('/login')
+      store.logout('expired')
+      // During profile recovery the route guard knows the pending URL, including its query.
+      if (error.config?.restoreSession) return Promise.reject(error)
+      // Permissions may expire before the first lazy page has finished loading.
+      const current = router.currentRoute.value
+      const { path, fullPath } = current.matched?.length === 0
+        ? router.resolve(router.options.history.location)
+        : current
+      if (path !== '/login' && path !== '/register') {
+        const redirect = fullPath && fullPath !== '/' ? { redirect: fullPath } : undefined
+        router.replace(redirect ? { path: '/login', query: redirect } : '/login')
+      }
     } else if (!error.config?.quiet) {
       ElMessage.error(error.response?.data?.msg || error.message || '网络错误')
     }

@@ -3,7 +3,8 @@
     <section>
       <img src="/favicon.svg" alt="" width="52" height="52" />
       <h1>法智通管理后台</h1>
-      <p>使用管理员账号登录</p>
+      <p v-if="account.sessionExpired" role="alert">登录已过期，请重新登录</p>
+      <p v-else>使用管理员账号登录</p>
       <el-form ref="formRef" label-position="top" :model="form" :rules="rules" size="large" hide-required-asterisk @submit.prevent="submit">
         <el-form-item label="账号" prop="account">
           <el-input v-model.trim="form.account" placeholder="请输入管理员账号" name="account" autocomplete="username" :prefix-icon="User" />
@@ -35,9 +36,10 @@ const form = reactive({ account: '', password: '' })
 const rules = { account: [{ required: true, message: '请输入账号' }], password: [{ required: true, message: '请输入密码' }] }
 
 async function submit() {
-  if (loading.value || !await formRef.value.validate().catch(() => false)) return
+  if (loading.value) return
   loading.value = true
   try {
+    if (!await formRef.value.validate().catch(() => false)) return
     const data = await request.post('/auth/login', { ...form })
     if (data.userType !== 'ADMIN') return ElMessage.error('此账号没有管理权限')
     account.setUser(data)

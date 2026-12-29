@@ -5,7 +5,7 @@ import vm from 'node:vm'
 
 // Run production store/interceptor modules with isolated browser and dependency
 // boundaries. No server, installed npm packages, or real credentials are needed.
-async function harness(app, initial = {}, perms = async () => []) {
+async function harness(app, initial = {}, perms = async () => [], current = async () => null) {
   const admin = app === 'admin'
   const storeName = admin ? 'admin' : 'user'
   const storage = new Map(Object.entries(initial))
@@ -44,7 +44,7 @@ async function harness(app, initial = {}, perms = async () => []) {
   const mocks = {
     vue: { ref, computed },
     pinia: { defineStore },
-    '@/api': { userApi: { perms } },
+    '@/api': { userApi: { perms, current } },
     '@/router': { default: router },
     'element-plus': { ElMessage: { error: msg => messages.push(msg) } },
     axios: { default: { create: () => client, isCancel: error => !!error.__CANCEL__ } },
@@ -112,7 +112,13 @@ for (const app of ['admin', 'pc-portal']) {
     assert.equal(h.storage.has(infoKey), false)
     if (app === 'pc-portal') assert.equal(h.storage.has('permCodes'), false)
     assert.deepEqual(h.redirects, ['/login'])
-    assert.equal(h.messages.length, 1)
+    // The login view presents a persistent notice once, without a transient overlay.
+    assert.equal(h.store.sessionExpired, true)
+    assert.deepEqual(h.messages, [])
+    h.store.setUser({ token: 'new', userId: 2, userType: 'USER' })
+    assert.equal(h.store.sessionExpired, false)
+    h.store.logout()
+    assert.equal(h.store.sessionExpired, false)
   })
 
   test(`${app}: a previous session's 401 cannot log out a new account`, async () => {
@@ -242,4 +248,54 @@ test('an admin approval opened before a tab switch cannot use the new administra
   assert.equal(h.storage.get('admin_token'), 'new')
   assert.equal(h.storage.get('admin_userInfo'), '{"userId":33}')
   assert.deepEqual(h.redirects, [])
+})
+
+test('missing profile recovery shares a request, persists only display fields and leaves the token intact', async () => {
+  const result = deferred()
+  let calls = 0
+  const h = await harness('pc-portal', { token: 'valid', userInfo: '{}' }, undefined,
+    () => { calls++; return result.promise })
+  const first = h.store.restoreProfile(), second = h.store.restoreProfile()
+  assert.equal(calls, 1)
+  const display = { userId: 15, nickname: '演示', userType: 'ENTERPRISE' }
+  result.resolve({ ...display, ignored: true })
+  assert.deepEqual(await Promise.all([first, second]), [true, true])
+  assert.equal(await h.store.restoreProfile(), true)
+  assert.equal(h.store.profileReady, true)
+  assert.equal(h.storage.get('token'), 'valid')
+  assert.deepEqual(JSON.parse(h.storage.get('userInfo')), display)
+  assert.equal(calls, 1)
+})
+
+test('late profile replies cannot restore a logged-out profile or overwrite a changed account', async () => {
+  for (const action of ['logout', 'login', 'switch-tab']) {
+    const result = deferred()
+    const h = await harness('pc-portal', { token: 'old' }, undefined, () => result.promise)
+    const pending = h.store.restoreProfile()
+    if (action === 'logout') h.store.logout()
+    if (action === 'login') h.store.setUser({ token: 'new', userId: 80, userType: 'USER' })
+    if (action === 'switch-tab') h.storage.set('token', 'new')
+    result.resolve({ userId: 20, userType: 'ENTERPRISE' })
+    assert.equal(await pending, false)
+    assert.notEqual(h.store.userInfo.userId, 20)
+    assert.equal(h.storage.get('token'), action === 'logout' ? undefined : 'new')
+    assert.equal(h.storage.has('userInfo'), action === 'login')
+  }
+})
+
+test('network interruption and invalid account data leave profile recovery retryable', async () => {
+  const profiles = [null, { userId: -1, userType: 'USER' }, { userId: 2, userType: 'OTHER' },
+    { userId: 2, userType: 'LAWYER' }]
+  const h = await harness('pc-portal', { token: 'ok' }, undefined, async () => {
+    const next = profiles.shift()
+    if (!next) throw Error('offline')
+    return next
+  })
+  for (let n = 0; n < 3; n++) {
+    assert.equal(await h.store.restoreProfile(), false)
+    assert.equal(h.store.profileReady, false)
+    assert.equal(h.storage.get('token'), 'ok')
+  }
+  assert.equal(await h.store.restoreProfile(), true)
+  assert.equal(h.store.profileReady, true)
 })

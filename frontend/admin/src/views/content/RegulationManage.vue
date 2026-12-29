@@ -31,40 +31,28 @@
         <el-button link type="primary" @click="fetchList">重新加载</el-button>
       </el-alert>
 
-      <el-table :data="list" stripe v-loading="loading" :empty-text="failed ? '暂时无法显示法规' : '暂无匹配法规'">
-        <el-table-column label="法规名称与制定机关" min-width="235">
-          <template #default="{ row }">
-            <strong>{{ row.title }}</strong>
-            <p class="fzt-sub">{{ row.issuingAuthority?.trim() || '制定机关未填' }}</p>
-          </template>
-        </el-table-column>
-        <el-table-column label="法规类型" width="112">
-          <template #default="{ row }">
-            <el-tag size="small" :type="typeTag(row.lawType)">{{ row.lawType || '类型未标注' }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="发布日期" width="118">
-          <template #default="{ row }">{{ row.publishDate || '—' }}</template>
-        </el-table-column>
-        <el-table-column label="原文链接" min-width="132">
-          <template #default="{ row }">
-            <a v-if="row.link" :href="row.link.href" :title="row.link.href" class="source-link" target="_blank" rel="noopener noreferrer">{{ row.link.host }} ↗</a>
-            <span v-else class="missing">{{ row.sourceUrl?.trim() ? '需检查链接' : '未录入' }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="效力状态" width="106">
-          <template #default="{ row }">
-            <el-tag size="small" :type="row.status === '现行有效' ? 'success' : 'info'">{{ row.status?.trim() || '未标注' }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="207" fixed="right">
-          <template #default="{ row }">
-            <el-button link type="success" @click="openArticles(row)">条文({{ row.articleCount || 0 }})</el-button>
-            <el-button link type="primary" @click="openRegDialog(row)">编辑</el-button>
-            <el-button link type="danger" @click="deleteReg(row)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <ResponsiveTable :data="list" stripe :loading="loading" :empty-text="failed ? '暂时无法显示法规' : '暂无匹配法规'" label="法规记录" :columns="recordColumns">
+        <template #title="{ row }">
+          <strong>{{ row.title }}</strong>
+          <p class="fzt-sub">{{ row.issuingAuthority?.trim() || '制定机关未填' }}</p>
+        </template>
+        <template #lawType="{ row }">
+          <el-tag size="small" :type="typeTag(row.lawType)">{{ row.lawType || '类型未标注' }}</el-tag>
+        </template>
+        <template #publishDate="{ row }">{{ row.publishDate || '—' }}</template>
+        <template #source="{ row }">
+          <a v-if="row.link" :href="row.link.href" :title="row.link.href" class="source-link" target="_blank" rel="noopener noreferrer">{{ row.link.host }} ↗</a>
+          <span v-else class="missing">{{ row.sourceUrl?.trim() ? '需检查链接' : '未录入' }}</span>
+        </template>
+        <template #status="{ row }">
+          <el-tag size="small" :type="row.status === '现行有效' ? 'success' : 'info'">{{ row.status?.trim() || '未标注' }}</el-tag>
+        </template>
+        <template #actions="{ row }">
+          <el-button link type="success" @click="openArticles(row)">条文({{ row.articleCount || 0 }})</el-button>
+          <el-button link type="primary" @click="openRegDialog(row)">编辑</el-button>
+          <el-button link type="danger" @click="deleteReg(row)">删除</el-button>
+        </template>
+      </ResponsiveTable>
 
       <el-pagination
         v-if="total > 0"
@@ -211,11 +199,21 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../shared/ResponsiveTable.vue'
 import LibraryUpdates from './LibraryUpdates.vue'
 import { UploadFilled } from '@element-plus/icons-vue'
 import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { regulationApi } from '@/api'
+
+const recordColumns = [
+  { prop: 'title', label: '法规名称与制定机关', minWidth: 235 },
+  { prop: 'lawType', label: '法规类型', width: 112 },
+  { prop: 'publishDate', label: '发布日期', width: 118 },
+  { prop: 'source', label: '原文链接', minWidth: 132 },
+  { prop: 'status', label: '效力状态', width: 106 },
+  { prop: 'actions', label: '操作', width: 207, fixed: 'right' },
+]
 
 const lawTypes = ['法律', '行政法规', '司法解释', '部门规章', '地方性法规', '国际条约']
 

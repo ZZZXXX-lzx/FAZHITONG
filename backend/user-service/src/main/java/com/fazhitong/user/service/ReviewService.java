@@ -81,7 +81,7 @@ public class ReviewService {
         wrapper.eq(Review::getTargetType, targetType)
                 .eq(Review::getTargetId, targetId)
                 .eq(Review::getStatus, 1)
-                .orderByDesc(Review::getCreateTime);
+                .orderByDesc(Review::getCreateTime).orderByDesc(Review::getId);
         Page<Review> page = reviewMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
@@ -99,7 +99,7 @@ public class ReviewService {
         }
         LambdaQueryWrapper<Review> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Review::getUserId, userId)
-                .orderByDesc(Review::getCreateTime);
+                .orderByDesc(Review::getCreateTime).orderByDesc(Review::getId);
         Page<Review> page = reviewMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());

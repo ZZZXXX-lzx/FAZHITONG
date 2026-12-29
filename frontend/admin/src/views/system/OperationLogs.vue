@@ -33,24 +33,14 @@
       <el-alert v-if="failed" type="error" :closable="false">
         日志查询失败 <el-button link type="primary" @click="fetchData(page)">重试</el-button>
       </el-alert>
-      <el-table v-else :data="logs" stripe v-loading="loading" empty-text="暂无符合条件的操作日志">
-        <el-table-column label="时间" width="174">
-          <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
-        </el-table-column>
-        <el-table-column prop="username" label="操作人" min-width="105">
-          <template #default="{ row }">{{ row.username || '—' }}</template>
-        </el-table-column>
-        <el-table-column prop="actionType" label="操作类型" width="104" />
-        <el-table-column prop="action" label="操作内容" min-width="210" />
-        <el-table-column prop="ip" label="IP 地址" width="147">
-          <template #default="{ row }">{{ row.ip || '—' }}</template>
-        </el-table-column>
-        <el-table-column prop="result" label="结果" width="76">
-          <template #default="{ row }">
-            <el-tag :type="row.result === '成功' ? 'success' : 'danger'" size="small">{{ row.result || '—' }}</el-tag>
-          </template>
-        </el-table-column>
-      </el-table>
+      <ResponsiveTable v-else :data="logs" stripe :loading="loading" empty-text="暂无符合条件的操作日志" label="操作日志" :columns="recordColumns">
+        <template #createdAt="{ row }">{{ formatTime(row.createTime) }}</template>
+        <template #username="{ row }">{{ row.username || '—' }}</template>
+        <template #ip="{ row }">{{ row.ip || '—' }}</template>
+        <template #result="{ row }">
+          <el-tag :type="row.result === '成功' ? 'success' : 'danger'" size="small">{{ row.result || '—' }}</el-tag>
+        </template>
+      </ResponsiveTable>
       <el-pagination v-if="total" background layout="total, prev, pager, next" :pager-count="5"
         :total="total" :page-size="pageSize" :current-page="page" @current-change="fetchData" />
     </section>
@@ -58,10 +48,20 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../shared/ResponsiveTable.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Download } from '@element-plus/icons-vue'
 import { operationLogApi } from '@/api'
+
+const recordColumns = [
+  { prop: 'createdAt', label: '时间', width: 174 },
+  { prop: 'username', label: '操作人', minWidth: 105 },
+  { prop: 'actionType', label: '操作类型', width: 104 },
+  { prop: 'action', label: '操作内容', minWidth: 210 },
+  { prop: 'ip', label: 'IP 地址', width: 147 },
+  { prop: 'result', label: '结果', width: 76 },
+]
 
 const keyword = ref(''), type = ref(''), result = ref(''), start = ref(''), end = ref('')
 const types = ref({}), logs = ref([]), applied = ref({})

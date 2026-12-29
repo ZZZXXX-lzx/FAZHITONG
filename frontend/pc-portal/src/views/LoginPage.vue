@@ -8,7 +8,9 @@
       <section>
         <router-link to="/" class="back"><el-icon><ArrowLeft /></el-icon> 返回首页</router-link>
         <h1>{{ register ? '创建账号' : '欢迎回来' }}</h1>
-        <p>{{ register ? '选择与你相符的身份，开启专属服务' : '登录' + app.brandName + '，继续处理法律事务' }}</p>
+        <p v-if="!register && user.sessionExpired" role="alert">登录已过期，请重新登录</p>
+        <p v-else-if="!register && afterLogin(route.query.redirect, '')" role="status">请先登录，随后会自动返回原页面。</p>
+        <p v-else>{{ register ? '选择与你相符的身份，开启专属服务' : '登录' + app.brandName + '，继续处理法律事务' }}</p>
         <el-form ref="formRef" :model="form" :rules="rules" label-position="top" size="large"
           @submit.prevent="submit" :hide-required-asterisk="true">
           <el-form-item v-if="register" label="身份" prop="userType">
@@ -70,17 +72,20 @@ const rules = {
 }
 
 async function submit() {
-  if (loading.value || !await formRef.value.validate().catch(() => false)) return
+  if (loading.value) return
   loading.value = true
   try {
+    if (!await formRef.value.validate().catch(() => false)) return
     const { account, password, nickname, phone, userType } = form
     const data = props.register
       ? await authApi.register({ account, password, nickname, phone: phone || undefined, userType })
       : await authApi.login({ account, password })
     user.setUser(data)
-    ElMessage.success(props.register ? '注册成功' : '登录成功')
     const home = { ENTERPRISE: '/enterprise', LAWYER: props.register ? '/lawyer/profile' : '/lawyer' }
+    const message = props.register ? '注册成功' : '登录成功'
     await router.replace(afterLogin(route.query.redirect, home[data.userType] || '/'))
+    // Mount the toast after navigation so WebKit measures it on the destination page.
+    if (user.token === data.token) ElMessage.success(message)
   } catch { /* API errors are displayed by the shared interceptor. */ }
   finally { loading.value = false }
 }

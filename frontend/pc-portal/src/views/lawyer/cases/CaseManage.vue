@@ -40,39 +40,30 @@
       </div>
       <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
       <el-button v-if="loadError" text type="primary" @click="load()">重试加载</el-button>
-      <el-table :data="cases" stripe v-loading="loading" :empty-text="loadError ? '暂时无法加载案件' : '暂无符合条件的案件'">
-        <el-table-column prop="caseName" min-width="195" label="案件名称">
-          <template #default="{ row }">
-            <router-link class="case-open" :to="{ name: 'CaseWorkspace', params: { id: row.id }, query: searchQuery(appliedFilters, page, searchFields) }">
-              <strong>{{ row.caseName }}</strong>
-              <span>进入案件 · #{{ row.id }} ›</span>
-            </router-link>
-          </template>
-        </el-table-column>
-        <el-table-column label="当事人" min-width="185">
-          <template #default="{ row }">
-            <span>{{ row.clientName || '未填写' }}</span>
-            <button v-if="row.clientId && row.linkedClientName" type="button" class="linked-client"
-              @click="filterByClient(row.clientId)">
-              关联客户 #{{ row.clientId }}{{ row.clientName !== row.linkedClientName ? ' · 现名 ' + row.linkedClientName : '' }}
-            </button>
-          </template>
-        </el-table-column>
-        <el-table-column prop="caseType" label="案由" width="160" />
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="statusTag(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="215">
-          <template #default="{ row }">
-            <el-button size="small" :disabled="saving || busyIds.includes(row.id)" @click="openEdit(row)">编辑</el-button>
-            <el-button v-if="row.status === 'IN_PROGRESS'" size="small" type="success" :loading="busyIds.includes(row.id)" @click="transition(row, 'CLOSE')">结案</el-button>
-            <el-button v-if="row.status === 'CLOSED'" size="small" :loading="busyIds.includes(row.id)" @click="transition(row, 'ARCHIVE')">归档</el-button>
-            <el-button v-if="row.status === 'ARCHIVED'" size="small" type="primary" :loading="busyIds.includes(row.id)" @click="transition(row, 'REOPEN')">重新承办</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <ResponsiveTable :data="cases" stripe :loading="loading" :empty-text="loadError ? '暂时无法加载案件' : '暂无符合条件的案件'" label="案件管理" :columns="recordColumns">
+        <template #caseName="{ row }">
+          <router-link class="case-open" :to="{ name: 'CaseWorkspace', params: { id: row.id }, query: searchQuery(appliedFilters, page, searchFields) }">
+            <strong>{{ row.caseName }}</strong>
+            <span>进入案件 · #{{ row.id }} ›</span>
+          </router-link>
+        </template>
+        <template #clientName="{ row }">
+          <span>{{ row.clientName || '未填写' }}</span>
+          <button v-if="row.clientId && row.linkedClientName" type="button" class="linked-client"
+            @click="filterByClient(row.clientId)">
+            关联客户 #{{ row.clientId }}{{ row.clientName !== row.linkedClientName ? ' · 现名 ' + row.linkedClientName : '' }}
+          </button>
+        </template>
+        <template #status="{ row }">
+          <el-tag :type="statusTag(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
+        </template>
+        <template #actions="{ row }">
+          <el-button size="small" :disabled="saving || busyIds.includes(row.id)" @click="openEdit(row)">编辑</el-button>
+          <el-button v-if="row.status === 'IN_PROGRESS'" size="small" type="success" :loading="busyIds.includes(row.id)" @click="transition(row, 'CLOSE')">结案</el-button>
+          <el-button v-if="row.status === 'CLOSED'" size="small" :loading="busyIds.includes(row.id)" @click="transition(row, 'ARCHIVE')">归档</el-button>
+          <el-button v-if="row.status === 'ARCHIVED'" size="small" type="primary" :loading="busyIds.includes(row.id)" @click="transition(row, 'REOPEN')">重新承办</el-button>
+        </template>
+      </ResponsiveTable>
       <el-pagination v-if="total > 0" background layout="prev, pager, next, total" :total="total" :page-size="20" :current-page="page" @current-change="changePage" style="margin-top:16px;justify-content:center;flex-wrap:wrap" />
     </el-card>
 
@@ -108,12 +99,21 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../../shared/ResponsiveTable.vue'
 import { ref, reactive, computed, onMounted, watch, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { consultationApi } from '@/api'
 import { useUserStore } from '@/store/user'
 import { readSearchState, searchQuery } from '@/utils/searchQuery'
+
+const recordColumns = [
+  { prop: 'caseName', label: '案件名称', minWidth: 195 },
+  { prop: 'clientName', label: '当事人', minWidth: 185 },
+  { prop: 'caseType', label: '案由', width: 160 },
+  { prop: 'status', label: '状态', width: 100 },
+  { prop: 'actions', label: '操作', width: 215 },
+]
 
 const userStore = useUserStore()
 const route = useRoute()

@@ -114,11 +114,19 @@ public class ConsultationService {
         return result;
     }
 
-    public PageResult<Consultation> listByUser(Long userId, PageParam pageParam) {
+    public PageResult<Consultation> listByUser(Long userId, String type, Integer status, PageParam pageParam) {
+        if (type != null && !Set.of("AI", "LAWYER").contains(type)) {
+            throw new BusinessException("咨询类型不正确");
+        }
+        if (status != null && status != 0 && status != 1) {
+            throw new BusinessException("咨询状态不正确");
+        }
         Page<Consultation> page = consultationMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()),
                 new LambdaQueryWrapper<Consultation>()
                         .eq(Consultation::getUserId, userId)
+                        .eq(type != null, Consultation::getConsultationType, type)
+                        .eq(status != null, Consultation::getStatus, status)
                         .orderByDesc(Consultation::getCreateTime).orderByDesc(Consultation::getId));
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
     }

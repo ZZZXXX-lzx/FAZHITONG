@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { test, expect, button, checkWidth, day, register, snapshot } from '../fixtures.js'
+import { test, interceptTest, expect, button, checkWidth, day, register, snapshot } from '../fixtures.js'
 import { portal } from '../playwright.config.js'
 
 const board = '/studio?tab=board'
@@ -164,7 +164,7 @@ test('三方分派两项任务，逐条退回、答复、确认，按案件核�
   }
 })
 
-test('移动端批次成功后响应中断，原批次重试不重复创建，作废工时保留历史', async ({ page }) => {
+interceptTest('移动端批次成功后响应中断，原批次重试不重复创建，作废工时保留历史', async ({ page }) => {
   await page.setViewportSize(mobile)
   await join(page)
   await page.goto(board)

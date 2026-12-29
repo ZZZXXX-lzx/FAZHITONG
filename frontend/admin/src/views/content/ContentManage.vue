@@ -19,26 +19,19 @@
           <el-alert v-if="failed" type="error" :closable="false">
             模板加载失败 <el-button link type="primary" @click="load()">重试</el-button>
           </el-alert>
-          <el-table :data="rows" row-key="id" v-loading="loading" empty-text="暂无符合条件的模板">
-            <el-table-column prop="name" label="模板名称" min-width="200" />
-            <el-table-column label="分类" min-width="124">
-              <template #default="{ row }">{{ row.category || row.type }}</template>
-            </el-table-column>
-            <el-table-column label="状态" width="90">
-              <template #default="{ row }">
-                <el-tag :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '已上架' : '已下架' }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="操作" width="166">
-              <template #default="{ row }">
-                <el-button link type="primary" @click="preview(row)">查看</el-button>
-                <el-button link type="primary" :disabled="saving" @click="edit(row)">编辑</el-button>
-                <el-button link :type="row.status === 1 ? 'warning' : 'primary'" :disabled="saving" @click="toggle(row)">
-                  {{ row.status === 1 ? '下架' : '上架' }}
-                </el-button>
-              </template>
-            </el-table-column>
-          </el-table>
+          <ResponsiveTable :data="rows" row-key="id" :loading="loading" empty-text="暂无符合条件的模板" label="文书模板" :columns="recordColumns">
+            <template #category="{ row }">{{ row.category || row.type }}</template>
+            <template #status="{ row }">
+              <el-tag :type="row.status === 1 ? 'success' : 'info'">{{ row.status === 1 ? '已上架' : '已下架' }}</el-tag>
+            </template>
+            <template #actions="{ row }">
+              <el-button link type="primary" @click="preview(row)">查看</el-button>
+              <el-button link type="primary" :disabled="saving" @click="edit(row)">编辑</el-button>
+              <el-button link :type="row.status === 1 ? 'warning' : 'primary'" :disabled="saving" @click="toggle(row)">
+                {{ row.status === 1 ? '下架' : '上架' }}
+              </el-button>
+            </template>
+          </ResponsiveTable>
           <el-pagination v-if="total" :current-page="page" :page-size="size" :total="total" :pager-count="5"
             layout="total, prev, pager, next" @current-change="load" />
         </el-tab-pane>
@@ -93,6 +86,7 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../shared/ResponsiveTable.vue'
 import { computed, ref, onMounted } from 'vue'
 import { Plus, Search } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -100,6 +94,13 @@ import { documentApi } from '@/api'
 import { usePagedList } from '@/utils/usePagedList'
 import CaseBrowser from './CaseBrowser.vue'
 import ConsultationList from './ConsultationList.vue'
+
+const recordColumns = [
+  { prop: 'name', label: '模板名称', minWidth: 200 },
+  { prop: 'category', label: '分类', minWidth: 124 },
+  { prop: 'status', label: '状态', width: 90 },
+  { prop: 'actions', label: '操作', width: 166 },
+]
 
 const activeTab = ref('templates')
 const keyword = ref('')

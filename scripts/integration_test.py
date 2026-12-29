@@ -105,6 +105,15 @@ class Platform(unittest.TestCase):
         call("/user", self.admin, {"id": extra["userId"], "status": 0}, method="PUT")
         call("/user/role/perms", extra, expected=401)
 
+    def test_current_account_for_session_recovery(self):
+        call("/user/me", expected=401)
+        for account in (self.user, self.org, self.lawyer, self.admin):
+            # The endpoint uses only the authenticated identity, even when a userId is supplied.
+            current = call("/user/me", account, userId=self.other["userId"])
+            self.assertEqual(current["userId"], account["userId"])
+            self.assertEqual(current["userType"], account["userType"])
+            self.assertEqual(set(current), {"userId", "userType", "nickname"})
+
     def test_public_settings(self):
         path = "/user/system-config"
         original = call(path)
@@ -132,6 +141,35 @@ class Platform(unittest.TestCase):
         self.assertEqual(approved["status"], 1)
         call(url, self.admin, method="POST", status=-1, expected=409)
         self.assertTrue(call("/user/operation-log/list", self.admin, keyword="企业资料 #"+str(info["id"]))["total"])
+
+    def test_knowledge_navigation_across_pages(self):
+        base = "/case/knowledge/articles"
+        category = call("/case/knowledge/categories")[0]["id"]
+        # Preserve other fixtures in the shared disposable database.
+        added = []
+        try:
+            for i in range(55):
+                article = call(base, self.admin, {
+                    "categoryId": category, "title": f"{TAG} article {i}", "content": "测试正文",
+                    "isTop": int(i in (3, 20)), "status": int(i != 1)
+                })
+                added.append(article["id"])
+            live = call(base, categoryId=category, page=1, size=100)["list"]
+            self.assertNotIn(added[1], [a["id"] for a in live])
+            call(f"{base}/{added[1]}", expected=404)
+            for pos in (0, 1, 49, 50, 51, len(live) - 1):
+                row = live[pos]
+                detail = call(f"{base}/{row['id']}")
+                self.assertEqual(detail["id"], row["id"])
+                self.assertEqual((detail.get("previous") or {}).get("id"), live[pos - 1]["id"] if pos else None)
+                expected = live[pos + 1]["id"] if pos + 1 < len(live) else None
+                self.assertEqual((detail.get("next") or {}).get("id"), expected)
+                related = [a["id"] for a in live if a["id"] != row["id"]][:3]
+                self.assertEqual([a["id"] for a in detail["related"]], related)
+                self.assertTrue(all("content" not in item for item in detail["related"]))
+        finally:
+            for article_id in added:
+                call(f"{base}/{article_id}/status", self.admin, {}, status=0)
 
     def test_consultation_and_replies(self):
         base = "/consultation"
@@ -732,7 +770,7 @@ class Platform(unittest.TestCase):
         cases = call("/case/search", size=1)["list"]
         if cases:
             saved = call(library, owner, {"note": "示例案例"}, kind="CASE", targetId=cases[0]["id"])
-            self.assertEqual(saved["title"], cases[0]["causeName"])
+            self.assertEqual(saved["title"], cases[0]["causeName"] or f"案例 #{cases[0]['id']}")
             self.assertEqual(call(library + "/" + str(saved["id"]) + "/source", owner)["state"], "SAVED")
 
     def test_library_review_search(self):

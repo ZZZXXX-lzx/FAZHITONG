@@ -32,6 +32,7 @@ async function adminPage() {
   const context = vm.createContext({ URL })
   const mocks = {
     './LibraryUpdates.vue': { default: {} },
+    '../../../../shared/ResponsiveTable.vue': { default: {} },
     '@element-plus/icons-vue': { UploadFilled: {} },
     vue: {
       ref: value => ({ value }), reactive: value => value,

@@ -63,13 +63,13 @@ public class PaymentService {
                 new Page<>(pageParam.getPage(), pageParam.getSize()),
                 new LambdaQueryWrapper<Order>()
                         .eq(Order::getUserId, userId)
-                        .orderByDesc(Order::getCreateTime));
+                        .orderByDesc(Order::getCreateTime).orderByDesc(Order::getId));
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());
     }
 
     public PageResult<Order> listAllOrders(PageParam pageParam, Integer status) {
         LambdaQueryWrapper<Order> qw = new LambdaQueryWrapper<Order>()
-                .orderByDesc(Order::getCreateTime);
+                .orderByDesc(Order::getCreateTime).orderByDesc(Order::getId);
         if (status != null) {
             qw.eq(Order::getStatus, status);
         }

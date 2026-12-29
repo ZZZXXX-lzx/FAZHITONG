@@ -34,36 +34,20 @@
       </template>
 
       <el-alert v-if="failed" type="error" :closable="false">记录加载失败 <el-button link type="primary" @click="load()">重试</el-button></el-alert>
-      <el-table :data="records" stripe v-loading="loading">
-        <el-table-column label="类型" width="100">
-          <template #default="{ row }">{{ typeText(row.type) }}</template>
-        </el-table-column>
-        <el-table-column prop="round" label="轮次" width="120" />
-        <el-table-column prop="investor" label="投资方 / 被投企业" />
-        <el-table-column label="金额（万元）" width="130">
-          <template #default="{ row }">{{ fmt(row.amount) }}</template>
-        </el-table-column>
-        <el-table-column label="估值（万元）" width="130">
-          <template #default="{ row }">{{ fmt(row.valuation) }}</template>
-        </el-table-column>
-        <el-table-column label="股权比例" width="100">
-          <template #default="{ row }">{{ row.equityRatio != null ? row.equityRatio + '%' : '-' }}</template>
-        </el-table-column>
-        <el-table-column label="时间" width="120">
-          <template #default="{ row }">{{ row.investDate ? row.investDate.slice(0, 10) : '-' }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="statusTag(row.status)">{{ statusText(row.status) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="140" fixed="right">
-          <template #default="{ row }">
-            <el-button size="small" @click="openEdit(row)">编辑</el-button>
-            <el-button size="small" type="danger" @click="remove(row)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <ResponsiveTable :data="records" stripe :loading="loading" label="投融资记录" :columns="recordColumns">
+        <template #type="{ row }">{{ typeText(row.type) }}</template>
+        <template #amount="{ row }">{{ fmt(row.amount) }}</template>
+        <template #valuation="{ row }">{{ fmt(row.valuation) }}</template>
+        <template #equityRatio="{ row }">{{ row.equityRatio != null ? row.equityRatio + '%' : '-' }}</template>
+        <template #investDate="{ row }">{{ row.investDate ? row.investDate.slice(0, 10) : '-' }}</template>
+        <template #status="{ row }">
+          <el-tag :type="statusTag(row.status)">{{ statusText(row.status) }}</el-tag>
+        </template>
+        <template #actions="{ row }">
+          <el-button size="small" @click="openEdit(row)">编辑</el-button>
+          <el-button size="small" type="danger" @click="remove(row)">删除</el-button>
+        </template>
+      </ResponsiveTable>
       <el-pagination v-if="total > pageSize" background layout="total, prev, pager, next" :pager-count="5"
         :total="total" :current-page="page" :page-size="pageSize" @current-change="load" style="margin-top: 16px" />
     </el-card>
@@ -106,10 +90,23 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../../shared/ResponsiveTable.vue'
 import { ref, reactive } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useLedger, ledgerDate } from '../useLedger'
 import { contractApi } from '@/api'
+
+const recordColumns = [
+  { prop: 'type', label: '类型', width: 100 },
+  { prop: 'round', label: '轮次', width: 120 },
+  { prop: 'investor', label: '投资方 / 被投企业' },
+  { prop: 'amount', label: '金额（万元）', width: 130 },
+  { prop: 'valuation', label: '估值（万元）', width: 130 },
+  { prop: 'equityRatio', label: '股权比例', width: 100 },
+  { prop: 'investDate', label: '时间', width: 120 },
+  { prop: 'status', label: '状态', width: 100 },
+  { prop: 'actions', label: '操作', width: 140, fixed: 'right' },
+]
 
 const filterType = ref('')
 const filterStatus = ref('')

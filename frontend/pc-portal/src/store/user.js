@@ -11,6 +11,11 @@ function readStoredJson(key, fallback, validate) {
   return fallback
 }
 
+function completeProfile(info) {
+  return Number.isSafeInteger(info?.userId) && info.userId > 0 &&
+    ['USER', 'LAWYER', 'ENTERPRISE', 'ADMIN'].includes(info.userType)
+}
+
 export const useUserStore = defineStore('user', () => {
   const token = ref(localStorage.getItem('token') || '')
   const userInfo = ref(readStoredJson('userInfo', {},
@@ -19,12 +24,42 @@ export const useUserStore = defineStore('user', () => {
     value => Array.isArray(value) && value.every(code => typeof code === 'string')))
   let sessionVersion = 0
   let pendingPerms = null
+  let pendingProfile = null
 
+  const sessionExpired = ref(false)
   const isLoggedIn = computed(() => !!token.value)
   const userType = computed(() => userInfo.value?.userType || '')
 
+  const profileReady = computed(() => completeProfile(userInfo.value))
+
+  async function restoreProfile() {
+    if (!token.value || profileReady.value) return !!token.value && profileReady.value
+    if (pendingProfile) return pendingProfile
+    const version = sessionVersion
+    pendingProfile = (async () => {
+      try {
+        const profile = await userApi.current()
+        if (version !== sessionVersion || localStorage.getItem('token') !== token.value || !completeProfile(profile)) {
+          return false
+        }
+        const { userId, nickname, userType } = profile
+        userInfo.value = { userId, nickname, userType }
+        localStorage.setItem('userInfo', JSON.stringify(userInfo.value))
+        loadPerms()
+        return true
+      } catch {
+        return false
+      } finally {
+        if (version === sessionVersion) pendingProfile = null
+      }
+    })()
+    return pendingProfile
+  }
+
   function setUser(data) {
+    sessionExpired.value = false
     sessionVersion++
+    pendingProfile = null
     pendingPerms = null
     permCodes.value = []
     localStorage.removeItem('permCodes')
@@ -58,9 +93,11 @@ export const useUserStore = defineStore('user', () => {
     return pendingPerms
   }
 
-  function logout() {
+  function logout(reason) {
+    sessionExpired.value = reason === 'expired'
     const previousToken = token.value
     sessionVersion++
+    pendingProfile = null
     pendingPerms = null
     token.value = ''
     userInfo.value = {}
@@ -72,5 +109,5 @@ export const useUserStore = defineStore('user', () => {
     }
   }
 
-  return { token, userInfo, isLoggedIn, userType, permCodes, setUser, logout, loadPerms }
+  return { token, userInfo, isLoggedIn, sessionExpired, userType, permCodes, profileReady, restoreProfile, setUser, logout, loadPerms }
 })

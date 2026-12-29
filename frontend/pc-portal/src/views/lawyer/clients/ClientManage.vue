@@ -19,26 +19,19 @@
       </template>
       <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
       <el-button v-if="loadError" text type="primary" @click="load()">重试加载</el-button>
-      <el-table :data="clients" stripe v-loading="loading" :empty-text="loadError ? '暂时无法加载客户' : '暂无符合条件的客户'">
-        <el-table-column prop="clientName" min-width="150" label="客户名称" />
-        <el-table-column prop="phone" label="联系电话" width="160" />
-        <el-table-column label="类型" width="100">
-          <template #default="{ row }">
-            <el-tag :type="row.clientType === 'ENTERPRISE' ? 'warning' : 'info'" size="small">
-              {{ { ENTERPRISE: '企业', PERSONAL: '个人' }[row.clientType] || '类型未标注' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="remark" min-width="135" label="备注" />
-        <el-table-column label="操作" width="323">
-          <template #default="{ row }">
-            <el-button type="primary" size="small" @click="linkedCases(row)">关联案件</el-button>
-            <el-button size="small" :disabled="!row.clientName" @click="searchCases(row)">同名检索</el-button>
-            <el-button size="small" :disabled="saving || deletingIds.includes(row.id)" @click="openEdit(row)">编辑</el-button>
-            <el-button size="small" type="danger" :disabled="saving" :loading="deletingIds.includes(row.id)" @click="remove(row)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <ResponsiveTable :data="clients" stripe :loading="loading" :empty-text="loadError ? '暂时无法加载客户' : '暂无符合条件的客户'" label="客户管理" :columns="recordColumns">
+        <template #clientType="{ row }">
+          <el-tag :type="row.clientType === 'ENTERPRISE' ? 'warning' : 'info'" size="small">
+            {{ { ENTERPRISE: '企业', PERSONAL: '个人' }[row.clientType] || '类型未标注' }}
+          </el-tag>
+        </template>
+        <template #actions="{ row }">
+          <el-button type="primary" size="small" @click="linkedCases(row)">关联案件</el-button>
+          <el-button size="small" :disabled="!row.clientName" @click="searchCases(row)">同名检索</el-button>
+          <el-button size="small" :disabled="saving || deletingIds.includes(row.id)" @click="openEdit(row)">编辑</el-button>
+          <el-button size="small" type="danger" :disabled="saving" :loading="deletingIds.includes(row.id)" @click="remove(row)">删除</el-button>
+        </template>
+      </ResponsiveTable>
       <el-pagination v-if="total > 0" background layout="prev, pager, next, total" :total="total" :page-size="20" :current-page="page" @current-change="changePage" style="margin-top:16px;justify-content:center;flex-wrap:wrap" />
     </el-card>
 
@@ -63,12 +56,21 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../../shared/ResponsiveTable.vue'
 import { ref, reactive, computed, onMounted, watch, onBeforeUnmount } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { consultationApi } from '@/api'
 import { useUserStore } from '@/store/user'
 import { readSearchState, searchQuery } from '@/utils/searchQuery'
+
+const recordColumns = [
+  { prop: 'clientName', label: '客户名称', minWidth: 150 },
+  { prop: 'phone', label: '联系电话', width: 160 },
+  { prop: 'clientType', label: '类型', width: 100 },
+  { prop: 'remark', label: '备注', minWidth: 135 },
+  { prop: 'actions', label: '操作', width: 323 },
+]
 
 const userStore = useUserStore()
 const route = useRoute()

@@ -32,6 +32,7 @@ export const commonServices = [
   { icon: Connection, color: '#0891b2', bg: '#e0f2f7', title: '法律知识图谱', desc: '领域、法规、概念关联关系可视化', path: '/knowledge-graph', perm: 'KNOWLEDGE' },
   { icon: Tools, color: '#d97706', bg: '#fdf1dd', title: '法律工具箱', desc: '诉讼费、利息、工伤赔偿计算器', path: '/toolbox', perm: 'TOOLBOX' },
   { icon: User, color: '#be185d', bg: '#fbe7f0', title: '找律师', desc: '认证律师大厅，按专长精准匹配', path: '/lawyers' },
+  { icon: EditPen, color: '#087564', bg: '#e4f3ee', title: '意见反馈', desc: '提交问题、建议或查看平台回复', path: '/feedback', roles: ['USER', 'LAWYER', 'ENTERPRISE'] },
 ]
 
 /** 普通用户专属服务 */
@@ -51,6 +52,7 @@ export const lawyerServices = [
 
 /** 企业专属服务 */
 export const enterpriseServices = [
+  { icon: OfficeBuilding, color: '#0d9488', bg: '#e0f4f1', title: '企业工作台', desc: '查看日程、到期提醒和企业资料', path: '/enterprise', roles: ['ENTERPRISE'] },
   { icon: OfficeBuilding, color: '#0d9488', bg: '#e0f4f1', title: '尽职调查', desc: '整理尽调材料与风险清单', path: '/due-diligence', roles: ['ENTERPRISE'], perm: 'ENTERPRISE' },
   { icon: Files, color: '#2563eb', bg: '#e6edfe', title: '合同管理', desc: '版本对比、审查与归档', path: '/enterprise/contracts', roles: ['ENTERPRISE'], perm: 'CONTRACT' },
   { icon: Calendar, color: '#09685b', bg: '#e4f3ee', title: '合同履约', desc: '跟踪收付、交付、验收与续约', path: '/enterprise/obligations', roles: ['ENTERPRISE'], perm: 'CONTRACT' },

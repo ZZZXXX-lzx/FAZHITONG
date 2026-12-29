@@ -94,7 +94,7 @@ public class FavoriteService {
         if (targetType != null && !targetType.isEmpty()) {
             wrapper.eq(Favorite::getTargetType, targetType);
         }
-        wrapper.orderByDesc(Favorite::getCreateTime);
+        wrapper.orderByDesc(Favorite::getCreateTime).orderByDesc(Favorite::getId);
         Page<Favorite> page = favoriteMapper.selectPage(
                 new Page<>(pageParam.getPage(), pageParam.getSize()), wrapper);
         return PageResult.of(page.getRecords(), page.getTotal(), (int) page.getCurrent(), (int) page.getSize());

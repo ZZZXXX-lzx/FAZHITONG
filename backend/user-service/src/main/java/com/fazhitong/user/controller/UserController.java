@@ -32,6 +32,15 @@ public class UserController {
     private final EnterpriseInfoService enterpriseInfoService;
     private final OperationLogService logs;
 
+    public record SessionProfile(Long userId, String userType, String nickname) {}
+
+    @Access(Access.Level.AUTHENTICATED)
+    @GetMapping("/me")
+    public ApiResult<SessionProfile> me(@RequestAttribute("currentUser") CurrentUser user) {
+        User profile = userService.getById(user.id());
+        return ApiResult.success(new SessionProfile(user.id(), user.role(), profile.getNickname()));
+    }
+
     @Access(Access.Level.AUTHENTICATED)
     @GetMapping("/{id}")
     public ApiResult<User> getById(@PathVariable Long id, @RequestAttribute("currentUser") CurrentUser user) {

@@ -102,7 +102,7 @@ export function detailLink(message) {
     case 'BIZ_STUDIO': return { to: { path: '/studio', query: { tab: 'team', ref: record } }, label: '查看协作进度' }
     case 'BIZ_CONSULT': return { to: '/consultation', label: '我的咨询' }
     case 'BIZ_AID': return { to: '/legal-aid', label: '法律援助' }
-    case 'BIZ_FEEDBACK': return { to: '/feedback', label: '意见反馈' }
+    case 'BIZ_FEEDBACK': return { to: { path: '/feedback', query: { record }, hash: '#history' }, label: '意见反馈' }
     case 'BIZ_LAWYER': return { to: '/lawyer/profile', label: '查看律师资料' }
     case 'BIZ_ENTERPRISE': return { to: '/enterprise#company-profile', label: '查看企业资料' }
     case 'BIZ_ENTRUST': return { to: { path: '/entrustments', query: { record } }, label: '查看委托进度' }

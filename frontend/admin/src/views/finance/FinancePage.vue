@@ -46,31 +46,19 @@
           </el-select>
         </div>
       </template>
-      <el-table :data="orders" stripe v-loading="loading">
-        <el-table-column prop="orderNo" label="订单号" width="200" />
-        <el-table-column prop="userId" label="用户ID" width="90" />
-        <el-table-column label="类型" width="120">
-          <template #default="{ row }">
-            <el-tag size="small" :type="typeTag(row.orderType)">{{ typeLabel(row.orderType) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="金额" width="140" align="right">
-          <template #default="{ row }">{{ fmtMoney(row.amount) }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : row.status === 2 ? 'danger' : 'warning'">
-              {{ statusLabel(row.status) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="下单时间" width="180">
-          <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
-        </el-table-column>
-        <el-table-column label="支付时间" width="180">
-          <template #default="{ row }">{{ row.payTime ? formatTime(row.payTime) : '—' }}</template>
-        </el-table-column>
-      </el-table>
+      <ResponsiveTable :data="orders" stripe :loading="loading" label="订单记录" :columns="recordColumns">
+        <template #type="{ row }">
+          <el-tag size="small" :type="typeTag(row.orderType)">{{ typeLabel(row.orderType) }}</el-tag>
+        </template>
+        <template #amount="{ row }">{{ fmtMoney(row.amount) }}</template>
+        <template #status="{ row }">
+          <el-tag :type="row.status === 1 ? 'success' : row.status === 2 ? 'danger' : 'warning'">
+            {{ statusLabel(row.status) }}
+          </el-tag>
+        </template>
+        <template #createdAt="{ row }">{{ formatTime(row.createTime) }}</template>
+        <template #paidAt="{ row }">{{ row.payTime ? formatTime(row.payTime) : '—' }}</template>
+      </ResponsiveTable>
       <el-pagination
         background
         layout="total, prev, pager, next"
@@ -85,8 +73,19 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../shared/ResponsiveTable.vue'
 import { ref, reactive, onMounted } from 'vue'
 import { paymentApi } from '@/api'
+
+const recordColumns = [
+  { prop: 'orderNo', label: '订单号', width: 200 },
+  { prop: 'userId', label: '用户ID', width: 90 },
+  { prop: 'type', label: '类型', width: 120 },
+  { prop: 'amount', label: '金额', width: 140, align: 'right' },
+  { prop: 'status', label: '状态', width: 100 },
+  { prop: 'createdAt', label: '下单时间', width: 180 },
+  { prop: 'paidAt', label: '支付时间', width: 180 },
+]
 
 const orders = ref([])
 const loading = ref(false)

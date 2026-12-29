@@ -6,31 +6,22 @@
     </div>
 
     <el-card>
-      <el-table :data="roles" stripe v-loading="loading">
-        <el-table-column prop="id" label="ID" width="70" />
-        <el-table-column prop="roleName" label="角色名称" width="150" />
-        <el-table-column prop="roleCode" label="角色编码" width="180" />
-        <el-table-column prop="description" label="描述" min-width="180" />
-        <el-table-column label="状态" width="90" align="center">
-          <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
-              {{ row.status === 1 ? '启用' : '停用' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="createTime" label="创建时间" width="170" />
-        <el-table-column label="操作" width="220" fixed="right">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="openPermission(row)">分配权限</el-button>
-            <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-popconfirm title="确认删除该角色？" @confirm="removeRole(row)">
-              <template #reference>
-                <el-button link type="danger">删除</el-button>
-              </template>
-            </el-popconfirm>
-          </template>
-        </el-table-column>
-      </el-table>
+      <ResponsiveTable :data="roles" stripe :loading="loading" label="角色列表" :columns="recordColumns">
+        <template #status="{ row }">
+          <el-tag :type="row.status === 1 ? 'success' : 'info'" size="small">
+            {{ row.status === 1 ? '启用' : '停用' }}
+          </el-tag>
+        </template>
+        <template #actions="{ row }">
+          <el-button link type="primary" @click="openPermission(row)">分配权限</el-button>
+          <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+          <el-popconfirm title="确认删除该角色？" @confirm="removeRole(row)">
+            <template #reference>
+              <el-button link type="danger">删除</el-button>
+            </template>
+          </el-popconfirm>
+        </template>
+      </ResponsiveTable>
     </el-card>
 
     <!-- 新增/编辑角色 -->
@@ -80,9 +71,20 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../shared/ResponsiveTable.vue'
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { userApi, roleApi } from '@/api'
+
+const recordColumns = [
+  { prop: 'id', label: 'ID', width: 70 },
+  { prop: 'roleName', label: '角色名称', width: 150 },
+  { prop: 'roleCode', label: '角色编码', width: 180 },
+  { prop: 'description', label: '描述', minWidth: 180 },
+  { prop: 'status', label: '状态', width: 90, align: 'center' },
+  { prop: 'createTime', label: '创建时间', width: 170 },
+  { prop: 'actions', label: '操作', width: 220, fixed: 'right' },
+]
 
 const roles = ref([])
 const loading = ref(false)

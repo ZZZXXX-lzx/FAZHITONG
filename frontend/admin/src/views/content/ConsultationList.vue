@@ -8,25 +8,16 @@
     <el-button :loading="loading" @click="load()">刷新</el-button>
   </div>
   <el-alert v-if="failed" type="error" :closable="false">咨询加载失败，请刷新后重试。</el-alert>
-  <el-table :data="rows" v-loading="loading" row-key="id" empty-text="暂无符合条件的咨询">
-    <el-table-column prop="title" label="咨询标题" min-width="180" />
-    <el-table-column label="类型" min-width="100">
-      <template #default="{ row }">{{ kinds[row.consultationType] || '其他' }}</template>
-    </el-table-column>
-    <el-table-column label="提交时间" width="165">
-      <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
-    </el-table-column>
-    <el-table-column label="状态" width="95">
-      <template #default="{ row }">
-        <el-tag :type="row.status === 1 ? 'success' : 'warning'">{{ row.status === 1 ? '已回复' : '待回复' }}</el-tag>
-      </template>
-    </el-table-column>
-    <el-table-column label="操作" width="86">
-      <template #default="{ row }">
-        <el-button link type="primary" :loading="viewing === row.id" @click="open(row)">详情</el-button>
-      </template>
-    </el-table-column>
-  </el-table>
+  <ResponsiveTable :data="rows" :loading="loading" row-key="id" empty-text="暂无符合条件的咨询" label="咨询记录" :columns="recordColumns">
+    <template #type="{ row }">{{ kinds[row.consultationType] || '其他' }}</template>
+    <template #submittedAt="{ row }">{{ formatTime(row.createTime) }}</template>
+    <template #status="{ row }">
+      <el-tag :type="row.status === 1 ? 'success' : 'warning'">{{ row.status === 1 ? '已回复' : '待回复' }}</el-tag>
+    </template>
+    <template #actions="{ row }">
+      <el-button link type="primary" :loading="viewing === row.id" @click="open(row)">详情</el-button>
+    </template>
+  </ResponsiveTable>
   <el-pagination v-if="total" :current-page="page" :page-size="size" :total="total" :pager-count="5"
     layout="total, prev, pager, next" @current-change="load" />
 
@@ -50,9 +41,18 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../shared/ResponsiveTable.vue'
 import { ref } from 'vue'
 import { consultationApi } from '@/api'
 import { usePagedList } from '@/utils/usePagedList'
+
+const recordColumns = [
+  { prop: 'title', label: '咨询标题', minWidth: 180 },
+  { prop: 'type', label: '类型', minWidth: 100 },
+  { prop: 'submittedAt', label: '提交时间', width: 165 },
+  { prop: 'status', label: '状态', width: 95 },
+  { prop: 'actions', label: '操作', width: 86 },
+]
 
 const kinds = { AI: '智能咨询', LAWYER: '律师咨询' }
 const sources = { AI: 'AI 回复', RULE: '本地规则提示', LAWYER: '律师回复' }

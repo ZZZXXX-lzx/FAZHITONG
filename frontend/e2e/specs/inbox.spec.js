@@ -1,4 +1,4 @@
-import { test, expect, button, checkWidth, create, day, loginAdmin, register, signedContract, snapshot } from '../fixtures.js'
+import { test, interceptTest, expect, button, checkWidth, create, day, loginAdmin, register, signedContract, snapshot } from '../fixtures.js'
 import { portal } from '../playwright.config.js'
 
 const row = (page, name) => page.getByRole('article', { name, exact: true })
@@ -7,8 +7,6 @@ const compact = { width: 390, height: 844 }
 const notices = '/notifications'
 const reminders = '/notifications?tab=reminders'
 
-// Use the browser context for simulated outages. In production the PWA worker issues the network request.
-
 async function join(page, role = '个人') {
   await page.goto('/register')
   const name = await register(page, role)
@@ -16,7 +14,7 @@ async function join(page, role = '个人') {
   return name
 }
 
-test('消息只在读取成功后标记，关联反馈可重试，移除消息保留原记录', async ({ page, context }) => {
+interceptTest('消息只在读取成功后标记，关联反馈可重试，移除消息保留原记录', async ({ page, context }) => {
   await join(page)
   const manager = await context.newPage()
   await loginAdmin(manager, '/system/feedback')
@@ -247,7 +245,7 @@ test('企业提醒显示合同、产权与履约，窄屏支持延后、恢复�
   await expect(row(page, '确认年度巡检验收')).toHaveCount(0)
 })
 
-test('账号切换清理消息、弹窗和延后选择，失败重试不会清空原日程', async ({ page, context }) => {
+interceptTest('账号切换清理消息、弹窗和延后选择，失败重试不会清空原日程', async ({ page, context }) => {
   await join(page)
   const id = await create(page, '/user/agenda/events', { title: '独立预约', date: day(6) })
   await context.route('**/agenda/reminders?*', route => route.fulfill({ status: 503, json: { msg: '暂不可用' } }), { times: 1 })
@@ -325,7 +323,7 @@ test('企业资料在手机上完成补正，旧审核窗口不能再次作出�
   await expect(dialog(page)).toContainText('第 2 版资料')
 })
 
-test('按类别批量已读只作用于当前页面，后退与刷新保留筛选', async ({ page, context }) => {
+interceptTest('按类别批量已读只作用于当前页面，后退与刷新保留筛选', async ({ page, context }) => {
   await join(page)
   const manager = await context.newPage()
   await loginAdmin(manager, '/system/feedback')

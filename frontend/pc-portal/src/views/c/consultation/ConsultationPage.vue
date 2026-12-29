@@ -8,7 +8,7 @@
     <!-- 快速问题引导 -->
     <div class="quick-questions">
       <span class="qq-label">不知道该问什么？试试：</span>
-      <el-tag v-for="q in quickQuestions" :key="q" class="qq" effect="plain" @click="question = q">{{ q }}</el-tag>
+      <button v-for="q in quickQuestions" :key="q" type="button" class="qq" @click="question = q">{{ q }}</button>
     </div>
 
     <el-row :gutter="24">
@@ -41,59 +41,69 @@
         <el-card>
           <template #header><strong>律师在线咨询</strong></template>
           <p style="color:#666;margin-bottom:16px">提交后，平台审核通过的律师可以查看问题并回复。</p>
-          <template v-if="canLawyerConsult">
+          <router-link v-if="!userStore.isLoggedIn" :to="{ path: '/login', query: { redirect: '/consultation' } }">
+            登录后发起律师咨询或查看记录
+          </router-link>
+          <template v-else>
             <el-button type="success" @click="showLawyerDialog = true">发起律师咨询</el-button>
-          </template>
-          <el-alert v-else type="warning" :closable="false" show-icon>请先登录后发起律师咨询</el-alert>
-          <el-divider />
+            <el-divider />
 
-          <div class="tabs-row">
-            <span
-              v-for="t in tabs"
-              :key="t.key"
-              class="tab-chip"
-              :class="{ active: activeTab === t.key }"
-              @click="switchTab(t.key)"
-            >{{ t.label }}</span>
-          </div>
-
-          <div class="consult-list" v-loading="listLoading">
-            <div v-for="item in filtered" :key="item.id" class="consult-item" @click="viewDetail(item)">
-              <p class="consult-title">
-                <strong>{{ item.title }}</strong>
-                <span class="consult-tags">
-                  <el-tag v-if="item.consultationType === 'LAWYER'" size="small" type="warning" effect="plain">律师</el-tag>
-                  <el-tag v-else size="small" type="info" effect="plain">{{ sourceLabel(item.answerSource) }}</el-tag>
-                  <el-tag :type="item.status === 1 ? 'success' : 'warning'" size="small">{{ item.status === 1 ? '已回复' : '待回复' }}</el-tag>
-                </span>
-              </p>
-              <p class="consult-answer" v-if="item.answer">{{ item.answer }}</p>
-              <p class="consult-time">{{ formatTime(item.createTime) }}</p>
+            <div class="tabs-row">
+              <button
+                type="button"
+                v-for="t in tabs"
+                :aria-pressed="activeTab === t.key"
+                :key="t.key"
+                class="tab-chip"
+                :class="{ active: activeTab === t.key }"
+                @click="switchTab(t.key)"
+              >{{ t.label }}</button>
             </div>
-            <el-empty v-if="!listLoading && filtered.length === 0" :description="activeTab ? '该分类下暂无咨询记录' : '暂无咨询记录'" :image-size="72" />
-          </div>
-          <div v-if="hasMore" class="load-more" @click="loadMore">
-            <el-button text type="primary" :loading="moreLoading">加载更多</el-button>
-          </div>
+
+            <div class="consult-list" v-loading="listLoading">
+              <button v-for="item in myConsultations" :key="item.id" class="consult-item" type="button" @click="viewDetail(item)">
+                <span class="consult-title">
+                  <strong>{{ item.title }}</strong>
+                  <span class="consult-tags">
+                    <el-tag v-if="item.consultationType === 'LAWYER'" size="small" type="warning" effect="plain">律师</el-tag>
+                    <el-tag v-else size="small" type="info" effect="plain">{{ sourceLabel(item.answerSource) }}</el-tag>
+                    <el-tag :type="item.status === 1 ? 'success' : 'warning'" size="small">{{ item.status === 1 ? '已回复' : '待回复' }}</el-tag>
+                  </span>
+                </span>
+                <span class="consult-answer" v-if="item.answer">{{ item.answer }}</span>
+                <span class="consult-time">{{ formatTime(item.createTime) }}</span>
+              </button>
+              <div v-if="listFailed" class="load-more" role="alert">
+                咨询记录加载失败
+                <el-button text type="primary" @click="loadMyConsultations(!page)">重试</el-button>
+              </div>
+              <el-empty v-else-if="!listLoading && !myConsultations.length" :description="activeTab ? '该分类下暂无咨询记录' : '暂无咨询记录'" :image-size="72" />
+            </div>
+            <div v-if="hasMore && !listFailed" class="load-more">
+              <el-button text type="primary" :loading="moreLoading" @click="loadMyConsultations()">加载更多</el-button>
+            </div>
+          </template>
         </el-card>
       </el-col>
     </el-row>
 
     <!-- 发起律师咨询 -->
-    <el-dialog v-model="showLawyerDialog" title="发起律师咨询" :width="isMobile ? '94%' : '520px'">
-      <el-form>
-        <el-form-item label="标题"><el-input v-model="lawyerConsult.title" placeholder="一句话概括问题" /></el-form-item>
-        <el-form-item label="问题描述"><el-input type="textarea" v-model="lawyerConsult.question" :rows="5" placeholder="请详细描述情况，便于律师快速判断" /></el-form-item>
+    <el-dialog v-model="showLawyerDialog" :show-close="!lawyerLoading" :close-on-click-modal="!lawyerLoading" :close-on-press-escape="!lawyerLoading" title="发起律师咨询" :width="isMobile ? '94%' : '520px'">
+      <el-form :disabled="lawyerLoading" label-position="top" @submit.prevent="submitLawyerConsult">
+        <el-form-item label="标题"><el-input maxlength="256" v-model="lawyerConsult.title" placeholder="一句话概括问题" /></el-form-item>
+        <el-form-item label="问题描述"><el-input type="textarea" maxlength="10000" v-model="lawyerConsult.question" :rows="5" placeholder="请详细描述情况，便于律师快速判断" /></el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="showLawyerDialog = false">取消</el-button>
+        <el-button :disabled="lawyerLoading" @click="showLawyerDialog = false">取消</el-button>
         <el-button type="primary" :loading="lawyerLoading" @click="submitLawyerConsult">提交</el-button>
       </template>
     </el-dialog>
 
     <!-- 咨询详情 -->
     <el-dialog v-model="detailVisible" title="咨询详情" :width="isMobile ? '94%' : '700px'">
-      <template v-if="detailItem">
+      <el-skeleton v-if="detailLoading" :rows="4" animated />
+      <div v-else-if="!detailItem" role="alert">加载详情失败 <el-button text type="primary" @click="viewDetail(selected)">重试</el-button></div>
+      <template v-else>
         <p><strong>标题：</strong>{{ detailItem.title }}</p>
         <p><strong>类型：</strong>{{ detailItem.consultationType === 'LAWYER' ? '律师咨询' : sourceLabel(detailItem.answerSource) }}</p>
         <p><strong>状态：</strong><el-tag :type="detailItem.status === 1 ? 'success' : 'warning'" size="small">{{ detailItem.status === 1 ? '已回复' : '待回复' }}</el-tag></p>
@@ -113,7 +123,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { consultationApi } from '@/api'
@@ -132,7 +142,8 @@ const answerSource = ref('')
 const sourceLabel = source => ({ RULE: '规则参考', AI: 'AI 回复', LAWYER: '律师回复' })[source] || '智能咨询'
 const showLawyerDialog = ref(false)
 const lawyerConsult = ref({ title: '', question: '' })
-const canLawyerConsult = computed(() => ['USER', 'LAWYER', 'ENTERPRISE', 'ADMIN'].includes(userStore.userType))
+const detailLoading = ref(false)
+const selected = ref(null)
 const detailVisible = ref(false)
 const detailItem = ref(null)
 
@@ -147,59 +158,60 @@ const quickQuestions = [
 const myConsultations = ref([])
 const listLoading = ref(false)
 const moreLoading = ref(false)
-const page = ref(1)
+const listFailed = ref(false)
+const page = ref(0)
 const pageSize = 10
 const pageTotal = ref(0)
 const activeTab = ref('')
 const tabs = [
-  { key: '', label: '全部' },
-  { key: 'AI', label: 'AI咨询' },
-  { key: 'LAWYER', label: '律师咨询' },
-  { key: 'pending', label: '待回复' },
-  { key: 'answered', label: '已回复' },
+  { key: '', label: '全部', params: {} },
+  { key: 'AI', label: 'AI咨询', params: { type: 'AI' } },
+  { key: 'LAWYER', label: '律师咨询', params: { type: 'LAWYER' } },
+  { key: 'pending', label: '待回复', params: { status: 0 } },
+  { key: 'answered', label: '已回复', params: { status: 1 } },
 ]
-
-const filtered = computed(() => {
-  if (!activeTab.value) return myConsultations.value
-  return myConsultations.value.filter(c => {
-    if (activeTab.value === 'AI' || activeTab.value === 'LAWYER') return c.consultationType === activeTab.value
-    if (activeTab.value === 'pending') return c.status !== 1
-    if (activeTab.value === 'answered') return c.status === 1
-    return true
-  })
-})
-
 const hasMore = computed(() => page.value * pageSize < pageTotal.value)
-
-onMounted(() => {
-  if (userStore.isLoggedIn) loadMyConsultations(true)
+let listRequest = 0
+let detailRequest = 0
+let disposed = false
+onMounted(() => loadMyConsultations(true))
+onBeforeUnmount(() => {
+  disposed = true
+  listRequest++
+  detailRequest++
 })
 
 function switchTab(key) {
+  if (key === activeTab.value && !listFailed.value) return
   activeTab.value = key
+  loadMyConsultations(true)
 }
 
 async function loadMyConsultations(reset = false) {
-  if (!userStore.isLoggedIn) return
-  const p = reset ? 1 : page.value + 1
+  if (disposed || !userStore.isLoggedIn) return
+  if (!reset && (listLoading.value || moreLoading.value || !hasMore.value)) return
+  const request = ++listRequest
+  if (reset) {
+    page.value = pageTotal.value = 0
+    myConsultations.value = []
+  }
+  const next = page.value + 1
+  const { params } = tabs.find(tab => tab.key === activeTab.value)
   listLoading.value = reset
   moreLoading.value = !reset
+  listFailed.value = false
   try {
-    const data = await consultationApi.my(userStore.userInfo.userId, { page: p, size: pageSize })
-    page.value = p
-    pageTotal.value = data.total || 0
-    const list = data.list || []
-    myConsultations.value = reset ? list : myConsultations.value.concat(list)
+    const data = await consultationApi.my({ ...params, page: next, size: pageSize })
+    if (request !== listRequest) return
+    page.value = next
+    pageTotal.value = data.total
+    const seen = new Set(myConsultations.value.map(item => item.id))
+    myConsultations.value.push(...data.list.filter(item => !seen.has(item.id)))
   } catch {
-    ElMessage.error('加载咨询记录失败')
+    if (request === listRequest) listFailed.value = true
   } finally {
-    listLoading.value = false
-    moreLoading.value = false
+    if (request === listRequest) listLoading.value = moreLoading.value = false
   }
-}
-
-function loadMore() {
-  loadMyConsultations(false)
 }
 
 async function askAI() {
@@ -217,13 +229,13 @@ async function askAI() {
   aiLoading.value = true
   aiAnswer.value = ''
   try {
-    const data = await consultationApi.create({ title: q.slice(0, 20), question: q, type: 'AI' })
+    const data = await consultationApi.create({ title: Array.from(q).slice(0, 20).join(''), question: q, type: 'AI' })
     answerSource.value = data.answerSource
     aiAnswer.value = data.answer || '咨询已保存'
+    activeTab.value = 'AI'
     loadMyConsultations(true)
-  } catch {
-    ElMessage.error('提交失败，请稍后重试')
-  } finally {
+  } catch { /* Keep the question for retry. */ }
+  finally {
     aiLoading.value = false
   }
 }
@@ -244,17 +256,23 @@ async function submitLawyerConsult() {
     ElMessage.success('咨询已提交，律师将尽快回复')
     showLawyerDialog.value = false
     lawyerConsult.value = { title: '', question: '' }
+    activeTab.value = 'LAWYER'
     loadMyConsultations(true)
   } catch { /* Preserve the question for retry. */ }
   finally { lawyerLoading.value = false }
 }
 
 async function viewDetail(item) {
+  const request = ++detailRequest
+  selected.value = item
+  detailItem.value = null
+  detailVisible.value = detailLoading.value = true
   try {
-    detailItem.value = await consultationApi.getById(item.id)
-    detailVisible.value = true
-  } catch {
-    ElMessage.error('加载详情失败')
+    const detail = await consultationApi.getById(item.id)
+    if (request === detailRequest) detailItem.value = detail
+  } catch { /* Show the retry action in the dialog. */ }
+  finally {
+    if (request === detailRequest) detailLoading.value = false
   }
 }
 
@@ -272,21 +290,26 @@ function formatTime(time) {
 .page-header p { color: #666; }
 .quick-questions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
 .qq-label { font-size: 13px; color: #888; }
-.qq { cursor: pointer; }
+.qq { cursor: pointer; padding: 5px 9px; border: 1px solid var(--el-color-primary-light-7); background: white; color: var(--green); font-size: 13px; border-radius: 4px; }
+.qq:hover { background: #edf7f4; }
+.consultation-page { overflow-wrap: anywhere; }
+.consultation-page :deep(.el-col) { min-width: 0; }
+.consult-item:focus-visible, .qq:focus-visible, .tab-chip:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
 .ai-actions { margin-top: 12px; }
 .answer-box { background: #edf7f4; padding: 16px; border-radius: 8px; white-space: pre-wrap; }
 .loading-box { padding: 8px; }
 .answer-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .tabs-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.tab-chip { font-size: 13px; padding: 4px 12px; border-radius: 14px; background: #f2f3f5; color: #555; cursor: pointer; transition: all .2s; }
+.tab-chip { border: 0; font-size: 13px; padding: 4px 12px; border-radius: 14px; background: #f2f3f5; color: #555; cursor: pointer; transition: all .2s; }
 .tab-chip.active { background: var(--green); color: #fff; }
 .consult-list { min-height: 120px; }
-.consult-item { padding: 12px 4px; border-bottom: 1px solid #eee; cursor: pointer; }
+.consult-item:hover { background: #f6fafa; }
+.consult-item { display: block; width: 100%; text-align: left; color: inherit; background: none; border: 0; font: inherit; overflow-wrap: anywhere; padding: 12px 4px; border-bottom: 1px solid #eee; cursor: pointer; }
 .consult-item:last-child { border-bottom: none; }
-.consult-title { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
-.consult-tags { display: inline-flex; gap: 4px; white-space: nowrap; }
+.consult-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.consult-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; white-space: nowrap; }
 .consult-answer { color: #666; font-size: 13px; margin-top: 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.consult-time { color: #999; font-size: 12px; margin-top: 6px; }
+.consult-time { display: block; color: #666; font-size: 12px; margin-top: 6px; }
 .load-more { text-align: center; margin-top: 8px; }
 .pre-block { white-space: pre-wrap; background: #f5f7fa; padding: 12px; border-radius: 6px; }
 .answer-time { color: #999; font-size: 13px; margin-top: 8px; }

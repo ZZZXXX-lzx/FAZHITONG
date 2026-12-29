@@ -26,28 +26,17 @@
           <el-button type="primary" @click="openCreate">新增成员</el-button>
         </div>
       </template>
-      <el-table :data="members" stripe v-loading="loading">
-        <el-table-column prop="name" label="姓名" width="120" />
-        <el-table-column label="角色" width="120">
-          <template #default="{ row }">{{ roleText(row.role) }}</template>
-        </el-table-column>
-        <el-table-column prop="phone" label="联系电话" width="160" />
-        <el-table-column prop="email" label="邮箱" />
-        <el-table-column label="入职日期" width="130">
-          <template #default="{ row }">{{ row.joinDate || '-' }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'">{{ row.status === 'ACTIVE' ? '在职' : '离职' }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="140" fixed="right">
-          <template #default="{ row }">
-            <el-button size="small" @click="openEdit(row)">编辑</el-button>
-            <el-button size="small" type="danger" @click="remove(row)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <ResponsiveTable :data="members" stripe :loading="loading" label="团队管理" :columns="recordColumns">
+        <template #role="{ row }">{{ roleText(row.role) }}</template>
+        <template #joinDate="{ row }">{{ row.joinDate || '-' }}</template>
+        <template #status="{ row }">
+          <el-tag :type="row.status === 'ACTIVE' ? 'success' : 'info'">{{ row.status === 'ACTIVE' ? '在职' : '离职' }}</el-tag>
+        </template>
+        <template #actions="{ row }">
+          <el-button size="small" @click="openEdit(row)">编辑</el-button>
+          <el-button size="small" type="danger" @click="remove(row)">删除</el-button>
+        </template>
+      </ResponsiveTable>
     </el-card>
 
     <el-dialog v-model="showDialog" :title="editingId ? '编辑成员' : '新增成员'" width="520px">
@@ -82,10 +71,21 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../../shared/ResponsiveTable.vue'
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { consultationApi } from '@/api'
 import { useUserStore } from '@/store/user'
+
+const recordColumns = [
+  { prop: 'name', label: '姓名', width: 120 },
+  { prop: 'role', label: '角色', width: 120 },
+  { prop: 'phone', label: '联系电话', width: 160 },
+  { prop: 'email', label: '邮箱' },
+  { prop: 'joinDate', label: '入职日期', width: 130 },
+  { prop: 'status', label: '状态', width: 100 },
+  { prop: 'actions', label: '操作', width: 140, fixed: 'right' },
+]
 
 const userStore = useUserStore()
 const members = ref([])

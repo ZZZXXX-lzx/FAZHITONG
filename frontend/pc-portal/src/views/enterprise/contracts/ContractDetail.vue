@@ -57,10 +57,12 @@
             </div>
             <div v-else-if="located" class="legend">已定位到选中条款 <el-button link type="primary" @click="located = null">清除高亮</el-button></div>
             <div v-if="signed && isCurrent && !diff" class="quote-action fzt-actions">
-              <span class="fzt-sub">选中一段原文，可直接建立履约节点。</span>
-              <el-button type="primary" link @mousedown.prevent @click="extractPlan">摘录新建节点</el-button>
+              <span class="fzt-sub">选中原文后点击摘录，或按 Ctrl / ⌘ + Enter。</span>
+              <el-button ref="quoteButton" type="primary" link @mousedown.prevent @blur="clearQuote"
+                @click="extractPlan">摘录新建节点</el-button>
             </div>
-            <div ref="body" v-loading="comparing" class="text" role="region" aria-label="版本正文" tabindex="0">
+            <div ref="body" v-loading="comparing" class="text" role="region" aria-label="版本正文" tabindex="0"
+              @keydown.ctrl.enter.prevent="extractPlan" @keydown.meta.enter.prevent="extractPlan">
               <template v-if="diff"><template v-for="(part, i) in diff.parts" :key="i"><ins v-if="part.added">{{ part.value }}</ins><del v-else-if="part.removed">{{ part.value }}</del><span v-else>{{ part.value }}</span></template></template>
               <template v-else-if="located">{{ located.before }}<mark ref="highlight">{{ located.quote }}</mark>{{ located.after }}</template>
               <template v-else>{{ snapshot.content }}</template>
@@ -117,7 +119,8 @@ import { useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { EditPen } from '@element-plus/icons-vue'
 import { contractApi } from '@/api'
-import { compareText, dateTime, dimensions, locateQuote, quoteLines, statuses, statusColor } from '@/utils/contracts'
+import { compareText, dateTime, dimensions, locateQuote, statuses, statusColor } from '@/utils/contracts'
+import { useClauseSelection } from '@/utils/useClauseSelection'
 import ReviewResult from './ReviewResult.vue'
 import ObligationBoard from '../obligations/ObligationBoard.vue'
 import { returnToBoard } from '@/utils/obligations'
@@ -126,6 +129,7 @@ import { useUserStore } from '@/store/user'
 const route = useRoute()
 const user = useUserStore()
 const plans = ref(null), body = ref(null)
+const { quoteButton, selectedQuote, clearQuote } = useClauseSelection(body)
 const signed = computed(() => ['SIGNED', 'ARCHIVED'].includes(contract.value?.status))
 const id = computed(() => route.params.id)
 const contract = ref(null)
@@ -246,12 +250,10 @@ async function locatePlan(item) {
   await locate(item.clause)
 }
 
-function extractPlan() {
-  const range = window.getSelection()
-  if (!range?.rangeCount || !body.value?.contains(range.getRangeAt(0).commonAncestorContainer) || range.isCollapsed) {
-    return ElMessage.warning('请先在签署版正文中选中需要跟进的条款')
-  }
-  const quote = quoteLines(range.toString().trim())
+function extractPlan(event) {
+  if (!signed.value || !isCurrent.value || diff.value || !snapshot.value || event?.repeat) return
+  const quote = selectedQuote(event)
+  if (quote == null) return ElMessage.warning('请先在签署版正文中选中需要跟进的条款')
   if (!quote || quote.length > 500) return ElMessage.warning('请选择 1 至 500 个字符')
   if (!locateQuote(snapshot.value.content, quote)) return ElMessage.warning('摘录无法唯一定位，请调整选择范围')
   plans.value?.add(quote)

@@ -451,6 +451,45 @@ test('合同履约从签署条款建立节点，按企业筛选和定位，完�
   await checkWidth(page)
 })
 
+test('合同摘录保留真实空行，键盘切换焦点和在编辑框重选都能定位原文', async ({ page }) => {
+  await page.goto('/register')
+  await register(page, '企业')
+  await expect(page).toHaveURL('/enterprise')
+  const quote = '设备交付\n\n签收时  核对数量，保留凭证。'
+  const contract = await signedContract(page, {
+    title: '交付及签收约定', content: quote.replaceAll('\n', '\r\n'), partyB: '示例单位',
+  })
+  await page.goto('/enterprise/contracts/' + contract.id)
+  const text = page.getByRole('region', { name: '版本正文' })
+  const open = button(page, '摘录新建节点')
+  const editor = page.getByRole('dialog', { name: '新增履约节点' })
+  const clause = editor.getByLabel('签署条款摘录')
+  await text.selectText()
+  await open.focus()
+  await page.keyboard.press('Enter')
+  await expect(clause).toHaveValue(quote)
+  await clause.fill('')
+  await button(editor, '从签署版选取').click()
+  const source = editor.getByRole('region', { name: '签署版原文' })
+  await source.selectText()
+  await source.press('Control+Enter')
+  await expect(clause).toHaveValue(quote)
+  await expect(editor.getByText('已匹配唯一条款')).toBeVisible()
+  await button(editor, '取消').click()
+  await expect(editor).toBeHidden()
+
+  await text.focus()
+  await text.evaluate(el => el.ownerDocument.getSelection().removeAllRanges())
+  await open.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('请先在签署版正文中选中需要跟进的条款')).toBeVisible()
+  await expect(editor).toBeHidden()
+  await text.selectText()
+  await text.press('Meta+Enter')
+  await expect(clause).toHaveValue(quote)
+  await checkWidth(page)
+})
+
 test('研究资料夹保存案例和条文、复查库内变化并跨案件引用', async ({ page, context }) => {
   await page.goto('/register')
   await register(page, '律师')

@@ -22,33 +22,23 @@
         <el-button type="primary" @click="openDialog(null)">新增文章</el-button>
       </div>
 
-      <el-table :data="articles" stripe v-loading="loading">
-        <el-table-column prop="title" label="标题" min-width="200" />
-        <el-table-column label="分类" width="120">
-          <template #default="{ row }">
-            {{ getCategoryName(row.categoryId) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="状态" width="80">
-          <template #default="{ row }">
-            <el-tag :type="row.status === 1 ? 'success' : 'info'">
-              {{ row.status === 1 ? '上架' : '下架' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="viewCount" label="浏览量" width="100" />
-        <el-table-column label="时间" width="180">
-          <template #default="{ row }">{{ formatTime(row.createTime) }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
-          <template #default="{ row }">
-            <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
-            <el-button link :type="row.status === 1 ? 'warning' : 'success'" @click="toggleStatus(row)">
-              {{ row.status === 1 ? '下架' : '上架' }}
-            </el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+      <ResponsiveTable :data="articles" stripe :loading="loading" label="知识库文章" :columns="recordColumns">
+        <template #category="{ row }">
+          {{ getCategoryName(row.categoryId) }}
+        </template>
+        <template #status="{ row }">
+          <el-tag :type="row.status === 1 ? 'success' : 'info'">
+            {{ row.status === 1 ? '上架' : '下架' }}
+          </el-tag>
+        </template>
+        <template #createdAt="{ row }">{{ formatTime(row.createTime) }}</template>
+        <template #actions="{ row }">
+          <el-button link type="primary" @click="openDialog(row)">编辑</el-button>
+          <el-button link :type="row.status === 1 ? 'warning' : 'success'" @click="toggleStatus(row)">
+            {{ row.status === 1 ? '下架' : '上架' }}
+          </el-button>
+        </template>
+      </ResponsiveTable>
 
       <el-pagination
         v-if="total > 0"
@@ -99,9 +89,19 @@
 </template>
 
 <script setup>
+import ResponsiveTable from '../../../../shared/ResponsiveTable.vue'
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { knowledgeApi } from '@/api'
+
+const recordColumns = [
+  { prop: 'title', label: '标题', minWidth: 200 },
+  { prop: 'category', label: '分类', width: 120 },
+  { prop: 'status', label: '状态', width: 80 },
+  { prop: 'viewCount', label: '浏览量', width: 100 },
+  { prop: 'createdAt', label: '时间', width: 180 },
+  { prop: 'actions', label: '操作', width: 200, fixed: 'right' },
+]
 
 const keyword = ref('')
 const filterCategory = ref('')

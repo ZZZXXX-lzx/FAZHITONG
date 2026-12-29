@@ -1,8 +1,11 @@
 <template>
   <div class="feedback-page">
     <div class="page-header">
-      <h2>意见反馈</h2>
-      <p>您的意见对我们很重要，请告诉我们您的想法</p>
+      <div class="title-line">
+        <h1>意见反馈</h1>
+        <el-button link type="primary" @click="showHistory">查看反馈记录 ↓</el-button>
+      </div>
+      <p>向平台提交问题或建议，查看处理进度和回复。</p>
     </div>
 
     <el-card class="form-card">
@@ -10,8 +13,9 @@
         ref="formRef"
         :model="form"
         :rules="rules"
-        label-width="100px"
-        @submit.prevent
+        label-position="top"
+        :disabled="submitting"
+        @submit.prevent="handleSubmit"
       >
         <el-form-item label="反馈类型" prop="type">
           <el-select v-model="form.type" placeholder="请选择反馈类型" style="width: 100%">
@@ -23,32 +27,37 @@
         </el-form-item>
 
         <el-form-item label="标题" prop="title">
-          <el-input v-model="form.title" placeholder="请简要描述问题或建议" />
+          <el-input v-model="form.title" maxlength="256" placeholder="请简要描述问题或建议" />
         </el-form-item>
 
         <el-form-item label="内容" prop="content">
           <el-input
             v-model="form.content"
             type="textarea"
-            :rows="6"
+            maxlength="15000"
+            show-word-limit
+            :rows="5"
             placeholder="请详细描述您的反馈内容"
           />
         </el-form-item>
 
         <el-form-item label="联系方式" prop="contact">
-          <el-input v-model="form.contact" placeholder="手机号/邮箱（选填）" />
+          <el-input v-model="form.contact" maxlength="128" placeholder="手机号/邮箱（选填）" />
         </el-form-item>
 
-        <el-form-item>
-          <el-button type="primary" :loading="submitting" @click="handleSubmit">
-            提交反馈
-          </el-button>
-        </el-form-item>
+        <el-button native-type="submit" type="primary" :loading="submitting">提交反馈</el-button>
       </el-form>
     </el-card>
 
-    <div class="my-feedback-section">
-      <h3 class="section-title">我的反馈</h3>
+    <section id="history" aria-labelledby="history-heading">
+      <div class="fzt-heading">
+        <h2 id="history-heading" ref="historyTitle" tabindex="-1">我的反馈</h2>
+        <div class="fzt-actions">
+          <router-link v-if="record" to="/feedback#history" class="back">查看全部反馈</router-link>
+          <el-button :loading="loading" @click="load()">刷新记录</el-button>
+        </div>
+      </div>
+      <p v-if="record" class="fzt-sub scope">仅显示消息关联的这条反馈</p>
       <div v-loading="loading">
         <el-card
           v-for="item in myFeedback"
@@ -83,38 +92,48 @@
           </div>
         </el-card>
 
-        <el-empty v-if="!loading && myFeedback.length === 0" description="暂无反馈记录" />
+        <div v-if="error" role="alert" class="history-error">
+          {{ record ? '无法打开该条反馈，请重试或查看全部反馈。' : '反馈记录加载失败' }}
+          <el-button link type="primary" @click="load()">重新加载</el-button>
+        </div>
+        <el-empty v-else-if="!loading && !myFeedback.length" description="暂无反馈记录" :image-size="80" />
       </div>
 
       <el-pagination
-        v-if="total > 0"
+        v-if="total > size"
         background
         layout="prev, pager, next"
         :total="total"
         :page-size="size"
         :current-page="page"
-        @current-change="onPageChange"
+        @current-change="loadAndShow"
         style="margin-top: 20px; text-align: center"
       />
-    </div>
+    </section>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, nextTick, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { feedbackApi } from '@/api'
-import { useUserStore } from '@/store/user'
+import { usePagedQuery } from '@/composables/usePagedQuery'
 
-const userStore = useUserStore()
-
+const route = useRoute()
+const router = useRouter()
 const formRef = ref(null)
+const historyTitle = ref(null)
 const submitting = ref(false)
-const loading = ref(false)
-const myFeedback = ref([])
-const total = ref(0)
-const page = ref(1)
-const size = ref(10)
+const record = computed(() => {
+  const id = route.query.record
+  return typeof id === 'string' && /^[1-9]\d*$/.test(id) && Number.isSafeInteger(+id) ? id : ''
+})
+const { rows: myFeedback, total, page, size, loading, error, load } = usePagedQuery(async params => {
+  if (!record.value) return feedbackApi.my(params)
+  const feedback = await feedbackApi.detail(record.value)
+  return { list: [feedback], total: 1 }
+})
 
 const form = reactive({
   type: '',
@@ -125,8 +144,8 @@ const form = reactive({
 
 const rules = {
   type: [{ required: true, message: '请选择反馈类型', trigger: 'change' }],
-  title: [{ required: true, message: '请输入标题', trigger: 'blur' }],
-  content: [{ required: true, message: '请输入反馈内容', trigger: 'blur' }],
+  title: [{ required: true, whitespace: true, message: '请输入标题', trigger: 'blur' }],
+  content: [{ required: true, whitespace: true, message: '请输入反馈内容', trigger: 'blur' }],
 }
 
 const typeMap = {
@@ -145,52 +164,25 @@ function typeColor(type) {
 }
 
 async function handleSubmit() {
-  if (!formRef.value) return
-  try {
-    await formRef.value.validate()
-  } catch {
-    return
-  }
+  if (!formRef.value || submitting.value) return
   submitting.value = true
   try {
+    if (!await formRef.value.validate().catch(() => false)) return
     await feedbackApi.submit({
-      ...form,
-      userId: userStore.userInfo.userId,
+      type: form.type,
+      title: form.title.trim(),
+      content: form.content.trim(),
+      contact: form.contact.trim(),
     })
-    ElMessage.success('反馈提交成功，感谢您的支持！')
-    form.type = ''
-    form.title = ''
-    form.content = ''
-    form.contact = ''
-    fetchMyFeedback()
+    ElMessage.success('反馈提交成功')
+    formRef.value?.resetFields()
+    if (record.value) await router.replace('/feedback#history')
+    else loadAndShow(1)
   } catch {
-    ElMessage.error('提交失败，请稍后重试')
+    // The request interceptor displays the server message. Preserve the draft.
   } finally {
     submitting.value = false
   }
-}
-
-async function fetchMyFeedback() {
-  loading.value = true
-  try {
-    const res = await feedbackApi.my({
-      userId: userStore.userInfo.userId,
-      page: page.value,
-      size: size.value,
-    })
-    myFeedback.value = res.list || []
-    total.value = res.total || 0
-  } catch {
-    myFeedback.value = []
-    total.value = 0
-  } finally {
-    loading.value = false
-  }
-}
-
-function onPageChange(p) {
-  page.value = p
-  fetchMyFeedback()
 }
 
 function formatTime(time) {
@@ -199,9 +191,21 @@ function formatTime(time) {
   return String(time)
 }
 
-onMounted(() => {
-  fetchMyFeedback()
-})
+function showHistory() {
+  historyTitle.value?.focus({ preventScroll: true })
+  historyTitle.value?.scrollIntoView({ block: 'start' })
+}
+
+async function loadAndShow(number) {
+  const result = await load(number)
+  await nextTick()
+  if (result || error.value) showHistory()
+}
+
+watch([record, () => route.hash], ([id, hash]) => {
+  if (id || hash === '#history') loadAndShow(1)
+  else load(1)
+}, { immediate: true })
 </script>
 
 <style scoped>
@@ -213,25 +217,31 @@ onMounted(() => {
 .page-header {
   margin-bottom: 24px;
 }
-.page-header h2 {
-  font-size: 24px;
+.title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   margin-bottom: 8px;
 }
+.title-line .el-button { min-height: 36px; }
+.page-header h1 { font-size: 24px; }
 .page-header p {
   color: #666;
 }
 .form-card {
   margin-bottom: 32px;
 }
-.my-feedback-section {
-  margin-top: 32px;
+.back { color: var(--green); font-size: 14px; font-weight: 600; }
+.scope { margin: 0 0 12px; }
+.history-error {
+  padding: 18px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }
-.section-title {
-  font-size: 18px;
-  font-weight: 600;
-  margin-bottom: 16px;
-  color: #1a1a2e;
-}
+.history-error .el-button { margin-left: 10px; }
 .feedback-item {
   margin-bottom: 12px;
 }
@@ -245,6 +255,7 @@ onMounted(() => {
   padding-top: 2px;
 }
 .feedback-content {
+  overflow-wrap: anywhere;
   flex: 1;
   min-width: 0;
 }
@@ -261,6 +272,7 @@ onMounted(() => {
   margin-bottom: 8px;
 }
 .feedback-meta {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -285,5 +297,14 @@ onMounted(() => {
   font-size: 14px;
   color: #333;
   line-height: 1.6;
+}
+.feedback-text, .reply-text { white-space: pre-wrap; }
+@media (max-width: 600px) {
+  .feedback-page { padding: 18px 14px 30px; }
+  .page-header { margin-bottom: 16px; }
+  .page-header p { font-size: 14px; }
+  .form-card :deep(.el-button) { width: 100%; min-height: 40px; }
+  .feedback-row { flex-direction: column; gap: 8px; }
+  .feedback-content { width: 100%; }
 }
 </style>

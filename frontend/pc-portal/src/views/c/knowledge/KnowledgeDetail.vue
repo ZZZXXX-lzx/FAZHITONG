@@ -40,103 +40,70 @@
         <div class="article-content">{{ article.content }}</div>
       </el-card>
 
-      <div class="related-section" v-if="relatedArticles.length">
+      <section class="related-section" v-if="article.related?.length">
         <h3 class="section-title">相关推荐</h3>
         <div class="related-list">
-          <el-card
-            v-for="item in relatedArticles"
-            :key="item.id"
-            class="related-card"
-            shadow="hover"
-            @click="goDetail(item.id)"
-          >
-            <div class="related-title">{{ item.title }}</div>
-            <div class="related-time">{{ formatTime(item.createTime) }}</div>
-          </el-card>
+          <router-link v-for="item in article.related" :key="item.id" :to="detailLink(item.id)">
+            <el-card class="related-card" shadow="hover">
+              <div class="related-title">{{ item.title }}</div>
+              <div class="related-time">{{ formatTime(item.createTime) }}</div>
+            </el-card>
+          </router-link>
         </div>
-      </div>
+      </section>
 
-      <div class="seq-nav" v-if="seqList.length">
-        <el-button :disabled="!prevArticle" @click="goDetail(prevArticle.id)">
-          ← 上一篇：{{ prevArticle ? prevArticle.title : '没有了' }}
-        </el-button>
-        <el-button :disabled="!nextArticle" @click="goDetail(nextArticle.id)">
-          下一篇：{{ nextArticle ? nextArticle.title : '没有了' }} →
-        </el-button>
-      </div>
-
-      <div class="back-btn">
-        <el-button @click="$router.push('/knowledge')">返回知识库</el-button>
-      </div>
+      <nav class="seq-nav" v-if="article.previous || article.next" aria-label="同类文章">
+        <router-link v-if="article.previous" :to="detailLink(article.previous.id)" rel="prev">
+          ← 上一篇：{{ article.previous.title }}
+        </router-link>
+        <router-link v-if="article.next" :to="detailLink(article.next.id)" rel="next">
+          下一篇：{{ article.next.title }} →
+        </router-link>
+      </nav>
     </template>
 
-    <el-empty v-if="!loading && !article" description="文章不存在或已下架" />
+    <el-empty v-else-if="!loading && missing" description="文章不存在或已下架" />
+    <div v-else-if="!loading" role="alert" class="error">
+      文章加载失败 <el-button type="primary" plain @click="fetchArticle(route.params.id)">重试</el-button>
+    </div>
+    <div v-if="!loading" class="back-btn">
+      <router-link :to="{ name: 'Knowledge', query: listQuery }">返回知识库</router-link>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
+import { useRoute } from 'vue-router'
 import { User, Document, View, Clock } from '@element-plus/icons-vue'
 import { knowledgeApi } from '@/api'
+import { knowledgeSearchState } from '@/utils/searchQuery'
 
 const route = useRoute()
-const router = useRouter()
-
 const article = ref(null)
-const relatedArticles = ref([])
 const loading = ref(false)
+const missing = ref(false)
+const listQuery = computed(() => knowledgeSearchState(route.query).query)
+let request = 0
+
+function detailLink(id) {
+  return { name: 'KnowledgeDetail', params: { id }, query: listQuery.value }
+}
 
 async function fetchArticle(id) {
-  loading.value = true
+  const current = ++request
+  article.value = null
+  missing.value = !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))
+  loading.value = !missing.value
+  if (missing.value) return
   try {
     const res = await knowledgeApi.getArticle(id)
-    article.value = res
-    if (res && res.categoryId) {
-      fetchRelated(res.categoryId, id)
-      loadSeq(res.categoryId, id)
-    }
-  } catch {
-    article.value = null
+    if (current === request) article.value = res
+  } catch (error) {
+    if (current === request) missing.value = error.response?.status === 404
   } finally {
-    loading.value = false
+    if (current === request) loading.value = false
   }
-}
-
-// 上一篇/下一篇：按同类文章时间倒序定位
-const seqList = ref([])
-const currentIdx = ref(-1)
-
-async function loadSeq(categoryId, currentId) {
-  try {
-    const res = await knowledgeApi.articles({ categoryId, page: 1, size: 50 })
-    seqList.value = res.list || []
-    currentIdx.value = seqList.value.findIndex(a => String(a.id) === String(currentId))
-  } catch {
-    seqList.value = []
-    currentIdx.value = -1
-  }
-}
-
-const prevArticle = computed(() => (currentIdx.value > 0 ? seqList.value[currentIdx.value - 1] : null))
-const nextArticle = computed(() => (currentIdx.value >= 0 && currentIdx.value < seqList.value.length - 1 ? seqList.value[currentIdx.value + 1] : null))
-
-async function fetchRelated(categoryId, currentId) {
-  try {
-    const res = await knowledgeApi.articles({
-      categoryId,
-      page: 1,
-      size: 4,
-    })
-    const list = res.list || []
-    relatedArticles.value = list.filter(a => String(a.id) !== String(currentId)).slice(0, 3)
-  } catch {
-    relatedArticles.value = []
-  }
-}
-
-function goDetail(id) {
-  router.push(`/knowledge/${id}`)
 }
 
 function parseTags(tags) {
@@ -151,21 +118,16 @@ function formatTime(time) {
   return String(time)
 }
 
-watch(() => route.params.id, (newId) => {
-  if (newId) {
-    fetchArticle(newId)
-  }
-})
-
-onMounted(() => {
-  if (route.params.id) {
-    fetchArticle(route.params.id)
-  }
-})
+watch(() => route.params.id, id => {
+  if (route.name === 'KnowledgeDetail') fetchArticle(id)
+}, { immediate: true })
+onBeforeUnmount(() => { request++ })
 </script>
 
 <style scoped>
 .knowledge-detail {
+  min-height: 220px;
+  overflow-wrap: anywhere;
   max-width: 900px;
   margin: 0 auto;
   padding: 32px 20px;
@@ -262,17 +224,22 @@ onMounted(() => {
   flex-wrap: wrap;
   margin-bottom: 16px;
 }
-.seq-nav .el-button {
-  max-width: 46%;
+.seq-nav a, .back-btn a {
+  display: inline-block;
+  border: 1px solid #ccdcd8;
+  border-radius: 6px;
+  background: white;
+  padding: 10px 14px;
+  color: var(--green);
 }
-.seq-nav .el-button span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.seq-nav a { max-width: 48%; }
+.seq-nav a[rel="next"] { margin-left: auto; }
+.seq-nav a:hover, .back-btn a:hover { background: #edf7f4; }
+.error { padding: 24px; text-align: center; }
 @media (max-width: 560px) {
   .seq-nav { flex-direction: column; align-items: stretch; }
-  .seq-nav .el-button { max-width: 100%; }
+  .seq-nav a { max-width: 100%; width: 100%; }
+  .knowledge-detail { padding: 16px 12px; }
 }
 @media (max-width: 768px) {
   .related-list {
