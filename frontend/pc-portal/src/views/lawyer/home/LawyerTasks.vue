@@ -36,6 +36,7 @@
         </div>
         <div class="actions">
           <el-button link type="primary" :disabled="busy" @click="change(task, 'toggle')">{{ task.done ? '恢复' : '完成' }}</el-button>
+          <el-button v-if="!task.done" link type="primary" :disabled="busy" @click="handover = task">团队分派</el-button>
           <el-button link :disabled="busy" @click="openEditor(task)">编辑</el-button>
           <el-button link type="danger" :disabled="busy" @click="change(task, 'delete')">删除</el-button>
         </div>
@@ -65,15 +66,18 @@
         <el-button type="primary" :disabled="!form.title.trim() || conflict" :loading="busy" @click="save">保存</el-button>
       </template>
     </el-dialog>
+    <TaskHandover v-if="handover" :task="handover" @close="handover = null" />
   </el-card>
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { useBusinessDay } from '@/composables/useBusinessDay'
 import { consultationApi } from '@/api'
 
+const TaskHandover = defineAsyncComponent(() => import('./TaskHandover.vue'))
+const handover = ref(null)
 const props = defineProps({ caseId: Number })
 const emit = defineEmits(['changed'])
 const size = 5

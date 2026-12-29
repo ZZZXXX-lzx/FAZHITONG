@@ -24,6 +24,7 @@ article { display: grid; grid-template-columns: 96px minmax(0,1fr) auto; align-i
 .meta { gap: 6px 12px; font-size: 13px; color: var(--muted); }
 .tag { border-radius: 4px; padding: 0 6px; background: #e7f4ee; color: #116455; font-size: 12px; }
 .tag.OBLIGATION { color: #804b0e; background: #fff1dc; }
+.tag.BOARD { color: #075b6b; background: #def3f6; }
 .tag.TASK { color: #524994; background: #efecff; }
 .tag.CONTRACT, .tag.IP { color: #295890; background: #ecf3fd; }
 .next { color: #9a5919; }

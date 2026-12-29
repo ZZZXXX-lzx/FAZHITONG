@@ -1,6 +1,7 @@
 import { agendaQuery, kindsFor } from './agenda.js'
 
 export const noticeKinds = {
+  BIZ_TASK: '办案任务', BIZ_TASK_DUE: '任务期限', BIZ_TASK_CLOSED: '任务撤回',
   BIZ_CASE_UPDATE: '单篇变动', BIZ_CASE_MATCH: '案例追踪', BIZ_LAW: '法规变动', BIZ_STUDIO: '协作审批', BIZ_STUDIO_CLOSED: '协作撤回',
   BIZ_CONSULT: '咨询答复', BIZ_ENTRUST: '委托进度', BIZ_RECEIVED: '收到的委托',
   BIZ_LAWYER: '律师审核', BIZ_ENTERPRISE: '企业审核', BIZ_AID: '法律援助',
@@ -17,7 +18,7 @@ export function noticeLabel(item) {
 
 export function windowsFor(role) {
   const kinds = kindsFor(role)
-  if (kinds.includes('TASK') || kinds.includes('OBLIGATION')) return windows
+  if (kinds.includes('BOARD') || kinds.includes('TASK') || kinds.includes('OBLIGATION')) return windows
   return { OPEN: windows.OPEN, TODAY: windows.TODAY, UPCOMING: windows.UPCOMING, LATER: windows.LATER }
 }
 
@@ -33,7 +34,8 @@ export function inboxState(q, role) {
   const reminders = q.tab === 'reminders'
   const page = typeof q.page === 'string' && /^[1-9]\d*$/.test(q.page) && +q.page <= 2147483647 ? +q.page : 1
   if (reminders) {
-    const view = typeof q.view === 'string' && Object.hasOwn(windowsFor(role), q.view) ? q.view : 'OPEN'
+    const validSource = !q.kind || kindsFor(role).includes(q.kind)
+    const view = validSource && typeof q.view === 'string' && Object.hasOwn(windowsFor(role), q.view) ? q.view : 'OPEN'
     return { reminders, page, kind: kindsFor(role).includes(q.kind) ? q.kind : 'ALL', view }
   }
   const status = typeof q.status === 'string' && Object.hasOwn(readFilters, q.status) ? q.status : 'all'
@@ -94,6 +96,8 @@ export function detailLink(message) {
     case 'BIZ_CASE_UPDATE': return { to: { path: '/case-follow', query: { follow: record } }, label: '查看案例变动' }
     case 'BIZ_CASE_MATCH': return { to: { path: '/case-watch', query: { watch: record } }, label: '查看新增案例' }
     case 'BIZ_LAW': return { to: { path: '/studio', query: { tab: 'laws', watch: record } }, label: '查看订阅变化' }
+    case 'BIZ_TASK':
+    case 'BIZ_TASK_DUE': return { to: { path: '/studio', query: { tab: 'board', task: record } }, label: '查看办案任务' }
     case 'BIZ_STUDIO': return { to: { path: '/studio', query: { tab: 'team', ref: record } }, label: '查看协作进度' }
     case 'BIZ_CONSULT': return { to: '/consultation', label: '我的咨询' }
     case 'BIZ_AID': return { to: '/legal-aid', label: '法律援助' }

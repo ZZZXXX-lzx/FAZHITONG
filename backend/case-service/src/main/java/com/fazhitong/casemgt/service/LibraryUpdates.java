@@ -45,6 +45,46 @@ public class LibraryUpdates {
         return result;
     }
 
+    public record ReviewFilter(String feed, String keyword, int page) {}
+
+    /** Only the admin opens this queue. A single snapshot keeps facet counts and pages consistent. */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public Map<String, Object> reviews(ReviewFilter filter) {
+        String feed = filter.feed() == null ? "" : filter.feed().strip();
+        String keyword = filter.keyword() == null ? "" : filter.keyword().strip();
+        if ((!feed.isEmpty() && !feed.matches("[a-z0-9_-]{1,32}")) || keyword.length() > 128
+                || filter.page() < 1) {
+            throw new BusinessException(400, "请核对资料来源、标题关键词和页码");
+        }
+        String where = " FROM library_sync_item WHERE state='review'";
+        var params = new java.util.ArrayList<Object>();
+        if (!keyword.isEmpty()) {
+            where += " AND LOCATE(?,title)>0";
+            params.add(keyword);
+        }
+        var counts = new LinkedHashMap<String, Long>();
+        db.query("SELECT feed,COUNT(*)" + where + " GROUP BY feed ORDER BY feed",
+                rs -> { counts.put(rs.getString(1), rs.getLong(2)); }, params.toArray());
+        long total = feed.isEmpty() ? counts.values().stream().mapToLong(Long::longValue).sum()
+                : counts.getOrDefault(feed, 0L);
+        if (!feed.isEmpty()) {
+            where += " AND feed=?";
+            params.add(feed);
+        }
+        int size = 20;
+        long pages = Math.max(1, (total + size - 1) / size);
+        long page = Math.min(filter.page(), pages);
+        params.add(size);
+        params.add((page - 1) * size);
+        var rows = db.queryForList("""
+                SELECT feed,title,source_url AS sourceUrl,
+                       DATE_FORMAT(checked_at,'%Y-%m-%d %H:%i:%s') AS checkedAt
+                """ + where + " ORDER BY checked_at DESC,source_url LIMIT ? OFFSET ?", params.toArray());
+        return Map.of("items", rows, "total", total, "counts", counts, "page", page,
+                "pages", pages, "size", size);
+    }
+
     /** Administrator-triggered checks only. Do not run full table scans on heartbeat polling. */
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public Map<String, Object> quality() {

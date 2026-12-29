@@ -326,9 +326,9 @@ def collect_laws(client, feed, known, changes, pending=()):
         if not path or urlsplit(path).netloc != 'flkoss.obs-bj2.cucloud.cn':
             raise Unavailable('未取得官方文档地址')
         docx = client.read(path, limit=16_000_000)
-        if docx.startswith((b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1', b'%PDF-')):
-            # Some official Word links serve legacy binary documents. Flag only that
-            # edition for review, without blocking later items in this feed.
+        if docx.startswith((b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1', b'%PDF-', br'{\rtf1')):
+            # The DOCX endpoint also serves DOC, PDF and RTF. Quarantine that edition
+            # for review, but keep unknown responses (e.g. an outage page) retryable.
             changes.mark(feed, url, title, 'review')
             continue
         if not docx.startswith(b'PK'):

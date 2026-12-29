@@ -49,14 +49,29 @@ class AgendaRemindersTest {
     }
 
     @Test
+    void teamTasksUseTheActiveRoleOnlyOutsidePrivateCaseAndContractScopes() {
+        var general = new AgendaAccess.Scope(4, "USER", null, null, null, null);
+        var board = AgendaSources.available(general, "BOARD").get(0);
+        assertTrue(board.actionable() && board.pendingTask());
+        var sql = board.select("TRUE", Projection.ITEMS, true);
+        for (String name : List.of("t.handler_id=:owner", "t.reviewer_id=:owner", "t.review_open=1",
+                "t.stage='REVIEW'", "t.stage IN ('OFFERED','ACTIVE','RETURNED')")) assertTrue(sql.contains(name));
+        for (String name : List.of("t.brief", "c.owner_id=:owner", "studio_material", "studio_task_event"))
+            assertFalse(sql.contains(name));
+        for (var context : List.of(new AgendaAccess.Scope(4, "LAWYER", null, 8L, null, null),
+                new AgendaAccess.Scope(4, "ENTERPRISE", 5L, null, 8L, null)))
+            assertThrows(BusinessException.class, () -> AgendaSources.available(context, "BOARD"));
+    }
+
+    @Test
     void roleBoundariesAndProjectionAreAppliedInSqlBeforePagination() {
         var member = new AgendaAccess.Scope(4, "USER", null, null, null, null);
-        assertEquals(1, AgendaSources.available(member, "ALL").size());
+        assertEquals(2, AgendaSources.available(member, "ALL").size());
         assertThrows(BusinessException.class, () -> AgendaSources.available(member, "TASK"));
         assertThrows(BusinessException.class, () -> AgendaSources.available(member, "CONTRACT"));
         var scope = new AgendaAccess.Scope(4, "ADMIN", 8L, null, null, null);
         var sources = AgendaSources.available(scope, "ALL");
-        assertEquals(5, sources.size());
+        assertEquals(6, sources.size());
         for (var source : sources) {
             var sql = source.select(AgendaReminders.window(source), Projection.REMINDERS, false);
             var counts = source.select("TRUE", Projection.COUNT, false);

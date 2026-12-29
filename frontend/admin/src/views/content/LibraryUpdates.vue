@@ -14,12 +14,14 @@
         </p>
       </div>
       <div class="buttons">
+        <el-button v-if="info" @click="showReviews = !showReviews" :aria-expanded="showReviews">{{ showReviews ? '收起复核列表' : '待复核原文' }}</el-button>
         <el-button :loading="checking" @click="inspect">资料质检</el-button>
         <el-button v-if="failure || !info?.online" @click="refresh()">刷新状态</el-button>
         <el-button v-else @click="expanded = !expanded" :aria-expanded="expanded">{{ expanded ? '收起明细' : '更新明细' }}</el-button>
         <el-button type="primary" plain :loading="sending || busy" :disabled="!info?.online || failure" @click="refresh(true)">立即检查更新</el-button>
       </div>
     </div>
+    <LibraryReviewList v-if="showReviews" :names="names" :version="reviewVersion" />
     <section v-if="report" class="quality" aria-label="资料质检报告">
       <div class="sync-head">
         <strong>资料质检 · {{ checkedAt }}</strong>
@@ -60,16 +62,6 @@
         </table>
       </div>
       <p>时间均为北京时间。不同来源独立更新，扫描件、条号不连续或未能拆分的页面需核对。条约目录附官方原件链接。法院原文索引只记录标题、发布日期和原文链接，不计入站内案例数。</p>
-      <details v-if="info.reviews?.length">
-        <summary>待复核原文（最近 {{ info.reviews.length }} 项）</summary>
-        <ul>
-          <li v-for="row in info.reviews" :key="row.sourceUrl">
-            {{ names[row.feed] }} ·
-            <a v-if="official(row.sourceUrl)" :href="row.sourceUrl" target="_blank" rel="noopener noreferrer">{{ row.title }} ↗</a>
-            <span v-else>{{ row.title }}</span>
-          </li>
-        </ul>
-      </details>
     </template>
   </section>
 </template>
@@ -78,6 +70,7 @@
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage } from 'element-plus'
 import { libraryApi } from '@/api'
+import LibraryReviewList from './LibraryReviewList.vue'
 
 const metrics = { editions: '法规版本', articles: '编号条文', activeCases: '在架案例', links: '法院原文索引', pending: '待补录', reviews: '待复核' }
 const report = ref(null), checking = ref(false), checkedAt = ref('')
@@ -107,13 +100,9 @@ const delayed = computed(() => sortedFeeds.value.filter(isDelayed).length)
 function stamp(value) {
   return value ? new Date(Date.parse(value) + 8 * 3600000).toISOString().slice(0, 16).replace('T', ' ') : '—'
 }
-function official(url) {
-  try {
-    const u = new URL(url)
-    return u.protocol === 'https:' && !u.username && !u.password && !u.port &&
-      ['www.court.gov.cn', 'www.spp.gov.cn', 'flk.npc.gov.cn', 'www.cac.gov.cn', 'treaty.mfa.gov.cn', 'www.jsfy.gov.cn', 'ipc.court.gov.cn'].includes(u.hostname)
-  } catch { return false }
-}
+const showReviews = ref(false)
+const reviewVersion = computed(() => [info.value?.reviewTotal,
+  ...sortedFeeds.value.map(row => row.lastSuccess)].join('|'))
 
 let timer, stopped = false, version = 0
 async function refresh(request = false) {
@@ -154,14 +143,11 @@ onBeforeUnmount(() => { stopped = true; clearTimeout(timer) })
 .sync-head, .buttons { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .buttons .el-button { margin: 0; }
 h3 { margin: 0; font-size: 16px; }
-p, details { color: #516962; margin: 6px 0 0; line-height: 1.6; font-size: 13px; }
+p { color: #516962; margin: 6px 0 0; line-height: 1.6; font-size: 13px; }
 .delayed { color: #9a510b; }
 .table-wrap { overflow: auto; margin-block: 15px 8px; }
 table { background: #fff; width: 100%; text-align: left; font-size: 12px; line-height: 1.5; border-spacing: 0; }
 td, th { padding: 9px; border-bottom: 1px solid #e1ebe6; white-space: nowrap; }
 td:last-child { white-space: normal; min-width: 150px; }
 thead th { background: #e6efec; }
-summary { cursor: pointer; font-weight: 600; }
-a { color: #096957; }
-ul { padding-inline-start: 18px; }
 </style>

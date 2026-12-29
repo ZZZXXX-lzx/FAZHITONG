@@ -4,9 +4,9 @@
       <div>
         <small>法智通　/　专业工具</small>
         <h1>办案工作台</h1>
-        <p>材料保留在本页。关闭前请导出加密档案，原件另行保存。</p>
+        <p>本页工作请保存加密档案。团队任务在账号下同步，原件另行保存。</p>
       </div>
-      <div class="counts">
+      <div v-if="tab !== 'board'" class="counts">
         <div
           v-for="[n, t] in [
             [s.selected.length, '类案'],
@@ -19,7 +19,7 @@
         </div>
       </div>
     </header>
-    <div v-if="urgent.length" class="row">
+    <div v-if="tab !== 'board' && urgent.length" class="row">
       <mark
         >逾期 {{ urgent.filter((t) => deadline(t, day) === '已逾期').length }} · 今日到期
         {{ urgent.filter((t) => deadline(t, day) === '今日到期').length }} · 三天内
@@ -31,7 +31,7 @@
         {{ name }}{{ key === 'laws' && updates ? ' · ' + updates : '' }}
       </button>
     </nav>
-    <div class="row topic">
+    <div v-if="tab !== 'board'" class="row topic">
       <input
         v-model="s.name"
         placeholder="输入本次研究或案件名称"
@@ -51,14 +51,16 @@
     <div v-show="tab === 'files'">
       <Materials :s="s" @report="output('证据目录')" @deal="open('contract')" />
     </div>
-    <ProgressBoard v-if="tab === 'progress'" :s="s" :day="day" @open="open" />
+    <ProgressBoard v-if="tab === 'progress'" :s="s" :day="day" @open="open" @assign="assign" />
+    <TeamBoard v-show="tab === 'board'" :active="tab === 'board'" :s="s" :source="source" ref="board" />
     <CaseAnalysis v-if="tab === 'analysis'" :s="s" @files="open('files')" @report="output('办案分析')" />
     <div v-show="tab === 'assist'"><Assistant :s="s" /></div>
     <div v-show="tab === 'work'"><Practice :day="day" :s="s" /></div>
     <div v-show="tab === 'contract'"><Contract :s="s" /></div>
     <div v-show="tab === 'team'"><Collaboration :s="s" /></div>
-    <div v-if="tab === 'export'">
-      <section>
+    <!-- Keep account uploads alive when users change tools, without rendering hidden reports. -->
+    <div v-show="tab === 'export'">
+      <section v-if="tab === 'export'">
         <h2>加密档案</h2>
         <p>
           包含选中案例、已提取的材料文字、合同、工作记录与草稿。不含原始附件、临时输入和浏览器关注列表。请妥善保存口令，遗失无法找回。
@@ -68,6 +70,7 @@
             type="password"
             autocomplete="new-password"
             v-model="password"
+            :disabled="saving"
             placeholder="档案口令，至少 10 位"
             aria-label="档案口令"
           />
@@ -78,7 +81,19 @@
         </div>
         <p role="status">{{ archiveMessage }}</p>
       </section>
-      <section>
+      <AccountArchive
+        v-if="user.isLoggedIn"
+        :active="tab === 'export'"
+        :s="s"
+        :password="password"
+        :saving="saving"
+        :linked="linked"
+        @saving="saveState"
+        @restore="restoreFile"
+        @saved="synced"
+        @removed="unlink"
+      />
+      <section v-if="tab === 'export'">
         <h2>报告与交接</h2>
         <div class="row">
           <label v-for="section in sections" :key="section"
@@ -100,7 +115,7 @@
 </template>
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute, onBeforeRouteLeave } from 'vue-router'
+import { useRoute, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { contractApi, matterApi } from '@/api'
 import { useUserStore } from '@/store/user'
 import { seal, unseal } from './vault'
@@ -111,6 +126,8 @@ import Research from './Research.vue'
 import Materials from './Materials.vue'
 import { validWorkflow } from './workflow'
 import ProgressBoard from './ProgressBoard.vue'
+import TeamBoard from './TeamBoard.vue'
+import AccountArchive from './AccountArchive.vue'
 import { dayKey, finished, reminders, deadline, validProgress } from './progress'
 import CaseAnalysis from './CaseAnalysis.vue'
 import Assistant from './Assistant.vue'
@@ -158,6 +175,7 @@ const tabs = {
   files: '卷宗证据',
   analysis: '办案分析',
   progress: '进度与结案',
+  board: '团队办案',
   assist: '庭审与维权',
   work: '工时与交接',
   contract: '合同审阅',
@@ -165,6 +183,19 @@ const tabs = {
   export: '报告归档',
 }
 const tab = ref(Object.hasOwn(tabs, route.query.tab) ? route.query.tab : 'study')
+const board = ref(),
+  source = ref(null)
+function assign(task) {
+  if (board.value?.hasDraft() && !confirm('将放弃团队办案中尚未提交的草稿，确认继续？')) return
+  source.value = { task }
+  open('board')
+}
+watch(
+  () => [route.query.tab, route.query.task],
+  ([key]) => {
+    if (key === 'board') open('board')
+  },
+)
 const sections = ['类案研究', '证据目录', '办案分析', '庭审准备', '工时交接', '合同检查']
 const password = ref(''),
   saving = ref(false),
@@ -172,7 +203,9 @@ const password = ref(''),
   choice = ref([sections[0]]),
   archiveMessage = ref(''),
   exportMessage = ref('')
+let archiveVisit = 0
 function open(key) {
+  if (tab.value === 'export' && key !== 'export') archiveVisit++
   tab.value = key
   window.scrollTo(0, 0)
 }
@@ -191,17 +224,33 @@ watch(
   },
   { deep: true, flush: 'sync' },
 )
+const openedSession = user.token
+function hasChanges() {
+  // A logout or account change must clear private drafts, even if the old tab has unsaved edits.
+  if (user.token !== openedSession || (localStorage.getItem('token') || '') !== openedSession) return false
+  return dirty.value || board.value?.hasDraft()
+}
 function unload(e) {
-  if (dirty.value) {
+  if (hasChanges()) {
     e.preventDefault()
     e.returnValue = ''
   }
 }
-onBeforeRouteLeave(() => !dirty.value || confirm('离开后本页材料将清除，确认已保存或不再需要？'))
+onBeforeRouteUpdate((to, from) => {
+  if (
+    to.query.tab === 'board' &&
+    to.query.task &&
+    to.query.task !== from.query.task &&
+    board.value?.hasDraft()
+  )
+    return confirm('打开另一项任务会放弃当前尚未提交的团队草稿，确认继续？')
+})
+onBeforeRouteLeave(() => !hasChanges() || confirm('离开后本页材料将清除，确认已保存或不再需要？'))
 watch(
   () => user.token,
   () => {
     s.value = empty()
+    source.value = linked.value = null
     password.value = ''
     dirty.value = false
     window.location.reload()
@@ -248,13 +297,35 @@ async function backup() {
     saving.value = false
   }
 }
+const linked = ref(null)
+function saveState(value) {
+  saving.value = value
+  if (value) archiveMessage.value = ''
+}
+function synced(link, snapshot) {
+  linked.value = link
+  password.value = ''
+  dirty.value = snapshot !== JSON.stringify(s.value)
+  if (dirty.value) archiveMessage.value = '同步期间出现新修改，请再次保存。'
+}
+function unlink(id) {
+  if (linked.value?.id === id) {
+    linked.value = null
+    dirty.value = true
+  }
+}
 async function restore(e) {
   const file = e.target.files[0]
   e.target.value = ''
-  if (!file) return
+  if (file) await restoreFile(file, null)
+}
+async function restoreFile(file, link) {
+  const visit = archiveVisit
   saving.value = true
   try {
     const r = await unseal(file, password.value)
+    if (user.token !== openedSession || (localStorage.getItem('token') || '') !== openedSession) return
+    if (visit !== archiveVisit) throw Error('已切换工具，本次恢复已取消。请核对本页内容后重试。')
     for (const [k, v] of Object.entries(empty())) {
       if (
         Array.isArray(v)
@@ -276,13 +347,17 @@ async function restore(e) {
       !r.contracts.every((c) => typeof c.text === 'string')
     )
       throw Error('无效材料')
-    if (dirty.value && !confirm('恢复将替换本页内容，是否继续？')) return
+    if (hasChanges() && !confirm('恢复将替换本页内容和未提交草稿，是否继续？')) return
+    source.value = null
+    linked.value = link
     s.value = r
     generation.value++
     mask.value = true
     password.value = ''
     dirty.value = false
-    archiveMessage.value = '已恢复，原始附件请另行保管。'
+    archiveMessage.value = link
+      ? '已恢复个人档案 #' + link.id + '，版本 ' + link.revision + '。'
+      : '已恢复，原始附件请另行保管。'
   } catch (err) {
     archiveMessage.value = err.message
   } finally {

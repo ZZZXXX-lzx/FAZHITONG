@@ -12,6 +12,7 @@
       <div class="row">
         <button @click="$emit('open', 'analysis')">核查证据与庭审</button
         ><button @click="$emit('open', 'work')">新增任务与交接</button>
+        <button @click="$emit('open', 'board')">查看团队看板</button>
       </div>
     </section>
     <section>
@@ -25,8 +26,7 @@
       <p v-if="!groups[filter].length">当前没有符合条件的任务。</p>
       <article v-for="t in groups[filter]" :key="s.tasks.indexOf(t)">
         <div class="row">
-          <b>{{ status(t) }}</b
-          ><mark v-if="deadline(t, day)">{{ deadline(t, day) }}</mark
+          <b>{{ status(t) }}</b><mark v-if="deadline(t, day)">{{ deadline(t, day) }}</mark
           ><span>{{ t.owner }}　{{ t.due }}</span>
         </div>
         <h3>{{ t.task }}</h3>
@@ -37,6 +37,7 @@
             {{ new Date(r.at).toLocaleString() }}　{{ r.actor }} · {{ r.action }}　{{ r.note }}
           </p>
         </details>
+        <button v-if="active !== t && !finished(t)" @click="$emit('assign', t)">复制到团队办案</button>
         <button v-if="active !== t" @click="edit(t)">
           {{ finished(t) ? '重新办理' : t.done ? '复核任务' : '处理任务' }}
         </button>
@@ -119,7 +120,7 @@ import {
   closeText,
 } from './progress'
 const { s, day } = defineProps({ s: Object, day: String })
-defineEmits(['open'])
+defineEmits(['open', 'assign'])
 const outline = computed(() => (s.facts.trim() || s.files.length ? analyze(s).outline : []))
 const scores = computed(() => metrics(s, outline.value)),
   gaps = computed(() => pending(s, outline.value))

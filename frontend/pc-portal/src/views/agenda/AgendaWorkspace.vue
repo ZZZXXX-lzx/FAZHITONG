@@ -13,7 +13,7 @@
         <el-button :icon="Download" :disabled="!total || dirty || loading || filters.view === 'UNDATED' || busy"
           @click="exporter.open(criteria, scope, total)">导出日历</el-button>
         <el-button type="primary" :icon="Plus" :disabled="cannotAdd"
-          @click="add">新建日程</el-button>
+          @click="add">{{ addTeam ? '新建团队任务' : '新建日程' }}</el-button>
       </div>
     </div>
     <el-result v-if="invalid" class="fzt-panel" title="日程链接无效" sub-title="请从本人的案件或合同进入。">
@@ -50,6 +50,7 @@
         </div>
       </form>
       <p v-if="dirty" class="note" role="status">搜索词已修改，查询后会更新日程和导出范围。</p>
+      <p v-else-if="filters.kind === 'BOARD'" class="note">仅显示轮到我接收、办理或复核的任务。移交后会转到下一位处理人的日程。</p>
       <p v-else-if="filters.view === 'OVERDUE'" class="note">仅统计到期日早于今天、仍待处理的待办或履约节点。</p>
       <div class="columns">
         <AgendaMonth :view="filters.view" :month="filters.month" :day="filters.day" :today="today" :kinds="kinds"
@@ -89,6 +90,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Download, Search, Plus, Refresh } from '@element-plus/icons-vue'
 import { agendaApi, consultationApi } from '@/api'
@@ -104,16 +106,19 @@ import ObligationProgress from '../enterprise/obligations/ObligationProgress.vue
 
 const props = defineProps({ role: String })
 const app = useAppStore()
+const router = useRouter()
 const previousFilters = window.history.state?.reminderReturn
 const editor = ref(null), exporter = ref(null), progress = ref(null), busy = ref(false)
 const { read, keyword, applied, summary, filters, today, kinds, tabs, label, dirty, hasLinked, invalid,
   rows, size, page, total, loading, error, apply, byMonth, byDay, byView, search, clear, saved, query,
   scope, criteria } = useAgenda(props.role)
 const cannotAdd = computed(() => invalid.value || busy.value || (hasLinked.value && (!summary.value || loading.value)))
+const addTeam = computed(() => filters.value.kind === 'BOARD' ||
+  (filters.value.view === 'UNDATED' && !kinds.value.includes('TASK')))
 const intro = computed(() => ({
-  LAWYER: '查看庭审与会面安排，跟进案件待办。',
-  ENTERPRISE: '统一查看个人安排、合同履约和台账到期日。',
-}[props.role] || '安排会面、材料提交和其他重要事项。'))
+  LAWYER: '查看庭审与会面安排，跟进案件待办与团队任务。',
+  ENTERPRISE: '查看团队任务、个人安排、合同履约和台账到期日。',
+}[props.role] || '安排会面、材料提交，跟进团队任务。'))
 const emptyTitle = computed(() => {
   if (filters.value.itemId) return '此项已处理、改期或不可用'
   if (filters.value.kind !== 'ALL' || applied.value) return '未找到符合筛选条件的日程'
@@ -135,6 +140,9 @@ function onSaved(item) {
 function add() {
   if (cannotAdd.value) return
   const { caseId, contractId, month, day, kind, view } = filters.value
+  if (addTeam.value) {
+    return router.push({ name: 'Studio', query: { ...query.value, tab: 'board', from: 'agenda', newTask: '1' } })
+  }
   const date = day || (view === 'WEEK' || today.value.startsWith(month) ? today.value : month + '-01')
   const task = kind === 'TASK' || view === 'UNDATED'
   editor.value.open(null, view === 'UNDATED' ? null : date,

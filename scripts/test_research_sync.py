@@ -278,6 +278,28 @@ class LawSources(unittest.TestCase):
         self.assertEqual([v['state'] for v in result.items.values()], ['review', 'ok'])
         self.assertEqual((len(result.laws), result.failed), (1, 0))
 
+    def test_rtf_word_downloads_go_to_review_without_blocking_docx(self):
+        client = Mock()
+        rows = [dict(self.entry, bbbs=c * 32) for c in 'abc']
+        link = dict(data=dict(url='https://flkoss.obs-bj2.cucloud.cn/a.doc'))
+        client.api.side_effect = [dict(total=len(rows), rows=rows)] + [
+            response for row in rows for response in (dict(data=dict(self.detail, **row)), link)]
+        client.read.side_effect = [br'{\rtf1 \ansi example}', br'{\rtf1\adeflang2052 example}',
+                                   document('测试条例', '第一条 完整正文。')]
+        result = sources.collect(client, 'local', set(), {}, pending={self.url})
+        self.assertEqual([v['state'] for v in result.items.values()], ['review', 'review', 'ok'])
+        self.assertEqual([r['source_url'] for r in result.laws], [laws.DETAIL + rows[-1]['bbbs']])
+        self.assertEqual(result.failed, 0)
+
+    def test_unrecognized_download_keeps_cursor_and_does_not_publish(self):
+        client = Mock()
+        client.api.side_effect = [dict(total=9000, rows=[self.entry]), dict(data=self.detail),
+                                  dict(data=dict(url='https://flkoss.obs-bj2.cucloud.cn/a.doc'))]
+        client.read.return_value = b'<html>Service unavailable</html>'
+        result = sources.collect(client, 'local', set(), {}, resume_page=67)
+        self.assertEqual((result.failed, result.resume_page), (1, 67))
+        self.assertFalse(result.items or result.laws)
+
     def test_document_source_and_repeated_check(self):
         client = Mock()
         catalog = dict(total=1, rows=[self.entry])

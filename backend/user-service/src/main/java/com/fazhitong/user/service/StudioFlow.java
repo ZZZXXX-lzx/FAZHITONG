@@ -17,11 +17,11 @@ public class StudioFlow {
     public record Submission(String kind, String title, String brief, Recipient first, Recipient second) {}
     public record Decision(int revision, String action, String note) {}
     private static final String SCOPE = "(owner_id=? OR (stage<>'CANCELLED' AND (first_id=? OR second_id=?)))";
-    private static String field(String input, int max) {
+    static String field(String input, int max) {
         if (input == null || input.isBlank() || input.length() > max) throw new BusinessException(400, "请检查填写内容和长度");
         return input.strip();
     }
-    private void verify(Recipient user) {
+    static void verify(JdbcTemplate db, Recipient user) {
         if (user == null || user.id <= 0 || !Integer.valueOf(1).equals(db.queryForObject(
                 "SELECT COUNT(*) FROM `user` WHERE id=? AND BINARY account=? AND status=1",
                 Integer.class, user.id, field(user.account, 64))))
@@ -31,8 +31,8 @@ public class StudioFlow {
     public String create(long uid, Submission s) {
         if (s == null || !Set.of("CASE","CONTRACT","RESEARCH","HANDOVER").contains(field(s.kind,20)))
             throw new BusinessException(400,"不支持的流程");
-        verify(s.first);
-        if (s.second != null) verify(s.second);
+        verify(db,s.first);
+        if (s.second != null) verify(db,s.second);
         if (s.first.id == uid || (s.second != null && (s.second.id == uid || s.second.id == s.first.id)))
             throw new BusinessException(400,"各环节需使用不同的账号");
         String id = UUID.randomUUID().toString();

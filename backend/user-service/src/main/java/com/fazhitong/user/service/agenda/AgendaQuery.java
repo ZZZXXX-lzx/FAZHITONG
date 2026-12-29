@@ -49,7 +49,7 @@ public class AgendaQuery {
             String monthRange = date + " BETWEEN :first AND :last";
             String week = date + " BETWEEN :today AND :weekEnd";
             String overdue = source.actionable() ? date + " < :today" : "1=0";
-            String undated = source.kind().equals("TASK") ? date + " IS NULL" : "1=0";
+            String undated = source.pendingTask() ? date + " IS NULL" : "1=0";
             if (summary) return String.join(" OR ", monthRange, week, overdue, undated);
             return switch (filter.view()) {
                 case "DAY" -> date + "=:day" + (filter.itemId() == null ? "" : " AND " + source.id() + "=:itemId");
@@ -108,8 +108,8 @@ public class AgendaQuery {
                 SELECT kind, CASE WHEN item_date BETWEEN :first AND :last THEN item_date END AS grid_day,
                     COUNT(*) AS entries,
                     COUNT(CASE WHEN item_date BETWEEN :today AND :weekEnd THEN 1 END) AS week_total,
-                    COUNT(CASE WHEN kind IN ('TASK','OBLIGATION') AND item_date < :today THEN 1 END) AS overdue,
-                    COUNT(CASE WHEN kind='TASK' AND item_date IS NULL THEN 1 END) AS undated
+                    COUNT(CASE WHEN kind IN ('TASK','BOARD','OBLIGATION') AND item_date < :today THEN 1 END) AS overdue,
+                    COUNT(CASE WHEN kind IN ('TASK','BOARD') AND item_date IS NULL THEN 1 END) AS undated
                 """ + query.from(Projection.GRID) + " GROUP BY kind,grid_day ORDER BY grid_day,kind",
                 query.params(), new DataClassRowMapper<>(Totals.class));
         var days = new ArrayList<Day>();

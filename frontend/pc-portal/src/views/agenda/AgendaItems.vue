@@ -10,6 +10,7 @@
           <span class="kind"><i></i>{{ sources[row.kind] }}</span>
           <span v-if="row.startTime" class="time">{{ row.startTime }} – {{ row.endTime }}</span>
           <span v-else-if="row.kind === 'EVENT'">全天</span>
+          <span v-else-if="row.kind === 'BOARD'">{{ stages[row.category] }}</span>
           <span v-else-if="row.kind === 'OBLIGATION'">{{ types[row.category] }}</span>
           <span v-if="late(row)" class="late">已逾期</span>
           <span v-else-if="row.itemDate === today && row.kind !== 'EVENT'" class="due">今天到期</span>
@@ -45,17 +46,19 @@
 <script setup>
 import { Location } from '@element-plus/icons-vue'
 import { sources, dayLabel, agendaLink } from '@/utils/agenda'
+import { stages } from '../c/studio/board'
 import { types, yuan } from '@/utils/obligations'
 
 const props = defineProps({ rows: Array, today: String, query: Object, busy: Boolean })
 const emit = defineEmits(['edit', 'remove', 'complete'])
 function late(row) {
-  return row.itemDate && row.itemDate < props.today && ['TASK', 'OBLIGATION'].includes(row.kind)
+  return row.itemDate && row.itemDate < props.today && ['TASK', 'BOARD', 'OBLIGATION'].includes(row.kind)
 }
 function label(date) {
   return (date && date.slice(0,4) !== props.today.slice(0,4) ? date.slice(0,4) + '年' : '') + dayLabel(date)
 }
 function linkName(row) {
+  if (row.kind === 'BOARD') return '处理团队任务 · ' + row.linkedTitle
   if (row.kind === 'IP') return '查看知识产权' + (row.linkedTitle ? ' · ' + row.linkedTitle : '')
   if (row.kind === 'CONTRACT') return '查看合同' + (row.linkedTitle ? ' · ' + row.linkedTitle : '')
   return (row.linkedTitle || (row.caseId ? '案件' : '合同')) + ' · #' + (row.caseId || row.contractId)
@@ -74,6 +77,7 @@ article + article { border-top: 1px solid var(--line); }
 .kind { gap: 6px; color: var(--tone); font-weight: 500; }
 .kind i { width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
 .EVENT { --tone: #087564; }
+.BOARD { --tone: #07677e; }
 .TASK { --tone: #5456ad; }
 .OBLIGATION { --tone: #976014; }
 .CONTRACT { --tone: #245f9b; }

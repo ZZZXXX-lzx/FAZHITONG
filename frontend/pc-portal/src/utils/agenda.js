@@ -1,5 +1,5 @@
 export const sources = {
-  EVENT: '个人安排', TASK: '律师待办', OBLIGATION: '合同履约', CONTRACT: '合同到期', IP: '知识产权到期',
+  EVENT: '个人安排', BOARD: '团队任务', TASK: '律师待办', OBLIGATION: '合同履约', CONTRACT: '合同到期', IP: '知识产权到期',
 }
 export const weekdays = ['一', '二', '三', '四', '五', '六', '日']
 const dateMs = 86400000
@@ -47,6 +47,7 @@ export function monthCells(month, days = []) {
 
 export function kindsFor(role, context = {}) {
   const result = ['ALL', 'EVENT']
+  if (!context.caseId && !context.contractId) result.push('BOARD')
   if (!context.contractId && ['LAWYER', 'ADMIN'].includes(role)) result.push('TASK')
   if (!context.caseId && ['ENTERPRISE', 'ADMIN'].includes(role)) {
     result.push('OBLIGATION', 'CONTRACT')
@@ -58,8 +59,8 @@ export function kindsFor(role, context = {}) {
 export function agendaViews(kinds, kind) {
   const active = key => kinds.includes(key) && (kind === 'ALL' || kind === key)
   const views = ['MONTH', 'WEEK']
-  if (active('TASK') || active('OBLIGATION')) views.push('OVERDUE')
-  if (active('TASK')) views.push('UNDATED')
+  if (active('BOARD') || active('TASK') || active('OBLIGATION')) views.push('OVERDUE')
+  if (active('BOARD') || active('TASK')) views.push('UNDATED')
   return views
 }
 
@@ -80,7 +81,7 @@ export function readAgenda(query, role, today) {
     filters.view = 'DAY'
     filters.day = query.day
   } else {
-    filters.view = views.includes(query.view) ? query.view : 'MONTH'
+    filters.view = (!query.kind || filters.kind === query.kind) && views.includes(query.view) ? query.view : 'MONTH'
   }
   if (query.itemId !== undefined) {
     if (filters.view !== 'DAY' || filters.kind === 'ALL' || !validId(query.itemId)) return null
@@ -104,6 +105,7 @@ export function agendaQuery(filters, page = 1) {
 
 export function agendaLink(row, returnQuery) {
   const query = { ...returnQuery, from: 'agenda' }
+  if (row.kind === 'BOARD') return { name: 'Studio', query: { ...query, tab: 'board', task: String(row.id) } }
   if (row.caseId) return { name: 'CaseWorkspace', params: { id: row.caseId }, query }
   if (row.contractId) {
     if (row.kind === 'OBLIGATION') query.plan = String(row.id)

@@ -27,7 +27,7 @@ test('仅保留阅读状态、筛选与分页，切换筛选后从首页开始',
   assert.deepEqual(inboxQuery(state, state.page), query)
   assert.deepEqual(inboxQuery(state), { type: 'BIZ_AID', status: 'unread' })
   assert.deepEqual(inboxQuery(personal), {})
-  assert.equal(windowsFor('USER').OVERDUE, undefined)
+  assert.equal(windowsFor('USER').OVERDUE, '已逾期')
   assert.equal(windowsFor('LAWYER').OVERDUE, '已逾期')
   assert.deepEqual(inboxState({ tab: 'reminders', kind: 'TASK', view: 'OVERDUE' }, 'USER'),
     { reminders: true, page: 1, kind: 'ALL', view: 'OPEN' })

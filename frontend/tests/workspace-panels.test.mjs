@@ -21,6 +21,7 @@ async function panel(kind, api, confirm = async () => {}, props = {}, emit = () 
   const context = vm.createContext({ defineExpose: () => {}, defineProps: () => props, defineEmits: () => emit, clearTimeout })
   const modules = {
     vue: {
+      defineAsyncComponent: loader => ({ loader }),
       ref: value => ({ value }), reactive: value => value, onMounted: () => {},
       onBeforeUnmount: callback => cleanups.push(callback),
     },

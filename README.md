@@ -2,6 +2,8 @@
 
 法智通为个人、律师和企业提供法规与案例检索、咨询、文书起草、客户及案件管理、合同审查和合规台账。管理端负责用户与资质审核、内容维护、反馈处理和运营统计。
 
+**[法智通 v1.2.0](docs/upgrade-1.2.0.md)**　[团队办案](http://127.0.0.1:3000/studio?tab=board)支持跨账号分派、经办复核、材料逐件授权和案件进度表。待办联动[我的日程](http://127.0.0.1:3000/agenda?kind=BOARD)与站内消息，可在[报告归档](http://127.0.0.1:3000/studio?tab=export)同步个人加密档案。已有库先备份并执行迁移。
+
 **[法智通 v1.1.9](docs/upgrade-1.1.9.md)**　[进度与结案](http://127.0.0.1:3000/studio?tab=progress)汇总任务、补查复核、原件核对、庭审和结案清单。支持期限提醒、证据图谱 PNG、报告差异和结案清单 Word 导出。
 
 **[法智通 v1.1.8](docs/upgrade-1.1.8.md)**　[办案分析](http://127.0.0.1:3000/studio?tab=analysis)增加证据图谱与手工关联、跨来源差异核查、补查任务、庭审进度和报告版本对比。
@@ -32,7 +34,7 @@
 
 [消息中心与审核补正](docs/upgrade-1.0.3.md)已接入[统一日程](docs/upgrade-agenda.md)。点门户右上角铃铛，可查看业务答复、跟进委托、定位单条待办或履约、延后未来事项的提醒。律师与企业可按资料版本核对审核意见，修改后重新提交。
 
-从 [v1.0.3](https://github.com/ZZZXXX-lzx/FAZHITONG/tree/v1.0.3) 或 [v1.0.2](https://github.com/ZZZXXX-lzx/FAZHITONG/tree/v1.0.2) 升级请先在备份副本中迁移数据库、检查结构并导入资料，再同步更新门户、后台与服务端。当前标准库有 64 张表，包含日程、资料更新、审核记录与个人提醒设置。
+从 [v1.0.3](https://github.com/ZZZXXX-lzx/FAZHITONG/tree/v1.0.3) 或 [v1.0.2](https://github.com/ZZZXXX-lzx/FAZHITONG/tree/v1.0.2) 升级请先在备份副本中迁移数据库、检查结构并导入资料，再同步更新门户、后台与服务端。当前标准库有 70 张表，包含团队任务、个人档案、日程、资料更新和审核记录。
 
 [1.0.2 案件、履约与研究资料](docs/upgrade-matters.md) · [工作台与检索升级](docs/upgrade-next.md) · [1.0.1 历史升级记录](docs/upgrade-1.0.1.md) · [部署说明](fazhitong-docs/09-deployment.html) · [产品路线](docs/product-upgrade-roadmap.md)
 

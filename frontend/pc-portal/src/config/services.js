@@ -21,6 +21,7 @@ export const commonServices = [
   { icon: Document, color: '#1a56db', bg: '#e8effc', title: '文书生成', desc: '按模板填写或起草，导出 Word 文档', path: '/documents', perm: 'DOCUMENT' },
   { icon: ChatDotRound, color: '#0d9488', bg: '#e0f4f1', title: '法律咨询', desc: '在线提问，查看智能答复或律师回复', path: '/consultation', perm: 'CONSULTATION' },
   { icon: Files, color: '#096756', bg: '#ddf3ed', title: '办案工作台', desc: '类案对比、证据目录、合同审阅和报告', path: '/studio' },
+  { icon: Connection, color: '#0b7365', bg: '#e4f6f0', title: '团队办案', desc: '分派任务、复核结果、跟踪案件进度', path: '/studio?tab=board' },
   { icon: Search, color: '#087566', bg: '#e4f6f0', title: '案例追踪', desc: '跟进已保存检索中新入库的案例', path: '/case-watch', perm: 'CASE_SEARCH' },
   { icon: Search, color: '#2563eb', bg: '#e6edfe', title: '案例检索', desc: '按案由、法院与关键词检索案例', path: '/cases', perm: 'CASE_SEARCH' },
   { icon: Calendar, color: '#087564', bg: '#e4f3ee', title: '我的日程', desc: '安排会面、查看期限和导出日历', path: '/agenda', roles: ['USER', 'LAWYER', 'ENTERPRISE'] },

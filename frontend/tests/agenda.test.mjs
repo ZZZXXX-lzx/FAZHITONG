@@ -45,7 +45,7 @@ test('日程关联范围非法时禁止默认展开全部记录', () => {
 test('角色与所选来源限定视图，待办独有未定日期，过期的合同不算逾期待办', () => {
   assert.deepEqual(agendaViews(kindsFor('LAWYER'), 'TASK'), ['MONTH', 'WEEK', 'OVERDUE', 'UNDATED'])
   assert.deepEqual(agendaViews(kindsFor('LAWYER'), 'EVENT'), ['MONTH', 'WEEK'])
-  assert.deepEqual(agendaViews(kindsFor('ENTERPRISE'), 'ALL'), ['MONTH', 'WEEK', 'OVERDUE'])
+  assert.deepEqual(agendaViews(kindsFor('ENTERPRISE'), 'ALL'), ['MONTH', 'WEEK', 'OVERDUE', 'UNDATED'])
   assert.deepEqual(agendaViews(kindsFor('ENTERPRISE'), 'CONTRACT'), ['MONTH', 'WEEK'])
   assert.deepEqual(readAgenda({ view: 'UNDATED', kind: 'TASK' }, 'USER', '2026-12-31').filters,
     { month: '2026-12', kind: 'ALL', view: 'MONTH' })
@@ -72,4 +72,16 @@ test('往返案件和台账时保留日期、来源和分页，剔除私密搜�
   assert.deepEqual(agendaLink({ kind: 'EVENT', caseId: 4 }, {}), { name: 'CaseWorkspace', params: { id: 4 }, query: { from: 'agenda' } })
   assert.equal(agendaLink({ kind: 'EVENT', id: 2 }, {}), null)
   assert.deepEqual(backToAgenda({ month: 'wrong', redirect: '/admin' }), { name: 'Agenda', query: {} })
+})
+
+test('各账号通过团队任务回到对应日程，独立案件和合同不混入同号团队任务', () => {
+  for (const role of ['USER', 'LAWYER', 'ENTERPRISE', 'ADMIN']) {
+    assert.deepEqual(agendaViews(kindsFor(role), 'BOARD'), ['MONTH', 'WEEK', 'OVERDUE', 'UNDATED'])
+    assert.ok(!kindsFor(role, { caseId: 57 }).includes('BOARD'))
+    assert.ok(!kindsFor(role, { contractId: 57 }).includes('BOARD'))
+    const query = { kind: 'BOARD', view: 'UNDATED', month: '2026-12', page: '2' }
+    const target = agendaLink({ id: 34, title: '隐藏', linkedTitle: '私密', kind: 'BOARD' }, query)
+    assert.deepEqual(target, { name: 'Studio', query: { ...query, from: 'agenda', task: '34', tab: 'board' } })
+    assert.deepEqual(backToAgenda(target.query), { name: 'Agenda', query })
+  }
 })

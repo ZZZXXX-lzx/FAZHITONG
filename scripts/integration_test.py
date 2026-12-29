@@ -735,6 +735,38 @@ class Platform(unittest.TestCase):
             self.assertEqual(saved["title"], cases[0]["causeName"])
             self.assertEqual(call(library + "/" + str(saved["id"]) + "/source", owner)["state"], "SAVED")
 
+    def test_library_review_search(self):
+        path = '/case/library/reviews/search'
+        query = {'page': 1, 'keyword': TAG}
+        call(path, body=query, expected=401)
+        call(path, self.user, query, expected=403)
+        for invalid in ({'page': 0}, {'keyword': '长' * 129}, {'feed': 'no spaces'}):
+            call(path, self.admin, dict(query, **invalid), expected=400)
+        self.assertEqual(call(path, self.admin, query)['items'], [])
+        if ENV.get('DB_HOST') != '127.0.0.1' or not ENV.get('DB_NAME', '').endswith('_test'):
+            return
+        from database import Database
+        db = Database(ENV)
+        prefix = 'https://flk.npc.gov.cn/detail?id=' + TAG
+        def row(i, feed, state='review'):
+            return f"('{prefix}{i:02d}','{feed}','{TAG} 复核%{i:02d}','{state}')"
+        records = [row(i, 'local') for i in range(31)] + [row(31, 'national'), row(32, 'local', 'ok'),
+                                                         row(33, 'local', 'pending')]
+        db.execute("INSERT INTO library_sync_item(source_url,feed,title,state) VALUES " + ','.join(records))
+        try:
+            first = call(path, self.admin, query)
+            self.assertEqual(first['counts'], {'local': 31, 'national': 1})
+            self.assertEqual((first['page'], first['pages'], first['total'], first['size']), (1, 2, 32, 20))
+            last = call(path, self.admin, dict(query, page=99))
+            self.assertEqual((last['page'], len(last['items'])), (2, 12))
+            joined = first['items'] + last['items']
+            self.assertEqual({r['sourceUrl'] for r in joined}, {prefix + f'{i:02d}' for i in range(32)})
+            filtered = call(path, self.admin, dict(query, feed='national', keyword=TAG + ' 复核%3'))
+            self.assertEqual((filtered['total'], filtered['items'][0]['sourceUrl']), (1, prefix + '31'))
+            self.assertEqual(call(path, self.admin, dict(query, keyword=TAG + ' 复核_3'))['total'], 0)
+        finally:
+            db.execute(f"DELETE FROM library_sync_item WHERE source_url LIKE '{prefix}%' AND title LIKE '{TAG} %'")
+
     def test_regulation_maintenance(self):
         base = "/case/regulation"
         url = base + "/maintenance"

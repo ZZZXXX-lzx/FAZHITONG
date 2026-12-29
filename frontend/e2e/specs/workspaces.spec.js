@@ -641,3 +641,45 @@ test('企业工作台跨北京时间零点自动刷新两组提醒，并保留�
   expect(new URL(deadlines.url()).searchParams.get('days')).toBe('7')
   await expect(panel.getByText('未来 7 天内暂无到期记录。')).toBeVisible()
 })
+
+test('待复核原文可独立打开，按标题和来源翻页，仅提供指定官网链接', async ({ page }) => {
+  await loginAdmin(page, '/regulation-manage')
+  const endpoint = '**/api/case/library/reviews/search'
+  const firstLoad = page.waitForResponse(r => r.url().endsWith('/case/library/reviews/search'))
+  await button(page, '待复核原文').click()
+  expect((await firstLoad).status()).toBe(200)
+  const panel = page.getByRole('region', { name: '待复核原文' })
+  await expect(panel.getByText(/匹配 \d+ 项/)).toBeVisible()
+  const rows = Array.from({ length: 32 }, (_, i) => ({
+    title: '复核样例' + (i + 1),
+    feed: i === 31 ? 'national' : 'local',
+    sourceUrl: i === 31 ? 'https://example.invalid/not-official' : 'https://flk.npc.gov.cn/detail?id=' + i,
+    checkedAt: '2026-12-29 10:00:00',
+  }))
+  await page.route(endpoint, async route => {
+    const { keyword, page, feed } = route.request().postDataJSON()
+    if (keyword !== '复核样例') return route.continue()
+    const filtered = rows.filter(row => !feed || row.feed === feed)
+    await route.fulfill({ json: { code: 0, data: {
+      items: filtered.slice((page - 1) * 20, page * 20),
+      counts: { national: 1, local: 31 },
+      size: 20, total: filtered.length, page, pages: Math.ceil(filtered.length / 20),
+    } } })
+  })
+  await panel.getByLabel('原文标题').fill('复核样例')
+  await button(panel, '查找原文').click()
+  await expect(panel.getByText('匹配 32 项')).toBeVisible()
+  await expect(panel.getByRole('link')).toHaveCount(20)
+  await panel.locator('.el-pager').getByText('2', { exact: true }).click()
+  await expect(panel.getByText('第 2 / 2 页')).toBeVisible()
+  await expect(panel.getByText('复核样例31 ↗')).toHaveAttribute('rel', 'noopener noreferrer')
+  await expect(panel.getByText('复核样例32（无可用官方链接）')).toBeVisible()
+  await panel.getByLabel('资料来源').selectOption('national')
+  await expect(panel.getByText('匹配 1 项')).toBeVisible()
+  await expect(panel.getByRole('link')).toHaveCount(0)
+  await button(panel, '重置筛选').click()
+  await expect(panel.getByLabel('原文标题')).toHaveValue('')
+  await expect(panel.getByText('复核样例32（无可用官方链接）')).toHaveCount(0)
+  await button(page, '收起复核列表').click()
+  await expect(panel).toHaveCount(0)
+})

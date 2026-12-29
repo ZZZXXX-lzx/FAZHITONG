@@ -10,7 +10,7 @@ import java.util.Set;
 public record AgendaFilter(String month, LocalDate day, String view, String kind, String keyword, Long caseId, Long contractId,
                            Long itemId) {
     private static final Set<String> VIEWS = Set.of("MONTH", "DAY", "WEEK", "OVERDUE", "UNDATED");
-    private static final Set<String> KINDS = Set.of("ALL", "EVENT", "TASK", "OBLIGATION", "CONTRACT", "IP");
+    private static final Set<String> KINDS = Set.of("ALL", "EVENT", "TASK", "BOARD", "OBLIGATION", "CONTRACT", "IP");
 
     public AgendaFilter {
         if (kind == null) kind = "ALL";

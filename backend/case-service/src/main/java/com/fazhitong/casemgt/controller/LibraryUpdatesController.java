@@ -20,6 +20,11 @@ public class LibraryUpdatesController {
         return ApiResult.success(updates.status(true));
     }
 
+    @PostMapping("/reviews/search")
+    public ApiResult<Map<String, Object>> reviews(@RequestBody LibraryUpdates.ReviewFilter filter) {
+        return ApiResult.success(updates.reviews(filter));
+    }
+
     @GetMapping("/quality")
     public ApiResult<Map<String, Object>> quality() {
         return ApiResult.success(updates.quality());

@@ -85,6 +85,7 @@ const cells = computed(() => monthCells(props.month, props.days))
 .marks small { font-size: 10px; line-height: 1; }
 i:not(.el-icon) { display: inline-block; width: 7px; height: 7px; border-radius: 50%; }
 .EVENT { background: #138770; }
+.BOARD { background: #087e98; }
 .TASK { background: #5c65bf; }
 .OBLIGATION { background: #b57824; }
 .CONTRACT { background: #3671b4; }

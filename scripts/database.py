@@ -13,7 +13,7 @@ SCHEMA = (
     "phase5-investment", "phase6-legal-review", "phase7-team", "phase7-system-config",
     "phase8-operation-log", "seed-regulations", "seed-regulation-articles", "phase10-platform",
     "phase11-workspaces", "phase12-matters", "phase13-research", "phase14-agenda", "phase16-inbox", "phase17-workflow", "phase18-studio-inbox",
-    "phase19-law-watch", "phase20-case-watch", "phase21-case-follow",
+    "phase19-law-watch", "phase20-case-watch", "phase21-case-follow", "phase22-board",
 )
 TENANT_TABLES = (
     "enterprise_contract", "ip_record", "investment_record", "legal_review",
@@ -240,6 +240,12 @@ class Database:
             "case_watch": "id search_id baseline started_at checked_at",
             "case_watch_hit": "watch_id case_id found_at is_read",
             "law_watch": "id user_id title fingerprint summary previous_summary law_id checked_at changed_at",
+            "studio_case": "id owner_id name created_at",
+            "studio_task": "id case_id handler_id reviewer_id title brief due_date stage review_open revision updated_at",
+            "studio_task_event": "id task_id revision actor_id action note owner_only created_at",
+            "studio_material": "id task_id name body audience created_at",
+            "studio_due": "task_id recipient_id due_date phase sent_at",
+            "studio_archive": "id owner_id revision payload updated_at",
             "studio_reference": "ref_id flow_id",
             "studio_flow": "id owner_id first_id second_id kind title brief stage revision updated_at",
             "studio_flow_event": "flow_id revision actor_id action note created_at",
@@ -248,6 +254,8 @@ class Database:
             required.update((table, column) for column in names.split())
         if required - columns:
             raise SystemExit("缺少字段 " + ", ".join(".".join(item) for item in sorted(required - columns)))
+        if not self.has_unique_key("studio_due", "task_id,recipient_id,due_date,phase"):
+            raise SystemExit("studio_due 缺少去重索引，请核对 phase22-board.sql")
         for table, keys in (("profile_review", "kind,profile_id,revision"),
                             ("agenda_snooze", "user_id,owner_role,source_kind,source_id")):
             if not self.has_unique_key(table, keys):

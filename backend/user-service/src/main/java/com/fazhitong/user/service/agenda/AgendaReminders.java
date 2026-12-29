@@ -48,7 +48,7 @@ public class AgendaReminders {
         String date = source.date();
         return switch (source.kind()) {
             case "EVENT" -> date + " BETWEEN :today AND :weekEnd";
-            case "TASK" -> date + "<=:weekEnd";
+            case "TASK", "BOARD" -> date + "<=:weekEnd";
             case "OBLIGATION" -> date + "<=:latest AND DATEDIFF(o.due_date,:today)<=o.remind_days";
             case "CONTRACT", "IP" -> date + " BETWEEN :today AND :expiryEnd";
             default -> throw new IllegalArgumentException("未知提醒来源");

@@ -83,18 +83,18 @@ const localDay = useBusinessDay(() => { dialog.value?.close(); load() })
 const today = computed(() => summary.value?.today || localDay.value)
 const kinds = computed(() => kindsFor(props.role))
 const windows = computed(() => windowsFor(props.role))
-const action = { TASK: '办理待办', OBLIGATION: '跟进履约', CONTRACT: '查看到期日', IP: '查看到期日' }
+const action = { BOARD: '查看任务日程', TASK: '办理待办', OBLIGATION: '跟进履约', CONTRACT: '查看到期日', IP: '查看到期日' }
 const counts = computed(() => {
   if (!summary.value) return null
   const { overdue, today, upcoming, later } = summary.value.counts
   return { OPEN: overdue + today + upcoming, OVERDUE: overdue, TODAY: today, UPCOMING: upcoming, LATER: later }
 })
 const rangeText = computed(() => {
-  if (props.state.view === 'OVERDUE') return '只显示已过截止日且仍未办结的待办和履约。'
-  const lawyer = kinds.value.includes('TASK'), company = kinds.value.includes('OBLIGATION')
-  return (lawyer ? '安排和待办' : '个人安排') + '显示未来 7 天（含今天）。' +
+  if (props.state.view === 'OVERDUE') return '只显示已过截止日且仍待我处理的任务和履约事项。'
+  const company = kinds.value.includes('OBLIGATION')
+  return '安排和待办显示未来 7 天（含今天）。团队任务仅列当前待我处理的事项，延后日程提醒不会暂停站内消息。' +
     (company ? '履约按节点设置提前提醒，合同和知识产权提前 30 天提醒。' : '') +
-    (company || lawyer ? '未办结的逾期项会保留。' : '')
+    '未办结的逾期项会保留。'
 })
 const empty = computed(() => ({
   OVERDUE: '暂无逾期事项', TODAY: '今天暂无提醒', UPCOMING: '近期没有待提醒的事项', LATER: '还没有延后的提醒',

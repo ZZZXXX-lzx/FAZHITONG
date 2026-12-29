@@ -1,6 +1,7 @@
 package com.fazhitong.user.service.agenda;
 
 import com.fazhitong.common.exception.BusinessException;
+import com.fazhitong.user.service.BoardStore;
 import com.fazhitong.user.service.agenda.AgendaAccess.Scope;
 
 import java.util.ArrayList;
@@ -11,7 +12,8 @@ final class AgendaSources {
     enum Projection { GRID, COUNT, ITEMS, REMINDERS, REDACTED, TITLED }
 
     record Source(String kind, String date, String id, String title, String fields, String scope, String keywords) {
-        boolean actionable() { return kind.equals("TASK") || kind.equals("OBLIGATION"); }
+        boolean pendingTask() { return kind.equals("TASK") || kind.equals("BOARD"); }
+        boolean actionable() { return pendingTask() || kind.equals("OBLIGATION"); }
 
         String select(String condition, Projection projection, boolean search) {
             String projected = "";
@@ -25,6 +27,7 @@ final class AgendaSources {
                 if (projection == Projection.REMINDERS) {
                     projected += switch (kind) {
                         case "EVENT" -> ", e.revision,COALESCE(m.case_name,c.title) AS linked_title";
+                        case "BOARD" -> ", t.revision,c.name AS linked_title";
                         case "TASK" -> ", t.revision,m.case_name AS linked_title";
                         case "OBLIGATION" -> ", o.revision,c.title AS linked_title";
                         case "CONTRACT" -> ", c.revision,c.contract_no AS linked_title";
@@ -53,6 +56,17 @@ final class AgendaSources {
                 LEFT JOIN enterprise_contract c ON e.contract_id=c.id AND c.enterprise_id=:workspace
                 WHERE e.user_id=:owner AND e.owner_role=:role
                 """ + eventFilter, "LOCATE(:q,e.title) OR LOCATE(:q,e.location) OR LOCATE(:q,m.case_name) OR LOCATE(:q,c.title)"));
+
+        // Numeric team case IDs never refer to a lawyer case or enterprise contract.
+        if (scope.caseId() == null && scope.contractId() == null) {
+            all.add(new Source("BOARD", "t.due_date", "t.id", "t.title", """
+                    NULL AS location,NULL AS note,NULL AS case_id,NULL AS contract_id,c.name AS linked_title,
+                    t.stage AS category,t.revision,NULL AS amount,NULL AS assignee
+                    """, """
+                    FROM studio_task t JOIN studio_case c ON c.id=t.case_id
+                    WHERE
+                    """ + BoardStore.PENDING_FOR_ACCOUNT, "LOCATE(:q,t.title) OR LOCATE(:q,c.name)"));
+        }
 
         if (scope.lawyer() && scope.contractId() == null) {
             all.add(new Source("TASK", "t.due_date", "t.id", "t.title", """
