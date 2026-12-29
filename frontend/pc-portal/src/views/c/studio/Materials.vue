@@ -17,6 +17,7 @@
           accept=".docx,.pdf,.txt,.csv,.md,.png,.webp,.jpg,.jpeg"
           @change="read"
       /></label>
+      <button v-if="reading" type="button" @click="stopImport">停止导入</button>
       <button
         @click="
           s.files.push({
@@ -34,7 +35,7 @@
       <button @click="$emit('report')">导出目录</button>
     </div>
     <p role="status">{{ message }}</p>
-    <p v-for="err in errors" :key="err">{{ err }}</p>
+    <p v-for="(err, index) in errors" :key="index" role="alert">{{ err }}</p>
     <input
       v-if="s.files.length"
       v-model="filter"
@@ -83,7 +84,7 @@
   </section>
 </template>
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { directory, timeline } from './core'
 const { s } = defineProps({ s: Object })
 const emit = defineEmits(['report', 'deal'])
@@ -104,9 +105,25 @@ function contract(f) {
 function remove(i) {
   if (confirm('从工作台移除这份材料？')) s.files.splice(i, 1)
 }
+let active
+function stopImport() {
+  if (!active) return
+  active.abort()
+  active = null
+  reading.value = false
+  message.value = '已停止导入。已读完的材料已保留。'
+}
+onBeforeUnmount(stopImport)
+
 async function read(e) {
   const files = Array.from(e.target.files)
   e.target.value = ''
+  if (!files.length || active) return
+  active = new AbortController()
+  const { signal } = active
+  const report = (text) => {
+    if (!signal.aborted) message.value = text
+  }
   reading.value = true
   errors.value = []
   filter.value = ''
@@ -114,20 +131,26 @@ async function read(e) {
   try {
     const { readFile } = await import('./files')
     for (const file of files) {
-      message.value = '正在处理 ' + file.name
+      if (signal.aborted) return
+      report('正在处理 ' + file.name)
       try {
-        const item = await readFile(file, (m) => (message.value = m))
+        const item = await readFile(file, report, signal)
+        if (signal.aborted) return
         s.files.push(item)
         added++
       } catch (err) {
-        errors.value.push(file.name + ' · ' + err.message)
+        if (signal.aborted) return
+        errors.value.push(file.name + ' · ' + (err?.message || '读取失败，请检查文件后重新导入。'))
       }
     }
-    message.value = '已导入 ' + added + ' 份'
+    report('已导入 ' + added + ' 份')
   } catch {
-    message.value = '加载解析器失败，请重新打开页面'
+    report('加载解析器失败，请重新打开页面')
   } finally {
-    reading.value = false
+    if (!signal.aborted) {
+      active = null
+      reading.value = false
+    }
   }
 }
 </script>

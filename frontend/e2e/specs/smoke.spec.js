@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
+import { readFile } from 'node:fs/promises'
 import { test, expect, button, checkWidth, create, loginAdmin, register } from '../fixtures.js'
 import { admin } from '../playwright.config.js'
 
@@ -268,6 +270,86 @@ test('管理端逐项打开导航，窄屏可展开、关闭及跳转', async ({
   await expect(nav).toBeHidden()
   await checkWidth(page)
   expect(errors).toEqual([])
+})
+
+test('中文识别加载失败仍导入同批文字，释放资源后可重新选择原图', async ({ page }) => {
+  await page.goto('/studio?tab=files')
+  await expect(page.getByRole('heading', { name: '卷宗与证据目录' })).toBeVisible()
+  const encoded = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1250
+    canvas.height = 380
+    const context = canvas.getContext('2d')
+    context.fillStyle = 'white'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.fillStyle = 'black'
+    context.font = '72px sans-serif'
+    context.fillText('资料审核记录', 70, 108)
+    context.fillText('合同金额 12800 元', 70, 221)
+    context.fillText('收款日期 2026 年 12 月', 70, 335)
+    return canvas.toDataURL().split(',')[1]
+  })
+  const image = { name: '扫描件.png', mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64') }
+  const text = { name: '备注.txt', mimeType: 'text/plain', buffer: Buffer.from('原有批注') }
+  const input = page.locator('label.pick input[type=file]')
+  const body = page.getByLabel('材料正文')
+  const language = '**/ocr/chi_sim.traineddata.gz*'
+  const workers = page.workers().length
+  await page.context().route(language, route => route.fulfill({ status: 404, body: '' }))
+  await input.setInputFiles([image, text])
+  await expect(page.getByRole('alert').filter({ hasText: '扫描件.png' })).toContainText('中文识别引擎加载失败')
+  await expect(input).toBeEnabled()
+  await expect(body).toHaveValue('原有批注')
+  await expect.poll(() => page.workers().length).toBe(workers)
+  await page.context().unroute(language)
+  await input.setInputFiles(image)
+  await expect(body.nth(1)).toHaveValue(/12800/, { timeout: 30000 })
+  await expect(body.first()).toHaveValue('原有批注')
+  await expect(page.getByText('中文识别引擎加载失败', { exact: false })).toHaveCount(0)
+  await expect.poll(() => page.workers().length).toBe(workers)
+})
+
+test('双页扫描 PDF 逐页等待渲染，识别金额与页码一一对应', async ({ page }) => {
+  await page.goto('/studio?tab=files')
+  const picker = page.locator('label.pick input[type=file]')
+  // Two synthetic, image-only pages. No embedded text to fall back to.
+  const path = fileURLToPath(new URL('../fixtures/ocr-pages.pdf', import.meta.url))
+  await picker.setInputFiles(path)
+  const body = page.getByLabel('材料正文')
+  await expect(body).toHaveValue(/^【第1页】[\s\S]*12800[\s\S]*【第2页】[\s\S]*73260/, { timeout: 30000 })
+  await expect(page.locator('details input[type=number]').first()).toHaveValue('2')
+  await expect(picker).toBeEnabled()
+  await expect.poll(() => page.workers().length).toBe(0)
+})
+
+test('停止导入后保留已完成材料，重选文件不受上批迟到的结果影响', async ({ page }) => {
+  await page.goto('/studio?tab=files')
+  const picker = page.locator('label.pick input[type=file]')
+  const body = page.getByLabel('材料正文')
+  const note = text => ({ name: text + '.txt', mimeType: 'text/plain', buffer: Buffer.from(text) })
+  let pending
+  const language = '**/ocr/chi_sim.traineddata.gz*'
+  await page.context().route(language, route => { pending = route })
+  try {
+    const pdf = fileURLToPath(new URL('../fixtures/ocr-pages.pdf', import.meta.url))
+    await picker.setInputFiles([note('先完成'), {
+      name: '扫描件.pdf', mimeType: 'application/pdf', buffer: await readFile(pdf),
+    }, note('不应处理')])
+    await expect.poll(() => Boolean(pending)).toBe(true)
+    await button(page, '停止导入').click()
+    await expect(picker).toBeEnabled()
+    await expect(page.getByText(/已停止导入/)).toBeVisible()
+    await expect(body).toHaveValue('先完成')
+    await picker.setInputFiles(note('新一批'))
+    await expect(body.nth(1)).toHaveValue('新一批')
+  } finally {
+    if (pending && !pending.request().failure()) await pending.fulfill({ status: 404, body: '' })
+    await page.context().unroute(language)
+  }
+  await expect.poll(() => page.workers().length).toBe(0)
+  await expect(body).toHaveCount(2)
+  await expect(page.getByText(/中文识别引擎加载失败/)).toHaveCount(0)
+  await expect(page.getByText('已导入 1 份', { exact: true })).toBeVisible()
 })
 
 test.describe('台账窄屏操作', () => {

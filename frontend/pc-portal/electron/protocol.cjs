@@ -58,8 +58,10 @@ function createHandler(roots, gateway, fetchFile, send = fetch) {
 
     // Vite emits flat asset names. Never resolve renderer-supplied paths as
     // arbitrary files, including on Windows. History routes load the Vue shell.
-    const asset = /^\/(?:assets\/)?[\w-][\w.-]*\.[\w]+$/.test(pathname)
-    if (!asset && (pathname.startsWith('/assets/') || /[%\\:]/.test(pathname))) {
+    // The portal renderer also bundles one nested Tesseract language file.
+    const asset = /^\/(?:assets\/)?[\w-][\w.-]*\.[\w]+$/.test(pathname) ||
+      (host === 'portal' && pathname === '/ocr/chi_sim.traineddata.gz')
+    if (!asset && (/^\/(?:assets|ocr)\//.test(pathname) || /[%\\:]/.test(pathname))) {
       return new Response(null, { status: 404 })
     }
     const file = asset ? pathname.slice(1) : 'index.html'

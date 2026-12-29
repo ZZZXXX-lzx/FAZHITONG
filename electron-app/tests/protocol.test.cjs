@@ -30,6 +30,27 @@ test('两端的静态文件和历史路由分别指向各自的资源目录', as
   }
 })
 
+test('用户端从安装目录读取中文识别数据，文件缺失时不回退到首页', async () => {
+  const target = 'fzt://portal/ocr/chi_sim.traineddata.gz?v=1'
+  const file = pathToFileURL(path.join(roots.portal, 'ocr', 'chi_sim.traineddata.gz')).href
+  const handler = createHandler(roots, gateway, url => new Response(url))
+  assert.equal(await (await handler(new Request(target))).text(), file)
+  const missing = createHandler(roots, gateway, () => { throw Error('missing') })
+  assert.equal((await missing(new Request(target))).status, 404)
+})
+
+test('中文识别文件仅开放给用户端，拒绝其他目录或文件名', async () => {
+  const reads = []
+  const handler = createHandler(roots, gateway, url => reads.push(url))
+  for (const address of [
+    'fzt://admin/ocr/chi_sim.traineddata.gz', 'fzt://portal/ocr/unknown.gz',
+    'fzt://portal/ocr/nested/file.js', 'fzt://portal/ocr/index.html',
+  ]) {
+    assert.equal((await handler(new Request(address))).status, 404)
+  }
+  assert.deepEqual(reads, [])
+})
+
 test('不读取未授权目录、其他协议、越界资源或跨站 API', async () => {
   const accesses = []
   const handler = createHandler(roots, gateway, file => accesses.push(file), url => accesses.push(url))
