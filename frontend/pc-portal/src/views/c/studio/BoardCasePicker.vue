@@ -45,7 +45,7 @@ const selected = ref(null),
   error = ref(false)
 function select(item) {
   selected.value = item
-  emit('change', item?.id)
+  emit('change', item?.id, item)
 }
 function toggle() {
   if (panel.value?.open) search()

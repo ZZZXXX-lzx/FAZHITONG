@@ -293,6 +293,10 @@ def import_library(db):
     checked = json.loads((DATA / "manifest.json").read_text(encoding="utf-8"))["snapshot"]
     sql = "\n".join(statements(laws, cases, catalog(), snapshot_date=checked))
     added, upgraded, articles, inserted, listed, corrected = map(int, db.execute(sql).split())
+    # Fresh bulk imports can leave a near-empty cardinality estimate for the article index.
+    # Refresh after COMMIT so the first full-text filter does not scan all articles per law.
+    if added or upgraded or articles:
+        db.execute("ANALYZE TABLE regulation, regulation_article")
     print(f"资料库 {db.name} 新增 {added} 份法规，补齐 {upgraded} 份原始示例，"
           f"新增 {articles} 条条文、{inserted} 个公开案例、{listed} 条法院原文索引。"
           f"修正 {corrected} 个旧版分段，保留 {len(laws)-added-upgraded} 份法规、{len(cases)-inserted-corrected} 个案例。")

@@ -20,6 +20,7 @@ public class BoardStore {
             """;
     static final String COLUMNS = """
             t.id, t.case_id AS caseId, c.name AS caseName, c.owner_id AS ownerId,
+            (SELECT COUNT(*) FROM studio_review r WHERE r.task_id=t.id AND r.state<>'RESOLVED') AS pendingReviews,
             t.handler_id AS handlerId, t.reviewer_id AS reviewerId, t.title, t.stage, t.revision,
             DATE_FORMAT(t.due_date,'%Y-%m-%d') AS due,
             DATE_FORMAT(t.updated_at,'%Y-%m-%d %H:%i:%s') AS updatedAt

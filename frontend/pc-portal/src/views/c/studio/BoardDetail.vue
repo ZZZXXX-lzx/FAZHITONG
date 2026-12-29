@@ -23,6 +23,15 @@
       其他设备或成员更新了任务。请核对最新记录后再提交，本页草稿已保留。
       <button @click="changed = false">已核对新版本</button>
     </div>
+    <BoardIssues
+      v-if="task.issues"
+      ref="issues"
+      :task="task"
+      :me="me"
+      :busy="blocked"
+      @save="save"
+      @refresh="$emit('refresh')"
+    />
     <template v-if="options.length">
       <label v-if="!invitation || options.includes('DECLINE')">
         {{ invitation ? '拒收原因（接收时无需填写）' : '办理意见或变更原因' }}
@@ -34,12 +43,27 @@
           placeholder="记录将保存在案件历史中，提交前请核对内容"
         ></textarea>
       </label>
+      <label v-if="options.includes('RETURN') || draftIssues" class="tracking">
+        逐条复核意见（选填，每行一条）
+        <textarea
+          v-model="draftIssues"
+          rows="2"
+          maxlength="12012"
+          :disabled="busy"
+          placeholder="最多 12 条。退回后经办人逐条答复，复核人逐条确认。"
+        ></textarea>
+        <small>填写后只能随“退回补查”提交。留空时仅记录上方的退回说明。</small>
+      </label>
+      <p v-if="options.includes('SUBMIT') && task.issues?.counts.unanswered">
+        还有 {{ task.issues.counts.unanswered }} 条意见未答复，全部答复后方可提交。
+      </p>
+      <p v-if="options.includes('APPROVE') && task.pendingReviews">请先逐条确认复核意见再通过。</p>
       <div class="row">
         <button
           v-for="key in options.filter((k) => k !== 'RESCHEDULE')"
           :key="key"
           :class="{ primary: ['ACCEPT', 'SUBMIT', 'APPROVE'].includes(key), danger: key === 'CANCEL' }"
-          :disabled="blocked || (key !== 'ACCEPT' && !note.trim())"
+          :disabled="disabled(key)"
           @click="act(key)"
         >
           {{ actionName(task, key) }}
@@ -51,7 +75,7 @@
           <label
             >新期限（留空取消）<input type="date" v-model="due" min="1000-01-01" max="9999-12-31"
           /></label>
-          <button :disabled="blocked || !note.trim() || due === (task.due || '')" @click="act('RESCHEDULE')">
+          <button :disabled="disabled('RESCHEDULE') || due === (task.due || '')" @click="act('RESCHEDULE')">
             调整期限
           </button>
         </div>
@@ -60,6 +84,16 @@
     </template>
     <p v-if="feedback" role="status">{{ feedback }}</p>
     <template v-if="!invitation">
+      <BoardTime
+        v-if="task.effort"
+        ref="time"
+        :task="task"
+        :me="me"
+        :busy="blocked"
+        :today="today"
+        @save="save"
+        @refresh="$emit('refresh')"
+      />
       <BoardMaterials
         :task="task"
         :s="s"
@@ -81,6 +115,9 @@ import request from '@/api/request'
 import { useUserStore } from '@/store/user'
 import { permitted, actionName, isClosed, taskDue, stages, messageOf } from './board'
 import BoardHistory from './BoardHistory.vue'
+import BoardIssues from './BoardIssues.vue'
+import BoardTime from './BoardTime.vue'
+import { trackedIssues } from './team'
 import BoardMaterials from './BoardMaterials.vue'
 const props = defineProps({ s: Object, task: Object, active: Boolean, today: String, refreshing: Boolean })
 const emit = defineEmits(['refresh', 'back', 'declined', 'saving', 'reassign'])
@@ -94,24 +131,48 @@ const busy = ref(false),
   changed = ref(false),
   note = ref(''),
   due = ref(props.task.due || ''),
-  files = ref()
+  files = ref(),
+  issues = ref(),
+  time = ref(),
+  draftIssues = ref('')
 const blocked = computed(() => busy.value || changed.value || props.refreshing)
 let applied = 0
+function hasSubDraft() {
+  return (
+    !!draftIssues.value.trim() ||
+    issues.value?.hasDraft() ||
+    time.value?.hasDraft() ||
+    files.value?.hasDraft()
+  )
+}
 function hasDraft() {
-  return !!note.value.trim() || due.value !== (props.task.due || '') || files.value?.hasDraft()
+  return !!note.value.trim() || due.value !== (props.task.due || '') || hasSubDraft()
+}
+function disabled(key) {
+  if (blocked.value || (key !== 'ACCEPT' && !note.value.trim())) return true
+  if (issues.value?.hasDraft() || (key !== 'RETURN' && draftIssues.value.trim())) return true
+  if (key === 'SUBMIT' && props.task.issues?.counts.unanswered) return true
+  return key === 'APPROVE' && !!props.task.pendingReviews
 }
 watch(
   () => props.task,
   (now, old) => {
     if (now.revision === old.revision) return
     const editingDate = due.value !== (old.due || '')
-    if (now.revision !== applied && (note.value.trim() || editingDate || files.value?.hasDraft()))
-      changed.value = true
+    if (now.revision !== applied && (note.value.trim() || editingDate || hasSubDraft())) changed.value = true
     if (!editingDate || applied === now.revision) due.value = now.due || ''
     applied = 0
   },
 )
 function act(action) {
+  if (disabled(action)) return
+  let items
+  try {
+    if (action === 'RETURN') items = trackedIssues(draftIssues.value)
+  } catch (e) {
+    feedback.value = e.message
+    return
+  }
   const label = actionName(props.task, action)
   if (
     !confirm(
@@ -128,9 +189,10 @@ function act(action) {
     return
   save({
     url: '/user/board/' + props.task.id,
-    data: { action, note: note.value.trim(), due: due.value || null },
+    data: { action, note: note.value.trim(), due: due.value || null, issues: items },
     done: () => {
       note.value = ''
+      draftIssues.value = ''
     },
   })
 }
@@ -159,6 +221,16 @@ async function save({ url, data, remove, done }) {
 defineExpose({ hasDraft })
 </script>
 <style scoped>
+.tracking {
+  display: block;
+  background: #f2f7f5;
+  border-radius: 9px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+.tracking textarea {
+  min-height: 65px;
+}
 .heading {
   justify-content: space-between;
   margin-top: 0;

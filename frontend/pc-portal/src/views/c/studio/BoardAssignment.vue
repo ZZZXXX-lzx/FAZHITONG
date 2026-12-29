@@ -66,24 +66,39 @@
           :key="key"
         >
           <div class="row" v-if="visible">
-            <label
-              >{{ label }}编号<input
-                required
-                inputmode="numeric"
-                maxlength="16"
-                v-model.trim="form[key].id"
-                placeholder="工作台显示的账号编号"
-            /></label>
-            <label
-              >{{ label }}登录账号<input
-                required
-                maxlength="64"
-                v-model.trim="form[key].account"
-                autocomplete="off"
-                placeholder="请向对方确认"
-            /></label>
+            <label v-if="roster.length">
+              {{ label }}团队成员
+              <select v-model="form[key + 'Member']">
+                <option :value="null">手动输入编号和账号</option>
+                <option v-for="m in key === 'handler' ? handlers : reviewers" :key="m.id" :value="m.id">
+                  {{ display(m.id) }}
+                </option>
+              </select>
+            </label>
+            <template v-if="!form[key + 'Member']">
+              <label
+                >{{ label }}编号<input
+                  required
+                  inputmode="numeric"
+                  maxlength="16"
+                  v-model.trim="form[key].id"
+                  placeholder="工作台显示的账号编号"
+              /></label>
+              <label
+                >{{ label }}登录账号<input
+                  required
+                  maxlength="64"
+                  v-model.trim="form[key].account"
+                  autocomplete="off"
+                  placeholder="请向对方确认"
+              /></label>
+            </template>
           </div>
         </template>
+        <p v-if="rosterError && (form.external || form.delegate)">
+          暂时无法读取团队成员，可手动填写或
+          <button type="button" @click="reloadRoster">重试读取</button>
+        </p>
         <p v-if="form.needsReview">此项为补查任务，须由另一账号经办或复核。</p>
         <p v-if="!form.caseId">提交时新建独立案件。如需合并统计，请先选择已有团队案件。</p>
         <p role="alert" v-if="error">{{ error }}</p>
@@ -99,6 +114,8 @@ import { useUserStore } from '@/store/user'
 import { redact } from './core'
 import { assignment, messageOf } from './board'
 import BoardCasePicker from './BoardCasePicker.vue'
+import { useRoster } from './useRoster'
+const { roster, handlers, reviewers, display, rosterError, reloadRoster } = useRoster()
 const props = defineProps({
   s: Object,
   target: Object,
@@ -118,6 +135,8 @@ const form = reactive({
   title: props.retry?.title || '',
   brief: '',
   due: props.retry?.due || props.initialDue || '',
+  handlerMember: null,
+  reviewerMember: null,
   handler: {},
   reviewer: {},
   delegate: props.lawyer || !!props.retry,
@@ -150,6 +169,8 @@ async function submit() {
   try {
     const data = assignment(form, user.userInfo.userId)
     const who = [
+      data.handlerMember && '经办人 ' + display(data.handlerMember),
+      data.reviewerMember && '复核人 ' + display(data.reviewerMember),
       data.handler && '经办人 ' + data.handler.account + ' #' + data.handler.id,
       data.reviewer && '复核人 ' + data.reviewer.account + ' #' + data.reviewer.id,
     ]

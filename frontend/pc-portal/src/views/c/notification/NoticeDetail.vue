@@ -56,7 +56,7 @@ const visible = ref(false), loading = ref(false), error = ref(false)
 const message = ref(null), record = ref(null)
 const link = computed(() => message.value && detailLink(message.value))
 const states = { 0: '待受理', 1: '已受理', 2: '办理中', 3: '已完成', 5: '已取消' }
-const direct = item => ['BIZ_TASK', 'BIZ_TASK_DUE', 'BIZ_STUDIO', 'BIZ_LAW', 'BIZ_CASE_MATCH', 'BIZ_CASE_UPDATE'].includes(item.type)
+const direct = item => ['BIZ_TEAM', 'BIZ_TASK', 'BIZ_TASK_DUE', 'BIZ_STUDIO', 'BIZ_LAW', 'BIZ_CASE_MATCH', 'BIZ_CASE_UPDATE'].includes(item.type)
 const readers = {
   BIZ_CONSULT: consultationApi.getById,
   BIZ_FEEDBACK: feedbackApi.detail,

@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.DataClassRowMapper;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
@@ -29,7 +30,7 @@ public class RegulationMaintenance {
     private static final Map<String, String> ISSUES = Map.of(
             "ALL", "1=1", "SOURCE", LINK, "STATUS", STATUS, "AUTHORITY", ISSUER, "ARTICLES", EMPTY);
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Result list(String keyword, String lawType, String issue, PageParam page) {
         if (!ISSUES.containsKey(issue)) throw new BusinessException(400, "未知的法规缺项");
         if (keyword.length() > 200) throw new BusinessException(400, "关键词最多 200 个字符");
@@ -41,11 +42,18 @@ public class RegulationMaintenance {
                     COUNT(CASE WHEN %s THEN 1 END) AS no_articles
                 """.formatted(LINK, STATUS, ISSUER, EMPTY);
         var counts = db.queryForObject(metrics + search.scope(), search.params(), new DataClassRowMapper<>(Counts.class));
-        var records = JdbcPages.select(db, Row.class, page, """
+        long total = switch (issue) {
+            case "SOURCE" -> counts.missingSource;
+            case "STATUS" -> counts.missingStatus;
+            case "AUTHORITY" -> counts.missingAuthority;
+            case "ARTICLES" -> counts.noArticles;
+            default -> counts.total;
+        };
+        var records = JdbcPages.selectCounted(db, Row.class, page, """
                 r.id,r.title,r.law_type,r.issuing_authority,r.publish_date,r.effective_date,
                 r.status,r.content,r.keywords,r.source_url,r.revision,
                 (SELECT COUNT(*) FROM regulation_article a WHERE a.regulation_id=r.id) AS article_count
-                """, search.scope() + " AND " + ISSUES.get(issue), search.order(), search.params());
+                """, search.scope() + " AND " + ISSUES.get(issue), search.order(), search.params(), total);
         return new Result(counts, records);
     }
 }

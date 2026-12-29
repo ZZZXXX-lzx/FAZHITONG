@@ -191,7 +191,7 @@ function assign(task) {
   open('board')
 }
 watch(
-  () => [route.query.tab, route.query.task],
+  () => [route.query.tab, route.query.task, route.query.panel, route.query.member],
   ([key]) => {
     if (key === 'board') open('board')
   },
@@ -239,11 +239,11 @@ function unload(e) {
 onBeforeRouteUpdate((to, from) => {
   if (
     to.query.tab === 'board' &&
-    to.query.task &&
-    to.query.task !== from.query.task &&
+    ((to.query.task && to.query.task !== from.query.task) ||
+      (to.query.panel && (to.query.panel !== from.query.panel || to.query.member !== from.query.member))) &&
     board.value?.hasDraft()
   )
-    return confirm('打开另一项任务会放弃当前尚未提交的团队草稿，确认继续？')
+    return confirm('打开新记录会放弃当前尚未提交的团队草稿，确认继续？')
 })
 onBeforeRouteLeave(() => !hasChanges() || confirm('离开后本页材料将清除，确认已保存或不再需要？'))
 watch(

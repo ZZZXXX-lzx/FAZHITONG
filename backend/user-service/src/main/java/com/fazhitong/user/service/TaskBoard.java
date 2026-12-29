@@ -17,17 +17,19 @@ import java.util.*;
 import static com.fazhitong.common.db.BusinessNotice.*;
 import static com.fazhitong.user.service.BoardStore.*;
 import static com.fazhitong.user.service.StudioFlow.field;
-import static com.fazhitong.user.service.StudioFlow.verify;
 
 @Service
 @RequiredArgsConstructor
 public class TaskBoard {
     private final JdbcTemplate db;
     private final BoardStore store;
+    private final BoardTeam team;
+    private final BoardReviews reviews;
+    private final BoardEffort effort;
 
     public record Assignment(Long caseId, String caseName, String title, String brief, String due,
-                             Recipient handler, Recipient reviewer) {}
-    public record Change(int revision, String action, String note, String due) {}
+                             Recipient handler, Recipient reviewer, Long handlerMember, Long reviewerMember) {}
+    public record Change(int revision, String action, String note, String due, List<String> issues) {}
 
     static LocalDate date(String value) {
         if (value == null || value.isBlank()) return null;
@@ -43,10 +45,9 @@ public class TaskBoard {
         String title = field(a.title, 300);
         String brief = a.brief == null || a.brief.isBlank() ? "" : field(a.brief, 10000);
         LocalDate due = date(a.due);
-        if (a.handler != null) verify(db, a.handler);
-        if (a.reviewer != null) verify(db, a.reviewer);
-        long handler = a.handler == null ? user : a.handler.id();
-        Long reviewer = a.reviewer == null ? null : a.reviewer.id();
+        Long selected = team.recipient(user, a.handlerMember, a.handler, "HANDLER");
+        long handler = selected == null ? user : selected;
+        Long reviewer = team.recipient(user, a.reviewerMember, a.reviewer, "REVIEWER");
         // A delegated task always has a separate reviewer. The owner reviews by default.
         if (reviewer == null && handler != user) reviewer = user;
         if (Objects.equals(reviewer, handler)) throw new BusinessException(400, "经办与复核须由不同账号完成");
@@ -76,6 +77,7 @@ public class TaskBoard {
         String action = field(change.action, 20);
         String stage = task.next(user, action);
         String note = action.equals("ACCEPT") ? "" : field(change.note, 3000);
+        reviews.transition(task, action, change.issues);
         LocalDate due = task.due();
         if ("RESCHEDULE".equals(action)) {
             LocalDate target = date(change.due);
@@ -121,10 +123,19 @@ public class TaskBoard {
     }
 
     @Transactional(readOnly=true)
-    public Map<String,Object> list(long user, Long caseId, String keyword, String view, int page) {
+    public Map<String,Object> list(long user, Long caseId, String keyword, String view, int page,
+                                   Long memberId, boolean pendingOnly) {
         var today = LocalDate.now(BoardTask.ZONE);
         var args = new ArrayList<Object>();
         String base = TABLES + filter(user, caseId, keyword, args);
+        // A member's workload may only be inspected within cases owned by the requesting account.
+        if (memberId != null) {
+            if (memberId <= 0) throw new BusinessException(400, "请核对成员编号");
+            base += " AND c.owner_id=? AND " + (pendingOnly ? MINE : "(t.handler_id=? OR t.reviewer_id=?)");
+            args.addAll(List.of(user, memberId, memberId));
+        } else if (pendingOnly) {
+            throw new BusinessException(400, "请选择要查看待办的成员");
+        }
         var totalArgs = new ArrayList<Object>(List.of(user, user, today, today, today.plusDays(3)));
         totalArgs.addAll(args);
         var stats = db.queryForMap("""
@@ -145,6 +156,8 @@ public class TaskBoard {
                 args.addAll(List.of(today, today.plusDays(3)));
                 yield " AND " + OPEN + " AND t.due_date BETWEEN ? AND ?";
             }
+            case "ISSUES" -> " AND " + OPEN +
+                    " AND EXISTS (SELECT 1 FROM studio_review r WHERE r.task_id=t.id AND r.state<>'RESOLVED')";
             case "CLOSED" -> " AND t.stage IN ('CANCELLED','DECLINED')";
             case "OFFERED","ACTIVE","RETURNED","REVIEW","DONE" -> { args.add(view); yield " AND t.stage=?"; }
             default -> throw new BusinessException(400, "未知任务筛选条件");
@@ -154,6 +167,7 @@ public class TaskBoard {
                 " ORDER BY (" + OPEN + ") DESC,t.due_date IS NULL,t.due_date,t.updated_at DESC,t.id DESC LIMIT 21 OFFSET ?",
                 args.toArray());
         var result = new LinkedHashMap<>(page(rows));
+        stats.put("teamPending", team.pending(user));
         result.put("stats", stats);
         result.put("today", today.toString());
         return result;
@@ -206,6 +220,10 @@ public class TaskBoard {
                 (task.participating(user) ? ",t.brief" : "") + TABLES + " WHERE t.id=? AND " + VISIBLE, id, user, user, user);
         row.put("today", LocalDate.now(BoardTask.ZONE).toString());
         row.put("files", store.files(task, user));
+        if (task.participating(user)) {
+            row.put("issues", reviews.list(task, false, 1));
+            row.put("effort", effort.list(task, user, 1));
+        }
         row.put("history", history(user, task.id(), null, null));
         return row;
     }

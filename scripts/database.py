@@ -13,7 +13,7 @@ SCHEMA = (
     "phase5-investment", "phase6-legal-review", "phase7-team", "phase7-system-config",
     "phase8-operation-log", "seed-regulations", "seed-regulation-articles", "phase10-platform",
     "phase11-workspaces", "phase12-matters", "phase13-research", "phase14-agenda", "phase16-inbox", "phase17-workflow", "phase18-studio-inbox",
-    "phase19-law-watch", "phase20-case-watch", "phase21-case-follow", "phase22-board",
+    "phase19-law-watch", "phase20-case-watch", "phase21-case-follow", "phase22-board", "phase23-team",
 )
 TENANT_TABLES = (
     "enterprise_contract", "ip_record", "investment_record", "legal_review",
@@ -246,6 +246,10 @@ class Database:
             "studio_material": "id task_id name body audience created_at",
             "studio_due": "task_id recipient_id due_date phase sent_at",
             "studio_archive": "id owner_id revision payload updated_at",
+            "studio_member": "id owner_id member_id label duty state revision updated_at",
+            "studio_batch": "owner_id request_id fingerprint case_id task_ids created_at",
+            "studio_review": "id task_id raised_revision question reply feedback state created_at updated_at",
+            "studio_effort": "id task_id actor_id work_date minutes note voided created_at",
             "studio_reference": "ref_id flow_id",
             "studio_flow": "id owner_id first_id second_id kind title brief stage revision updated_at",
             "studio_flow_event": "flow_id revision actor_id action note created_at",
@@ -256,6 +260,9 @@ class Database:
             raise SystemExit("缺少字段 " + ", ".join(".".join(item) for item in sorted(required - columns)))
         if not self.has_unique_key("studio_due", "task_id,recipient_id,due_date,phase"):
             raise SystemExit("studio_due 缺少去重索引，请核对 phase22-board.sql")
+        for table, keys in (("studio_member", "owner_id,member_id"), ("studio_batch", "owner_id,request_id")):
+            if not self.has_unique_key(table, keys):
+                raise SystemExit(f"{table} 缺少唯一索引 ({keys})，请核对 phase23-team.sql")
         for table, keys in (("profile_review", "kind,profile_id,revision"),
                             ("agenda_snooze", "user_id,owner_role,source_kind,source_id")):
             if not self.has_unique_key(table, keys):

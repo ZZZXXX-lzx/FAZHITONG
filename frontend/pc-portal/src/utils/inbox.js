@@ -1,7 +1,7 @@
 import { agendaQuery, kindsFor } from './agenda.js'
 
 export const noticeKinds = {
-  BIZ_TASK: '办案任务', BIZ_TASK_DUE: '任务期限', BIZ_TASK_CLOSED: '任务撤回',
+  BIZ_TEAM: '团队成员', BIZ_TASK: '办案任务', BIZ_TASK_DUE: '任务期限', BIZ_TASK_CLOSED: '任务撤回',
   BIZ_CASE_UPDATE: '单篇变动', BIZ_CASE_MATCH: '案例追踪', BIZ_LAW: '法规变动', BIZ_STUDIO: '协作审批', BIZ_STUDIO_CLOSED: '协作撤回',
   BIZ_CONSULT: '咨询答复', BIZ_ENTRUST: '委托进度', BIZ_RECEIVED: '收到的委托',
   BIZ_LAWYER: '律师审核', BIZ_ENTERPRISE: '企业审核', BIZ_AID: '法律援助',
@@ -96,6 +96,7 @@ export function detailLink(message) {
     case 'BIZ_CASE_UPDATE': return { to: { path: '/case-follow', query: { follow: record } }, label: '查看案例变动' }
     case 'BIZ_CASE_MATCH': return { to: { path: '/case-watch', query: { watch: record } }, label: '查看新增案例' }
     case 'BIZ_LAW': return { to: { path: '/studio', query: { tab: 'laws', watch: record } }, label: '查看订阅变化' }
+    case 'BIZ_TEAM': return { to: { path: '/studio', query: { tab: 'board', panel: 'members', member: record } }, label: '查看团队成员' }
     case 'BIZ_TASK':
     case 'BIZ_TASK_DUE': return { to: { path: '/studio', query: { tab: 'board', task: record } }, label: '查看办案任务' }
     case 'BIZ_STUDIO': return { to: { path: '/studio', query: { tab: 'team', ref: record } }, label: '查看协作进度' }

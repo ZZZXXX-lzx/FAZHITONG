@@ -14,6 +14,11 @@ export const actions = {
   SUBMIT: '提交复核',
   APPROVE: '复核通过',
   RETURN: '退回补查',
+  REPLY: '回复复核意见',
+  RESOLVE: '确认复核意见',
+  REVISE: '再次退回意见',
+  EFFORT: '登记工时',
+  VOID_EFFORT: '作废工时',
   CANCEL: '撤回任务',
   REOPEN: '重新办理',
   NOTE: '记录进展',
@@ -71,11 +76,15 @@ export function recipient(record) {
 }
 // Only form fields explicitly shown to the user may leave the local workspace.
 export function assignment(form, user) {
-  const handler = form.delegate ? recipient(form.handler) : null
-  const reviewer = form.external ? recipient(form.reviewer) : null
+  const handlerMember = form.delegate ? actorId(form.handlerMember) : null
+  const reviewerMember = form.external ? actorId(form.reviewerMember) : null
+  if (handlerMember && handlerMember === reviewerMember) throw Error('经办人和复核人必须使用不同账号')
+  const handler = form.delegate && !handlerMember ? recipient(form.handler) : null
+  const reviewer = form.external && !reviewerMember ? recipient(form.reviewer) : null
   if (handler?.id === user || reviewer?.id === user) throw Error('指定其他账号时请勿填写本人编号')
   if (reviewer && reviewer.id === handler?.id) throw Error('经办人和复核人必须使用不同账号')
-  if (form.needsReview && !handler && !reviewer) throw Error('补查任务须指定另一位经办人或复核人')
+  if (form.needsReview && !handler && !reviewer && !handlerMember && !reviewerMember)
+    throw Error('补查任务须指定另一位经办人或复核人')
   const payload = {
     title: form.title.trim(),
     brief: form.brief.trim(),
@@ -83,6 +92,8 @@ export function assignment(form, user) {
     handler,
     reviewer,
   }
+  if (handlerMember) payload.handlerMember = handlerMember
+  if (reviewerMember) payload.reviewerMember = reviewerMember
   if (form.caseId) payload.caseId = form.caseId
   else payload.caseName = form.caseName.trim()
   if (!(payload.caseId || payload.caseName) || !payload.title) throw Error('请填写案件名称和任务标题')

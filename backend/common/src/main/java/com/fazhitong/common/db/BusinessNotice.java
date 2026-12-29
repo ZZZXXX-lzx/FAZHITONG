@@ -10,6 +10,8 @@ public enum BusinessNotice {
     CASE_UPDATE("CASE_UPDATE", "关注的案例有变动", "请查看单篇追踪记录，核对最新收录状态。"),
     CASE_MATCH("CASE_MATCH", "追踪的检索有新案例", "查看本组新增案例，核对来源与裁判要点。"),
     LAW_CHANGED("LAW", "订阅的法规收录信息有变化", "请查看本次检查记录，核对版本和官方原文。"),
+    TEAM_INVITE("TEAM", "收到团队邀请", "请到团队成员核对发起人编号和分工，再决定是否加入。"),
+    TEAM_CHANGE("TEAM", "团队成员状态已更新", "请到团队成员查看变动，原有任务仍按原授权办理。"),
     TASK_OFFER("TASK", "有新的办案任务待接收", "请核对任务，再决定是否接收。"),
     TASK_ACCEPT("TASK", "办案任务已接收", "经办人已确认接收。"),
     TASK_DECLINE("TASK", "办案任务已拒收", "请核对原因并重新安排。"),
