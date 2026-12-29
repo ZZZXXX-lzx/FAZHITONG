@@ -70,7 +70,8 @@ function controls(row, container, initial) {
   const field = node('input')
   field.type = 'search'
   field.setAttribute('aria-label', '在本篇查找')
-  field.placeholder = row.count ? '条号或正文，如 577' : '在本篇查找文字'
+  field.maxLength = 160
+  field.placeholder = row.count ? '查正文或条号，如 577-580、585' : '在本篇查找文字'
   field.value = initial
   const submit = node('button', '查找')
   submit.type = 'submit'
@@ -83,19 +84,42 @@ function controls(row, container, initial) {
   return { form, field, info, output }
 }
 
+function revealResults(container, form) {
+  // On small screens a long header can leave the selected article below the viewport.
+  container.scrollTop = 0
+  if (container.clientHeight && container.clientHeight < 670) {
+    const comparison = container.querySelector('.comparison')
+    const anchor = comparison && container.clientHeight > 395 ? comparison : form
+    container.scrollTop = Math.max(0, anchor.getBoundingClientRect().top - container.getBoundingClientRect().top - 6)
+  }
+}
+
 function showArticles(row, articles, container) {
-  const initial = readingQuery.key || (readingQuery.full && !hasText(row.index, tokens(readingQuery.text)) ? readingQuery.text : '')
-  const { form, field, info, output } = controls(row, container, initial)
+  const key = readingQuery.key
+  const number = key && key.includes('-') ? labelFor(key) : key
+  const initial = readingQuery.within ?? (number || (readingQuery.full && !hasText(row.index, tokens(readingQuery.text)) ? readingQuery.text : ''))
+  const ui = controls(row, container, initial)
+  const { form, field, info, output } = ui
   const size = 40
+  const keys = articles.map((_, i) => recordKey(row, i))
+  const compare = comparisonControl(row, articles, ui, render)
   let firstRender = true
   function render(start = 0) {
+    if (compare?.busy) return
     const term = field.value.trim()
-    const query = articleQuery(term, true)
-    const words = tokens(query.text)
+    readingQuery = { ...readingQuery, within: term }
+    const reveal = !firstRender
+    firstRender = false
+    if (compare?.sides) {
+      compareArticles(compare.sides, ui, compare.only.checked, start, render)
+      revealResults(container, form)
+      return
+    }
+    const query = withinQuery(term, keys)
     const index = query.key && articleIndex(row, query.key)
     const hits = term ? articles.filter(([label, content], i) => {
-      if (query.key) return i === index
-      return words.some((word) => normalize(label + content).includes(word))
+      if (query.keys) return query.keys.has(keys[i])
+      return query.words.some((word) => normalize(label + content).includes(word))
     }) : articles
     output.replaceChildren()
     info.textContent = term ? '找到 ' + fmt(hits.length) + ' 条，共 ' + fmt(articles.length) + ' 条'
@@ -109,22 +133,21 @@ function showArticles(row, articles, container) {
       const related = casesByArticle.get(citationKey(row.name, query.key)) || []
       if (related.length) output.append(referenceCases(related, query.key))
     }
-    if (!hits.length) output.append(node('p', '该版本未匹配到条文。可清除篇内查找或选择其他版本。', 'note'))
+    if (!hits.length) output.append(node('p', query.error ? invalidRange : '该版本未匹配到条文。可清除篇内查找或选择其他版本。', 'note'))
     for (const [label, content] of hits.slice(start, start + size)) {
       const block = node('section', undefined, 'law')
       const text = node('p', undefined, 'prose')
-      text.append(highlighted(content, query.key ? '' : term))
+      text.append(highlighted(content, query.keys ? '' : term))
       block.append(node('b', label), text)
+      if (!query.key) {
+        const article = articleQuery(label, true).key
+        const related = casesByArticle.get(citationKey(row.name, article))
+        if (related?.length) block.append(referenceCases(related, article))
+      }
       output.append(block)
     }
-    if (start || start + size < hits.length) {
-      const nav = node('div', undefined, 'pager')
-      if (start) nav.append(button('前一组', () => render(Math.max(0, start - size)), 'subtle'))
-      if (start + size < hits.length) nav.append(button('后一组', () => render(start + size), 'subtle'))
-      output.append(nav)
-    }
-    if (!firstRender) container.scrollTop = 0
-    firstRender = false
+    articlePager(output, start, size, hits.length, render)
+    if (reveal) revealResults(container, form)
   }
   form.onsubmit = (event) => { event.preventDefault(); render() }
   field.addEventListener('search', () => { if (!field.value) render() })
@@ -226,7 +249,7 @@ async function openRecord(row, explicit = false, history = [], query = lastQuery
     target.append(node('p', facts.join('　·　'), 'explain'))
   }
   if (row.group === 'cases') {
-    target.append(node('p', [row.note, '年份按资料收录字段显示'].filter(Boolean).join('　·　'), 'explain'))
+    target.append(node('p', [row.subject, row.note, '年份按资料收录字段显示'].filter(Boolean).join('　·　'), 'explain'))
   }
   target.append(actions(row))
   target.scrollTop = 0
@@ -250,6 +273,7 @@ async function openRecord(row, explicit = false, history = [], query = lastQuery
     if (row.count) showArticles(row, record.articles, target)
     else showText(row, record, target)
     target.scrollTop = scroll
+    if (explicit && !scroll && row.count && query.key) revealResults(target, target.querySelector('.find'))
   } catch {
     if (task !== readId) return
     loading.textContent = '正文暂时无法解压。请确认文件完整，并用支持 gzip 解压的浏览器打开。'

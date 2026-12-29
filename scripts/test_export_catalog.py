@@ -28,6 +28,13 @@ class OfflineReaderTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             reader.article_keys([("附则", "")])
 
+    def test_guidance_subject_uses_only_the_defined_metadata_field(self):
+        self.assertEqual(reader.guidance_subject("指导案例,标题,国家赔偿/其他,民事"), "国家赔偿")
+        self.assertEqual(reader.guidance_subject("指导案例,刑事, 行政"), "行政")
+        self.assertEqual(reader.guidance_subject("民事,普通标题,其他,执行"), "")
+        self.assertEqual(reader.guidance_subject("指导案例,海事"), "")
+        self.assertEqual(reader.guidance_subject("指导案例,291号,调解指引"), "调解指引")
+
     def test_template_keeps_hostile_text_inert(self):
         title = "</script><iframe src=bad></iframe><!--TEXT_PARTS-->"
         head, tail = reader.template({"rows": [{"name": title}]})

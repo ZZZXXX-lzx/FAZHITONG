@@ -175,3 +175,41 @@ dialog::backdrop { background:#102f2966; }
 .citations .citation,.unlinked { display:block; font-size:14px; width:100%; padding:7px 0; text-align:left; background:transparent; border:none; }
 .citations .citation:hover:not(:disabled) { text-decoration:underline; }
 .unlinked { color:var(--muted); }
+
+#applied { display:flex; align-items:center; justify-content:space-between; gap:6px; padding:5px 0; color:var(--teal); font-size:13px; }
+#applied button { flex-shrink:0; }
+#choices { min-width:0; }
+@media(max-height:540px) {
+  #applied { padding:0; }
+  #choices { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #removeCriteria { padding:2px; }
+}
+#advanced.active { background:var(--pale); color:#055a49; padding-inline:5px; }
+#criteria { padding:22px; }
+#criteria label:not(.tick) { display:block; margin:15px 0 5px; font-weight:550; }
+#criteria input[type=search],#criteria select { width:100%; padding:9px; font-size:16px; }
+#criteria select+label,#issuer { margin-top:10px; }
+.tick { display:flex; align-items:center; cursor:pointer; }
+.criteriaActions,.comparison { display:flex; flex-wrap:wrap; align-items:center; gap:9px; }
+.criteriaActions { justify-content:flex-end; }
+.criteriaActions .link { margin-right:auto; }
+.comparison { margin-bottom:8px; font-size:14px; color:var(--muted); }
+.comparison select { max-width:100%; }
+.paired { border-top:1px solid var(--line); padding-bottom:16px; }
+.paired h3 { display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:17px; color:var(--teal); }
+.paired h3 span { font-size:13px; }
+.columns { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:10px; }
+.cell { padding:14px; background:#f5f8f7; border-radius:8px; min-width:0; }
+.cell:nth-child(2) { background:#eff7f4; }
+.cell .prose { font-size:17px; text-align:start; margin-bottom:10px; }
+.cell a { font-size:14px; font-weight:600; }
+@media(max-width:410px) {
+  .options { gap:7px; }
+  .options .link,.options label { font-size:13px; padding-inline:1px; }
+  #criteria { padding:16px; }
+  .criteriaActions button { padding-inline:9px; }
+}
+@media(max-width:340px) {
+  .options { gap:5px; }
+  .options .link,.options label { font-size:12px; }
+}

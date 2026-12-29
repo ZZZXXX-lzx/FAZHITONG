@@ -9,7 +9,7 @@ const fmt = (n) => n.toLocaleString('zh-CN')
 const normalize = (s) => String(s).normalize('NFKC').toLowerCase().trim()
   .replace(/指导性?案例\s*第?\s*(\d+)\s*号/g, '指导案例$1号')
   .replace(/检例\s*第?\s*(\d+)\s*号/g, '检例第$1号')
-const tokens = (s) => normalize(s).split(/[\s,，;；]+/).filter(Boolean)
+const tokens = (s) => normalize(s).split(/[\s,，;；、]+/).filter(Boolean)
 const hasText = (haystack, words) => words.every((word) => haystack.includes(word))
 const PAGE_SIZE = 20
 const groups = { laws: [], cases: [], links: [] }
@@ -84,7 +84,7 @@ function highlighted(text, term) {
 function buildIndex() {
   for (const [id, row] of data.rows.entries()) {
     row.id = id
-    row.index = normalize([row.name, row.kind, row.note, row.when].join(' '))
+    row.index = normalize([row.name, row.kind, row.note, row.subject, row.when].join(' '))
     groups[row.group].push(row)
     if (row.group === 'laws') {
       const key = counterpart(row)
@@ -119,8 +119,10 @@ function number(raw) {
 // Treat a trailing 2022 as a year unless it is explicitly an article.
 function articleQuery(text, within = false) {
   const s = normalize(text).replace(/[《》]/g, '')
-  const match = s.match(/^(.*?)\s*第?\s*([0-9一二三四五六七八九十百千零〇两]+)\s*条(?:之([0-9一二三四五六七八九十百千零〇两]+))?$/)
-    || (within && s.match(/^()(\d+)(?:-(\d+))?$/))
+  const shorthand = !within && s.match(/^(.+?)\s*第?\s*(\d{1,4})$/)
+  const match = s.match(/^(.*?)\s*第?\s*([0-9一二三四五六七八九十百千零〇两]+)\s*条(?:之([0-9一二三四五六七八九十百千零〇两]+))?(?:第[0-9一二三四五六七八九十百千零〇两]+款)?(?:第[0-9一二三四五六七八九十百千零〇两]+项)?$/)
+    || (within && s.match(/^()(\d+)(?:之(\d+))?$/))
+    || (shorthand && !/^(?:19|20)\d\d$/.test(shorthand[2]) && lawsByName.has(shortName(shorthand[1].trim())) && shorthand)
   if (!match) return { text: s }
   const index = number(match[2])
   const extra = match[3] && number(match[3])
@@ -182,7 +184,7 @@ function description(row) {
   if (row.group === 'links') {
     return row.children.length ? '关联 ' + row.children.length + ' 篇案例' : row.note || '仅提供官方原文链接'
   }
-  return row.note
+  return [row.subject, row.note].filter(Boolean).join(' · ')
 }
 
 function setBusy(busy) {
@@ -235,12 +237,13 @@ function stopSearch() {
 }
 
 function readFilters() {
-  const values = { full: $('full').checked }
+  const values = { full: $('full').checked, criteria: { ...criteria } }
   for (const name of filters) values[name] = $(name).value
   return values
 }
 
-function restoreFilters(values) {
+function restoreFilters(values = {}) {
+  useCriteria(values.criteria)
   for (const name of filters) $(name).value = values[name] || ''
   $('full').checked = Boolean(values.full)
 }
@@ -248,7 +251,7 @@ function restoreFilters(values) {
 async function search(firstPage = 1) {
   const task = ++searchId
   const values = readFilters()
-  const query = group === 'links' ? { text: normalize(values.term) } : articleQuery(values.term)
+  const query = directoryQuery(values.term)
   const cited = group === 'cases' && query.key
   const words = tokens(query.text)
   let list = groups[group].filter((r) => {
@@ -259,6 +262,7 @@ async function search(firstPage = 1) {
     if (values.change === 'batches' && !r.batch) return false
     if (values.change === 'connected' && !r.children?.length) return false
     if (values.change === 'numbered' && !r.count) return false
+    if (!matchesCriteria(r, query, words, values.criteria)) return false
     if (cited) {
       return r.refs.some(([name, key]) => key === query.key && (!query.text || shortName(query.text) === normalize(name)))
     }
@@ -359,6 +363,7 @@ function switchGroup(name) {
   }
   change.hidden = change.options.length < 2
   change.parentElement.classList.toggle('short', change.hidden)
+  $('advanced').hidden = group === 'links'
   $('fullLabel').hidden = !data.full || group === 'links'
   $('term').placeholder = { laws: '法规名称、条号或机关', cases: '案例编号、案名、案由或法院', links: '原文标题、来源或年份' }[group]
   $('examples').replaceChildren(...examples[group].map((term) => button(term, () => {
@@ -409,6 +414,7 @@ function about() {
   const details = [
     '资料截至 ' + data.snapshot + '。本文件在设备上检索，不会自动联网。打开官方原文需要网络，本机检索需要法智通服务。',
     '按版本收录 ' + count(laws) + ' 份法规等资料，含 ' + articles + ' 条编号正文。整篇正文和条约索引另按份计。版本标注以资料包为准，请按地区、时间核对官方原文。',
+    '可在“更多筛选”按机关或收录版本查询，也可输入“机关：邯郸 排水”。篇内查找支持“577-580、585”以及“第一百三十三条之一”。不同版本的同号条文可能内容不同，请结合原文核对。',
     '引用线索按案例中的书名号、条号和成文名称匹配。可能有遗漏，同名版本请按时间核实。篇内查找会匹配任一输入词，目录检索会匹配全部输入词。',
     '公开案例 ' + count(cases) + ' 个，原文索引 ' + count(links) + ' 条，其中 ' + count(links.filter((r) => r.batch)) + ' 条为发布批次。索引不重复计入案例数。'
   ]
@@ -426,6 +432,7 @@ function about() {
 }
 
 buildIndex()
+attachCriteria()
 if (!data.full) {
   document.title = '法智通 · 离线目录'
   $('brand').textContent = '离线目录'
@@ -438,7 +445,11 @@ $('clear').onclick = () => { restoreFilters({}); search() }
 $('about').onclick = about
 $('dismiss').onclick = () => $('coverage').close()
 $('back').onclick = back
-for (const name of ['kind', 'year', 'change', 'full']) $(name).onchange = () => search()
+for (const name of ['kind', 'year', 'change', 'full']) $(name).onchange = () => {
+  if (name === 'full' && $('full').checked && criteria.titleOnly) useCriteria({ ...criteria, titleOnly:false })
+  if (name === 'kind' && criteria.subject && $('kind').value !== '最高法指导性案例') useCriteria()
+  search()
+}
 for (const btn of document.querySelectorAll('[data-group]')) {
   const name = btn.dataset.group
   btn.querySelector('span').textContent = fmt(groups[name].length)
@@ -451,7 +462,7 @@ $('page').onkeydown = (event) => {
   if (event.key === 'Enter') { event.preventDefault(); showPage(Number($('page').value)) }
 }
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !$('coverage').open && main.classList.contains('reading')) back()
+  if (event.key === 'Escape' && !$('coverage').open && !$('criteria').open && main.classList.contains('reading')) back()
 })
 narrow.addEventListener('change', () => {
   if (current) $('back').hidden = !narrow.matches && !trail.length

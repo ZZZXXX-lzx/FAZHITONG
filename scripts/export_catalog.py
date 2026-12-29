@@ -99,6 +99,15 @@ def article_references(case):
                 yield ref
 
 
+def guidance_subject(keywords):
+    # The third field is the subject tag in the court's guidance-case snapshot.
+    tags = keywords.split(",", 3)
+    if len(tags) < 3:
+        return ""
+    return next((s for s in ("民事", "刑事", "行政", "执行", "国家赔偿", "海事", "调解指引")
+                 if tags[2].strip().startswith(s)), "")
+
+
 def directory(laws, cases, sources, previous=None):
     old_laws, old_cases, old_links = previous or (None, None, None)
     changed = {r["source_url"] for r in sources if r["state"] == "changed"}
@@ -119,7 +128,9 @@ def directory(laws, cases, sources, previous=None):
         feed, url = channel(source), source.partition("#")[0]
         # A bulletin can be indexed in a different section from its individual cases.
         batches[url].append(i)
+        subject = guidance_subject(r.get("keywords", "")) if feed == "guidance" else ""
         yield dict(group="cases", name=title, kind=CHANNELS[feed], when=r["case_year"], url=url,
+                   subject=subject,
                    note=" · ".join(filter(None, (r["cause_name"], r["court_name"]))), refs=list(article_references(r)),
                    added=old_cases is not None and identity(r) not in old_cases)
     for r in sources:
@@ -161,7 +172,7 @@ def chunks(records):
 
 def template(payload):
     html = (TEMPLATE / "index.html").read_text(encoding="utf-8")
-    for name in ("style.css", "reader.js", "detail.js"):
+    for name in ("style.css", "reader.js", "detail.js", "filter.js", "compare.js"):
         text = (TEMPLATE / name).read_text(encoding="utf-8")
         html = html.replace("@@" + name + "@@", text)
     marker = "<!--TEXT_PARTS-->"

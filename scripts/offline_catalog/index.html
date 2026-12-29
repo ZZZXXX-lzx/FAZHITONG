@@ -35,6 +35,10 @@
         <button type="submit" id="submit" class="primary">检索</button>
       </div>
       <div id="examples" class="examples"></div>
+      <div id="applied" hidden>
+        <span id="choices"></span>
+        <button id="removeCriteria" class="link" type="button" aria-label="移除更多筛选条件">清除</button>
+      </div>
       <div class="filters">
         <select id="kind" aria-label="资料类型"><option value="">全部类型</option></select>
         <select id="year" aria-label="年份"><option value="">全部年份</option></select>
@@ -42,6 +46,7 @@
       </div>
       <div class="options">
         <label id="fullLabel"><input type="checkbox" id="full">检索正文</label>
+        <button id="advanced" type="button" class="link" aria-haspopup="dialog">更多筛选</button>
         <button id="clear" type="button" class="link">重置筛选</button>
         <button id="download" type="button" class="link" title="导出全部匹配记录的目录">导出目录</button>
       </div>
@@ -66,6 +71,35 @@
     <article id="detail" tabindex="-1"><noscript>请启用 JavaScript 打开本地目录。</noscript></article>
   </section>
 </main>
+<dialog id="criteria" aria-labelledby="criteriaTitle">
+  <form id="filterForm">
+    <h2 id="criteriaTitle">更多筛选</h2>
+    <div id="lawCriteria">
+      <label for="issuerKeyword">发布机关</label>
+      <input type="search" id="issuerKeyword" autocomplete="off" maxlength="100" placeholder="输入地名或机关关键词" aria-label="搜索发布机关">
+      <select id="issuer" aria-label="发布机关"></select>
+      <label for="edition">版本标记</label>
+      <select id="edition">
+        <option value="">全部版本</option>
+        <option value="recent">隐藏历史及效力变更</option>
+        <option value="history">历史及效力变更</option>
+        <option value="future">快照日尚未施行</option>
+      </select>
+      <label class="tick"><input id="titleOnly" type="checkbox">只查法规标题</label>
+      <p class="explain">筛选依据为收录标记及施行日。隐藏历史版本后仍可能包含尚未施行的资料。也可直接搜索“机关：邯郸 排水”。</p>
+    </div>
+    <div id="caseCriteria">
+      <label for="subject">最高法指导性案例类别</label>
+      <select id="subject"><option value="">不限类别</option></select>
+      <p class="explain">选择类别后会限定在最高法指导性案例中检索。直接输入 237 可查找指导案例237号。</p>
+    </div>
+    <div class="criteriaActions">
+      <button type="button" id="resetCriteria" class="link">清除条件</button>
+      <button type="button" id="cancelCriteria">取消</button>
+      <button type="submit" class="primary">应用筛选</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="coverage" aria-labelledby="coverageTitle">
   <h2 id="coverageTitle">收录说明</h2>
   <div id="explain"></div>
@@ -73,6 +107,8 @@
 </dialog>
 <script type="application/json" id="data"><!--DIRECTORY--></script>
 <!--TEXT_PARTS-->
+<script>@@filter.js@@</script>
+<script>@@compare.js@@</script>
 <script>@@detail.js@@</script>
 <script>@@reader.js@@</script>
 </body>
