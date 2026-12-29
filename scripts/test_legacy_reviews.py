@@ -70,6 +70,43 @@ class DocumentTests(unittest.TestCase):
     url = laws.DETAIL + entry['bbbs']
     link = dict(data=dict(url='https://flkoss.obs-bj2.cucloud.cn/fixture'))
 
+    def test_uses_only_verified_unicode_fragments_in_document_order(self):
+        text = '测试条例\r第一条　两段正文。\r第二条　另一段。\r'
+        raw = bytearray(legacy(text, headers=''))
+        main, piece, n = 1536, 5632, 10
+        tail = text[n:].encode('utf-16-le')
+        raw[main + 2560:main + 2560 + len(tail)] = tail
+        pack_into('<I', raw, main + 28, 2560 + len(tail))
+        pack_into('<I', raw, main + 422, 33)
+        pack_into('<BIIIIHIHHIH', raw, piece, 2, 28, 0, n, len(text), 0x98, 2048, 0, 0x98, 2560, 0)
+        self.assertEqual(legacy_doc.paragraphs(raw), text.splitlines())
+        for at, value in ((piece + 9, 0), (piece + 13, len(text) - 1),
+                          (piece + 27, 2050), (piece + 27, 0x40000a00), (main + 28, 2562)):
+            with self.subTest(at=at, value=value), self.assertRaises(ValueError):
+                broken = raw[:]
+                pack_into('<I', broken, at, value)
+                legacy_doc.paragraphs(broken)
+
+    def test_only_exact_inert_empty_placeholders_are_ignored(self):
+        safe = hyperlink('javascript:void(0);', label='')
+        self.assertEqual(legacy_doc.paragraphs(safe)[1], '第一条　含𠀀和内容。')
+        for target, label in [('javascript:void(0);', '隐藏内容'), ('javascript:void(1);', ''),
+                              ('https://example.org', '')]:
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                legacy_doc.paragraphs(hyperlink(target, label))
+
+    def test_final_layout_anchors_and_empty_text_boxes_cannot_hide_body_text(self):
+        text = '测试条例\r第一条　保留正文。\r'
+        raw = bytearray(legacy(text + '\x08\r', headers='\r' * 6))
+        pack_into('<I', raw, 1536 + 84, 0)
+        pack_into('<I', raw, 1536 + 100, 6)
+        self.assertEqual(legacy_doc.paragraphs(raw), text.splitlines())
+        pack_into('<H', raw, 1536 + 2048 + (len(text) + 2) * 2, ord('字'))
+        with self.assertRaises(ValueError):
+            legacy_doc.paragraphs(raw)
+        with self.assertRaises(ValueError):
+            legacy_doc.paragraphs(legacy(text.replace('保留', '保\x08留')))
+
     def test_extract_only_the_main_story_for_both_table_streams(self):
         for table in ('0Table', '1Table'):
             row = laws.parse_document(self.entry, self.detail, legacy(table=table))

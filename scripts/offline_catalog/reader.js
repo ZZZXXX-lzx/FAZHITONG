@@ -85,6 +85,9 @@ function buildIndex() {
   for (const [id, row] of data.rows.entries()) {
     row.id = id
     row.index = normalize([row.name, row.kind, row.note, row.subject, row.when].join(' '))
+    if (row.topic && data.topics[row.url]) {
+      row.topicIndex = data.topics[row.url].map(item => normalize(Array.isArray(item) ? item.join(' ') : item))
+    }
     groups[row.group].push(row)
     if (row.group === 'laws') {
       const key = counterpart(row)
@@ -122,7 +125,8 @@ function articleQuery(text, within = false) {
   const shorthand = !within && s.match(/^(.+?)\s*第?\s*(\d{1,4})$/)
   const match = s.match(/^(.*?)\s*第?\s*([0-9一二三四五六七八九十百千零〇两]+)\s*条(?:之([0-9一二三四五六七八九十百千零〇两]+))?(?:第[0-9一二三四五六七八九十百千零〇两]+款)?(?:第[0-9一二三四五六七八九十百千零〇两]+项)?$/)
     || (within && s.match(/^()(\d+)(?:之(\d+))?$/))
-    || (shorthand && !/^(?:19|20)\d\d$/.test(shorthand[2]) && lawsByName.has(shortName(shorthand[1].trim())) && shorthand)
+    || (shorthand && !/^(?:19|20)\d\d$/.test(shorthand[2]) && (lawsByName.has(shortName(shorthand[1].trim()))
+      || (group === 'laws' && procedureNames(shorthand[1].trim()))) && shorthand)
   if (!match) return { text: s }
   const index = number(match[2])
   const extra = match[3] && number(match[3])
@@ -182,6 +186,7 @@ function description(row) {
     return [size, row.note].filter(Boolean).join(' · ')
   }
   if (row.group === 'links') {
+    if (row.topic) return row.note + ' · ' + row.topicCount + ' 项'
     return row.children.length ? '关联 ' + row.children.length + ' 篇案例' : row.note || '仅提供官方原文链接'
   }
   return [row.subject, row.note].filter(Boolean).join(' · ')
@@ -248,6 +253,28 @@ function restoreFilters(values = {}) {
   $('full').checked = Boolean(values.full)
 }
 
+function inScope(r, query, words, values) {
+  if (values.kind && r.kind !== values.kind) return false
+  if (values.year && !r.when.startsWith(values.year)) return false
+  if (values.change === 'new' && !r.added) return false
+  if (values.change === 'fix' && !r.repaired) return false
+  if (values.change === 'batches' && !r.batch) return false
+  if (values.change === 'practice' && r.topicKind !== 'practice') return false
+  if (values.change === 'ip' && r.topicKind !== 'ip') return false
+  if (values.change === 'original' && !r.review) return false
+  if (values.change === 'listed' && r.batch) return false
+  if (values.change === 'connected' && !r.children?.length) return false
+  if (values.change === 'numbered' && !r.count) return false
+  return matchesCriteria(r, query, words, values.criteria)
+}
+
+function suggestInterpretation(query, values) {
+  if (!query.related || !['', '法律', '司法解释'].includes(values.kind)) return false
+  const rows = lawsByName.get(query.relatedTitle) || []
+  return rows.some(r => articleIndex(r, query.key) !== -1 &&
+    inScope(r, { exactLaw: query.relatedTitle }, [query.relatedTitle], { ...values, kind: '司法解释' }))
+}
+
 async function search(firstPage = 1) {
   const task = ++searchId
   const values = readFilters()
@@ -255,14 +282,7 @@ async function search(firstPage = 1) {
   const cited = group === 'cases' && query.key
   const words = tokens(query.text)
   let list = groups[group].filter((r) => {
-    if (values.kind && r.kind !== values.kind) return false
-    if (values.year && !r.when.startsWith(values.year)) return false
-    if (values.change === 'new' && !r.added) return false
-    if (values.change === 'fix' && !r.repaired) return false
-    if (values.change === 'batches' && !r.batch) return false
-    if (values.change === 'connected' && !r.children?.length) return false
-    if (values.change === 'numbered' && !r.count) return false
-    if (!matchesCriteria(r, query, words, values.criteria)) return false
+    if (!inScope(r, query, words, values)) return false
     if (cited) {
       return r.refs.some(([name, key]) => key === query.key && (!query.text || shortName(query.text) === normalize(name)))
     }
@@ -280,7 +300,8 @@ async function search(firstPage = 1) {
     }
     if (task !== searchId) return
   } else if (!cited) {
-    list = list.filter((r) => hasText(r.index, words))
+    list = list.filter((r) => hasText(r.index, words) || r.topicIndex?.some(text =>
+      words.every(word => r.index.includes(word) || text.includes(word))))
   }
   // Match an exact or short national law name before references to it in other titles.
   if (query.text) {
@@ -318,8 +339,16 @@ function showPage(nextPage) {
     ++readId
     current = null
     const message = node('p', '请缩短关键词、调整年份或重置筛选。', 'blank')
+    const saved = state[group]
+    if (group === 'laws' && suggestInterpretation(lastQuery, saved)) {
+      message.textContent = '法律和司法解释分别编号。所收司法解释中有该条。'
+      message.append(button('查找' + lastQuery.related, () => {
+        restoreFilters({ ...saved, kind: '司法解释', term: saved.query.related })
+        search()
+      }, 'suggestion'))
+    }
     list.append(message)
-    $('detail').replaceChildren(message.cloneNode(true))
+    $('detail').replaceChildren(node('p', '当前条件下没有匹配资料。', 'blank'))
     $('kindName').textContent = ''
     return
   }
@@ -360,12 +389,16 @@ function switchGroup(name) {
   } else if (group === 'links') {
     change.add(new Option('发布批次', 'batches'))
     change.add(new Option('关联案例', 'connected'))
+    change.add(new Option('法院实务专题', 'practice'))
+    change.add(new Option('知识产权专题', 'ip'))
+    change.add(new Option('仅有批次原文', 'original'))
+    change.add(new Option('单篇原文链接', 'listed'))
   }
   change.hidden = change.options.length < 2
   change.parentElement.classList.toggle('short', change.hidden)
   $('advanced').hidden = group === 'links'
   $('fullLabel').hidden = !data.full || group === 'links'
-  $('term').placeholder = { laws: '法规名称、条号或机关', cases: '案例编号、案名、案由或法院', links: '原文标题、来源或年份' }[group]
+  $('term').placeholder = { laws: '法规名称、条号或机关', cases: '案例编号、案名、案由或法院', links: data.full ? '原文标题、专题内容、来源或年份' : '原文标题、来源或年份' }[group]
   $('examples').replaceChildren(...examples[group].map((term) => button(term, () => {
     restoreFilters({ term })
     search()
@@ -418,8 +451,16 @@ function about() {
     '引用线索按案例中的书名号、条号和成文名称匹配。可能有遗漏，同名版本请按时间核实。篇内查找会匹配任一输入词，目录检索会匹配全部输入词。',
     '公开案例 ' + count(cases) + ' 个，原文索引 ' + count(links) + ' 条，其中 ' + count(links.filter((r) => r.batch)) + ' 条为发布批次。索引不重复计入案例数。'
   ]
+  const topicRows = links.filter(r => r.topic)
+  if (topicRows.length) {
+    const total = topicRows.reduce((sum,r) => sum + r.topicCount, 0)
+    details.push('其中 ' + count(topicRows) + ' 批已归入专题，共 ' + fmt(total) + ' 项实务材料、案件目录及报告摘要。'
+      + (data.full ? '可在原文索引检索专题内容或按批次阅读。' : '请用完整版查阅专题内容。'))
+  }
   if (data.base) {
-    details.push('对比 ' + data.base + ' 的资料包，新增 ' + count(laws.filter((r) => r.added))
+    const baseline = data.baseCounts?.length === 2
+      ? fmt(data.baseCounts[0]) + ' 份法规、' + fmt(data.baseCounts[1]) + ' 个公开案例' : data.base
+    details.push('与基准资料包（' + baseline + '）相比，新增 ' + count(laws.filter((r) => r.added))
      + ' 份法规、' + count(cases.filter((r) => r.added)) + ' 个公开案例和 ' + count(links.filter((r) => r.added)) + ' 条索引。')
   }
   const repaired = laws.filter((r) => r.repaired)

@@ -52,7 +52,12 @@
           <el-button type="primary" plain @click="retryList">重新加载</el-button>
         </el-empty>
         <el-empty v-else-if="!loading && list.length === 0"
-          :description="appliedFilters.keyword || appliedFilters.lawType || appliedFilters.edition || appliedFilters.titleOnly ? '没有找到匹配的法规，请调整检索条件' : '暂未收录法规，请联系管理员导入资料'" />
+          :description="appliedFilters.keyword || appliedFilters.lawType || appliedFilters.edition || appliedFilters.titleOnly ? '没有找到匹配的法规，请调整检索条件' : '暂未收录法规，请联系管理员导入资料'">
+          <div v-if="interpretationSearch" class="related-interpretation">
+            <p>法律和司法解释分别编号。若要查司法解释，可换用下方名称。</p>
+            <el-button type="primary" plain @click="tryInterpretation">查找{{ interpretationSearch }}</el-button>
+          </div>
+        </el-empty>
         <div class="law-grid" v-else>
           <article v-for="law in list" :key="law.id" class="law-card" @click="openDetail(law)">
             <div class="law-card-top">
@@ -210,6 +215,17 @@ const loading = ref(false)
 const loadError = ref(false)
 const suggestedLaws = ['民法典', '公司法', '劳动合同法', '工伤保险条例', '民法典第577条']
 const appliedFilters = ref({})
+const interpretationSearch = computed(() => {
+  const { keyword = '', lawType } = appliedFilters.value
+  if (lawType && lawType !== '法律' && lawType !== '司法解释') return ''
+  const match = keyword.normalize('NFKC').match(/^《?(?:中华人民共和国)?(刑事诉讼法|民事诉讼法|行政诉讼法|[刑民行]诉法)》?\s*第?\s*([0-9零〇一二两三四五六七八九十百千]{1,8})条(?:之([0-9零〇一二两三四五六七八九十百千]{1,5}))?$/)
+  if (!match) return ''
+  const suffix = match[3] ? '之' + match[3] : ''
+  return match[1][0] + '诉法解释第' + match[2] + '条' + suffix
+})
+function tryInterpretation() {
+  return applySavedSearch({ ...appliedFilters.value, keyword: interpretationSearch.value, lawType: '司法解释' })
+}
 let searchVersion = 0
 
 /** 当前检索关键词集合（空格/顿号/逗号分隔），用于高亮与片段截取 */
@@ -503,6 +519,9 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.related-interpretation { padding:0 12px; line-height:1.6; color:#536966; }
+.related-interpretation p { margin:0 0 12px; }
+.related-interpretation .el-button { white-space:normal; height:auto; min-height:40px; }
 .issuer-filter { padding:0; border:none; background:none; font:inherit; color:var(--green); cursor:pointer; text-align:left }
 .issuer-filter:hover { text-decoration:underline }
 .edition-options, .edition-options > div { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }

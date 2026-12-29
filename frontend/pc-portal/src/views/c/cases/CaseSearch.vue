@@ -9,8 +9,8 @@
       <router-link to="/studio">类案对比与研究报告 →</router-link>
       <LibraryFreshness group="cases" :status="stats?.library" />
     </div>
-    <PracticeLibrary />
-    <IpLibrary />
+    <PracticeLibrary :selected-url="practiceBatch" @clear-topic="clearTopic" />
+    <IpLibrary :selected-url="ipBatch" @clear-topic="clearTopic" @select-topic="selectIpTopic" />
     <div class="collection-switch" role="group" aria-label="选择案例资料库">
       <button type="button" :aria-pressed="!isIndex" @click="switchCollection(false)">
         站内案例 <span>{{ stats?.total ?? '—' }}</span>
@@ -296,6 +296,18 @@ const courtLevel = ref('')
 const sourceType = ref('')
 const sort = ref('relevance')
 const isIndex = computed(() => route.query.view === 'links')
+const practiceBatch = computed(() => route.query.topic === 'practice' && typeof route.query.batch === 'string' ? route.query.batch : '')
+const ipBatch = computed(() => route.query.topic === 'ip' && typeof route.query.batch === 'string' ? route.query.batch : '')
+function selectIpTopic(url) {
+  if (url) return router.replace({ query: { ...route.query, topic: 'ip', batch: url } })
+  return clearTopic()
+}
+function clearTopic() {
+  const query = { ...route.query }
+  delete query.topic
+  delete query.batch
+  return router.replace({ query })
+}
 const returnToLaw = computed(() => regulationReturnPath(route.query.fromLaw))
 const linkTotal = computed(() => stats.value?.linkCounts
   ? Object.values(stats.value.linkCounts).reduce((n, count) => n + Number(count || 0), 0) : '—')

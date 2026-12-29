@@ -59,6 +59,7 @@ export const consultationApi = {
 
 export const libraryApi = {
   reviews: (data) => request.post('/case/library/reviews/search', data),
+  exportReviews: (data) => request.post('/case/library/reviews/export', data),
   recheck: (sourceUrl) => request.post('/case/library/reviews/recheck', { sourceUrl }, { quiet: true }),
   quality: () => request.get('/case/library/quality'),
   status: () => request.get('/case/library/status'),

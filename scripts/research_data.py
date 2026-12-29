@@ -24,6 +24,49 @@ ITEM = ("source_url", "feed", "title", "state")
 CATALOG_FIELDS = ITEM + ("published_on", "review_reason")
 
 
+def topic_sources(manifest, root=ROOT):
+    """Read the same verified, public topic collections used by the portal."""
+    cases_dir = root / "frontend/pc-portal/src/views/c/cases"
+    mapping = {}
+    for filename, tag in (("practice.json", "PRACTICE_TOPIC"), ("ip.json", "IP_TOPIC")):
+        path = cases_dir / filename
+        if not path.is_file():
+            raise ValueError(f"缺少专题资料 {filename}")
+        raw = path.read_bytes()
+        expected = manifest.get("topicFiles", {}).get(filename)
+        if expected and hashlib.sha256(raw).hexdigest() != expected:
+            raise ValueError(f"专题资料校验失败 {filename}")
+        for row in json.loads(raw):
+            practice = tag == "PRACTICE_TOPIC"
+            url, day = row["url"], row["date"]
+            title = row["source" if practice else "title"]
+            if not reference("court", url, title, day):
+                raise ValueError("专题原文地址或发布日期无效")
+            item = mapping.setdefault(url, dict(tag=tag, title=title, day=day, entries=[]))
+            if (item["tag"], item["title"], item["day"]) != (tag, title, day):
+                raise ValueError("专题批次信息冲突")
+            if practice:
+                entry = [row[key] for key in ("name", "kind", "org", "ref", "body")]
+                if not (isinstance(row["ref"], str) and all(isinstance(value, str) and value.strip()
+                        for value in (row["name"], row["kind"], row["org"], row["body"]))):
+                    raise ValueError("法院实务专题缺少正文或出处")
+                item["entries"].append(entry)
+            else:
+                entries = row["entries"]
+                if (item["entries"] or not isinstance(entries, list) or not entries
+                        or not all(isinstance(value, str) and value.strip() for value in entries)):
+                    raise ValueError("知识产权批次重复或内容不完整")
+                item["entries"].extend(entries)
+    return mapping
+
+
+def topic_match(row, topics):
+    topic = topics.get(row["source_url"])
+    return (topic and topic["tag"] == row.get("review_reason")
+            and topic["day"] == row.get("published_on")
+            and topic["title"].split() == row["title"].split())
+
+
 def catalog(folder=DATA):
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     info = manifest["catalog"]
@@ -36,12 +79,22 @@ def catalog(folder=DATA):
         raise ValueError("来源目录不完整")
     if sum(r["state"] == "listed" for r in rows) != manifest.get("caseLinks", 0):
         raise ValueError("原文索引数量不符")
+    topics = topic_sources(manifest) if any(r["state"] == "topic" for r in rows) else {}
     batch_count = 0
+    topic_count = 0
     for row in rows:
         if row["state"] == "listed" or row["feed"] in links.LISTS:
             if row["state"] != "listed":
                 raise ValueError("原文索引状态无效")
             links.validate(row["feed"], row["source_url"], row["title"], row.get("published_on"))
+        elif row["state"] == "topic":
+            if (row["feed"] != "court" or row.get("review_reason") not in ("PRACTICE_TOPIC", "IP_TOPIC")
+                    or not row.get("published_on")
+                    or not topic_match(row, topics)
+                    or not reference(row["feed"], row["source_url"], row["title"], row["published_on"])):
+                raise ValueError("专题来源索引无效")
+            batch_count += 1
+            topic_count += 1
         elif row.get("published_on"):
             if (row["state"] != "ok" and not (row["state"] == "review" and row["feed"] != "guidance"
                     and row.get("review_reason") == "CASE_SPLIT")) or not reference(
@@ -51,6 +104,10 @@ def catalog(folder=DATA):
     if "reviews" in manifest and (sum(r["state"] == "review" for r in rows) != manifest["reviews"]
             or any(r["state"] == "review" and not r.get("review_reason") for r in rows)):
         raise ValueError("待复核原文清单不完整")
+    if "topicLinks" in manifest and topic_count != manifest["topicLinks"]:
+        raise ValueError("专题索引数量不符")
+    if manifest.get("topicFiles") and len(topics) != topic_count:
+        raise ValueError("专题与来源目录数量不符")
     if batch_count != manifest.get("batchLinks", 0):
         raise ValueError("案例批次原文数量不符")
     return rows
@@ -232,7 +289,7 @@ def statements(laws, cases, items=(), *, upgrade=True, lease=None, status_change
         dates = """
         UPDATE library_sync_item s JOIN pack_reference p USING(source_url)
           SET s.published_on=p.published_on
-          WHERE s.feed=p.feed AND s.state IN ('ok','review') AND s.published_on IS NULL
+          WHERE s.feed=p.feed AND s.state IN ('ok','review','topic') AND s.published_on IS NULL
             AND CAST(REGEXP_REPLACE(s.title,'[[:space:]]+','') AS BINARY)=
                 CAST(REGEXP_REPLACE(p.title,'[[:space:]]+','') AS BINARY);
         """

@@ -117,7 +117,7 @@ LABEL = re.compile(r'^(?:(?:典型|参考|指导性|检察|刑事|民事|执行|
                    r'[(（]?[' + CN + r']{1,4}[、.．)）])[\s：:、.．]*')
 BULLET = re.compile(r'^(?:[（(]?[一二三四五六七八九十0-9]+[）)、.．])')
 FACTS = {'基本案情', '基本案情及查处情况', '案情', '案情简介', '简要案情', '案件基本情况',
-         '案例简介', '案例摘要', '公益损害事实', '基本案情及诉讼过程', '案件情况',
+         '案例简介', '案例摘要', '公益损害事实', '基本案情及诉讼过程', '案件情况', '线索发现',
          '基本情况', '案件事实', '基本事实', '案情摘要', '案情概述', '案情概要', '主要案情', '案件简介', '案情介绍',
          '基本案情及裁判结果', '案情简述', '基本案情及处理结果', '案情及裁判结果', '案情及办理情况'}
 FOCUS = {'要旨', '裁判要点', '裁判要旨', '典型意义', '执行要旨', '法律要旨', '入选理由',
@@ -129,10 +129,10 @@ OUTCOME = {'具体内容', '检察机关履职', '志愿者辅助检察履职', 
            '调解过程及结果', '调解方法及结果', '检察机关履职情况', '检察机关履职过程', '检察监督情况',
            '检察机关监督情况', '检察履职情况', '案件办理过程', '检察机关办理情况', '案件办理情况',
            '裁判理由及结果', '裁判要点及理由', '检察监督', '审理情况', '监督情况', '裁判理由和结果',
-           '监督情况及结果', '行政机关整改情况', '督促履职情况'}
+           '监督情况及结果', '行政机关整改情况', '督促履职情况', '组织监督情况', '监督效果', '复议情况'}
 BASIS = {'相关法条', '法律依据', '相关规定', '相关法律规定', '相关法律', '相关法律法规', '民法典条文指引'}
 EXTRA = {'关键词', '案号', '案事例', '裁判文书', '专家点评', '争议焦点', '案件焦点', '案件评析', '办案要旨',
-         '调查和督促履职', '指导案例', '办案情况', '监督意见', '检察建议', '听证过程', '提级管辖情况'}
+         '调查和督促履职', '指导案例', '办案情况', '监督意见', '检察建议', '听证过程', '提级管辖情况', '数据赋能'}
 ALL_HEADINGS = FACTS | FOCUS | OUTCOME | BASIS | EXTRA
 HEADING = re.compile(r'^[【〔〖\[]([^】〕〗\]]{1,22})[】〕〗\]]\s*[：:]?\s*(.*)$')
 PREAMBLE = {'关键词', '法律要旨', '执行要旨', '要旨', '裁判要点', '裁判要旨', '案号', '办案要旨', '争议焦点', '相关法条'}
@@ -162,7 +162,11 @@ def _heading(line):
 
 
 def _lines(text):
-    for line in text.splitlines():
+    raw_lines = text.splitlines()
+    for i, line in enumerate(raw_lines):
+        # Stop before a trailing press Q&A, related-links footer, or reporter credit.
+        if i > 10 and (line in ('相关链接：', '相关链接') or line.startswith('文稿统筹：')):
+            break
         line = re.sub(r'^【(案例[一二三四五六七八九十0-9]+)】', r'\1：', line)
         if line.startswith(('责任编辑：', '编辑：', '来源：', '[责任编辑', '【责任编辑', '打印本页')):
             continue
@@ -206,7 +210,9 @@ def _title(lines, stop):
         if len(line) > 165 or line.endswith(('。', '；', '：')) or _heading(line):
             break
         if LABEL.match(line):
-            if i < start and LABEL.sub('', line) and line.endswith(('案', '案件')) and not lines[i+1].startswith(('——', '—')):
+            if (i < start and LABEL.sub('', line) and line.endswith(('案', '案件'))
+                    and not lines[i+1].startswith(('——', '—'))
+                    and not re.match(r'^案例[' + CN + r']{1,4}[：:]', line)):
                 break
             start = i
             break
@@ -225,7 +231,12 @@ def _title(lines, stop):
         parts = parts[:1]
     if not parts:
         return None
-    title = ''.join([LABEL.sub('', parts[0])] + parts[1:]).strip(' ：:、.．')
+    first_part = LABEL.sub('', parts[0]).strip(' ：:、.．')
+    rest_parts = parts[1:]
+    if rest_parts and first_part.endswith('案') and not rest_parts[0].startswith(('——', '—', '（', '(')):
+        title = first_part + '——' + ''.join(rest_parts).strip(' ：:、.．')
+    else:
+        title = ''.join([first_part] + rest_parts).strip(' ：:、.．')
     title = re.sub(r'^(?:案例|案件)[一二三四五六七八九十0-9]+[：:\s]*', '', title)
     title = re.sub(r'^[（(]入库编号[：:].*?[）)]\s*', '', title)
     if title.startswith('《') and re.search(r'第[0-9一二三四五六七八九十百千、]+条', title):
@@ -298,7 +309,8 @@ def _parts(lines, labels):
         if start is None or end is None or end <= i or not name:
             continue
         while end > i+1 and (LABEL.fullmatch(lines[end-1]) or
-                           re.fullmatch(r'[一二三四五六七八九十]+、.{1,20}案件', lines[end-1])):
+                           re.fullmatch(r'[一二三四五六七八九十]+、.{1,20}案件', lines[end-1]) or
+                           re.match(r'^案例[' + CN + r']{1,4}[：:]', lines[end-1])):
             end -= 1
         sections = {}
         at = [j for j in range(first, end) if labels[j]] + [end]
@@ -363,6 +375,18 @@ def _grouped_parts(lines):
         yield case[1], full, {'基本案情': facts, '法律要旨': '本组法律要旨（同组案例共用）\n' + summary}
 
 
+def _strip_qa_tail(lines):
+    """Trim trailing press Q&A blocks and their short preceding headline lines."""
+    for i, line in enumerate(lines):
+        if i > 10 and re.search(r'答记者问\s*$', line) and (
+                line.startswith(('——', '—', '最高')) or '负责人就' in line):
+            end = i
+            while end > 0 and len(lines[end - 1]) <= 45 and not _heading(lines[end - 1]) and not lines[end - 1].endswith(('。', '”', '！')):
+                end -= 1
+            return lines[:end]
+    return lines
+
+
 def parse_batch(page, url, batch, date, feed):
     if feed == 'court' and ('指导性案例' in batch or '指导案例' in batch):
         return []
@@ -370,16 +394,24 @@ def parse_batch(page, url, batch, date, feed):
         feed = 'procuratorial'
     url = url.replace('www.spp.gov.cn//', 'www.spp.gov.cn/')
     cases = []
-    lines = list(_lines(body_text(page)))
+    lines = _strip_qa_tail(list(_lines(body_text(page))))
     labels = [_heading(line) for line in lines]
     # Some batches print both a synopsis and a facts section for the same case.
     headings = [i for i, label in enumerate(labels) if label]
     for prev, nxt in zip(headings, headings[1:]):
         if labels[prev] == '案例摘要' and labels[nxt] == '基本案情':
             labels[prev] = '要旨'
-    parts = _parts(lines, labels)
-    if feed == 'spp' and not any(label in FACTS for label in labels):
-        parts = list(_grouped_parts(lines)) or list(narrative_parts(lines)) or numbered_prose(lines)
+    if feed == 'spp' and any(s.startswith('【技术应用】') for s in lines):
+        parts = _technical_case_parts(lines)
+    else:
+        parts = list(_parts(lines, labels))
+    if not parts and feed == 'spp' and not any(label in FACTS for label in labels):
+        parts = (list(_significance_parts(lines)) or list(_grouped_parts(lines))
+                 or list(narrative_parts(lines)) or list(numbered_prose(lines))
+                 or _inline_case_parts(lines) or _paired_supervision_parts(lines)
+                 or _numbered_judgment_parts(lines))
+    elif not parts and feed == 'court' and not any(label in FACTS for label in labels):
+        parts = list(_directory_paired_parts(lines))
     for name, full, sections in parts:
         facts = _first(sections, FACTS)
         focus = _first(sections, FOCUS)
@@ -389,7 +421,12 @@ def parse_batch(page, url, batch, date, feed):
             continue
         if any(full.count(label) > 1 for label in ('【典型意义】', '【关键词】', '【基本案情】')):
             continue
-        if '\ufffd' in full or len(facts) < 35 or len(full) < 130 or not (focus or outcome):
+        # A few numbered SPP bulletins give both the facts and the exact sentencing
+        # decision in two short sentences. Do not relax the general threshold for excerpts.
+        brief_sentence = (feed == 'spp' and re.match(r'^\d{1,2}[.．、]', full)
+                          and len(facts) >= 80 and facts.endswith(outcome)
+                          and re.fullmatch(r'法院以[^。]{1,40}罪判处[^。]{3,70}。', outcome))
+        if '\ufffd' in full or len(facts) < 35 or len(full) < (115 if brief_sentence else 130) or not (focus or outcome):
             continue
         if len(full) > 24000 or any(len(s.encode()) > 63000 for s in (facts, focus, outcome)):
             continue
@@ -483,6 +520,160 @@ def narrative_parts(lines):
             continue
         yield name, '\n'.join(lines[i:end]), {'基本案情': '\n'.join(paragraphs[:-1]),
                                             '要旨': '原文末段摘录：' + paragraphs[-1]}
+
+
+def _paired_supervision_parts(lines):
+    """A counted SPP roundup has one title and one fact paragraph per supervision case."""
+    if not lines:
+        return []
+    count = re.search(r'(?:刊发|发布)(\d{1,2})起[^。]{0,25}侦查监督典型案例', lines[0])
+    if not count or int(count[1]) < 2 or len(lines) != 1 + 2 * int(count[1]):
+        return []
+    results = []
+    for name, body in zip(lines[1::2], lines[2::2]):
+        if (not re.fullmatch(r'[^。！？：；]{2,72}案', name) or not 130 <= len(body) <= 4000
+                or not body.endswith('。') or body.count('。') < 2
+                or not re.search(r'逮捕|批捕|判决|起诉|撤案|无罪|释放', body)):
+            return []
+        # An investigation can still be ongoing. Never label the last sentence as a final verdict.
+        progress = ''.join(re.split(r'(?<=。)', body.rstrip('。'))[-2:]) + '。'
+        results.append((name, name + '\n' + body, {'基本案情': body, '摘要': '发布时的办理进展（原文节选）\n' + progress}))
+    return results if len({row[0] for row in results}) == len(results) else []
+
+
+def _numbered_judgment_parts(lines):
+    """Require consecutive standalone titles, narrative facts and an explicit sentence for every case."""
+    starts = [(i, int(m[1]), m[2]) for i, line in enumerate(lines)
+              if (m := re.fullmatch(r'([1-9]\d?)\s*[.．、]\s*([^。！？；：]{3,98}案)', line))]
+    if len(starts) < 2 or len({name for _, _, name in starts}) != len(starts):
+        return []
+    results = []
+    for pos, (start, n, name) in enumerate(starts):
+        end = starts[pos + 1][0] if pos + 1 < len(starts) else len(lines)
+        body = lines[start + 1:end]
+        if (n != pos + 1 or len(body) < 2 or any(not s.endswith(('。', '。”'))
+                or re.match(r'^(?:\d+[.、．]|记者[：:]|答[：:]|【)', s) for s in body)
+                or not re.search(r'判处|判决|宣告无罪', body[-1])):
+            return []
+        facts = '\n'.join(body[:-1])
+        if len(facts) < 80 or len(body[-1]) < 12:
+            return []
+        results.append((name, '\n'.join(lines[start:end]), {'基本案情': facts, '裁判结果': body[-1]}))
+    return results
+
+
+def _technical_case_parts(lines):
+    """Keep case-specific applications, excluding shared technical guidance and follow-up interviews."""
+    starts = [(i, m[1], m[2]) for i, line in enumerate(lines)
+              if (m := re.fullmatch(r'案例([一二三四五六七八九十])[：:]\s*(.{6,128})', line))]
+    if len(starts) < 2 or len({name for _, _, name in starts}) != len(starts):
+        return []
+    count = re.search(r'(\d+)个典型案例', ''.join(lines[:starts[0][0]]))
+    if not count or int(count[1]) != len(starts):
+        return []
+    results = []
+    for pos, (start, n, name) in enumerate(starts):
+        end = starts[pos + 1][0] if pos + 1 < len(starts) else len(lines)
+        end = next((j for j in range(start + 1, end - 1) if GROUP_TITLE.match(lines[j])
+                    and lines[j + 1].startswith('【技术要领】')), end)
+        block = lines[start:end]
+        tech = [i for i, s in enumerate(block) if s.startswith('【技术应用】')]
+        if ('一二三四五六七八九十'.index(n) != pos or len(tech) != 1 or tech[0] < 3
+                or block[1] != '【案件情况】' or not block[-1].endswith(('。', '。”'))
+                or any('【技术要领】' in s or '答记者问' in s for s in block)):
+            return []
+        facts, application = '\n'.join(block[2:tech[0]]), '\n'.join(block[tech[0]:])
+        if len(facts) < 80 or len(application) < 45 or not re.search(r'逮捕|起诉|提起公诉|判处|判决|救助决定', facts):
+            return []
+        results.append((name, '\n'.join(block), {'案件情况': facts, '摘要': application}))
+    return results
+
+
+def _significance_parts(lines):
+    """SPP bulletins structured as 案例一：标题 -> 案情段落 -> 【典型意义】 -> 意义段落."""
+    starts = [(i, m[1].strip(' 。．')) for i, line in enumerate(lines)
+              if (m := re.fullmatch(r'案例[' + CN + r']{1,4}[：:]\s*(.{5,125}?案)', line))]
+    if len(starts) < 2 or not any(_heading(s) == '典型意义' for s in lines):
+        return
+    shared = ''
+    for i, line in enumerate(lines[:starts[0][0]]):
+        if _heading(line) == '法律要旨' and i + 1 < starts[0][0]:
+            shared = '\n'.join(lines[i+1:starts[0][0]]).strip()
+            break
+    for pos, (start, name) in enumerate(starts):
+        end = starts[pos + 1][0] if pos + 1 < len(starts) else len(lines)
+        sig_at = next((j for j in range(start + 1, end) if _heading(lines[j]) == '典型意义'), None)
+        if not sig_at or sig_at <= start + 1 or sig_at + 1 >= end:
+            continue
+        facts = '\n'.join(lines[start + 1:sig_at]).strip()
+        focus = '\n'.join(lines[sig_at + 1:end]).strip()
+        if not facts or not focus:
+            continue
+        sections = {'基本案情': facts, '典型意义': focus}
+        if shared:
+            sections['法律要旨'] = '本组法律要旨（同组案例共用）\n' + shared
+        yield name, '\n'.join(lines[start:end]), sections
+
+
+OUTCOME_HINT = re.compile(r'(?:判处|判决|裁定|抗诉|检察建议|不批准逮捕|不起诉|监督|调解|执行|移送|立[案侦]|批准逮捕|纠正)')
+
+
+def _inline_case_parts(lines):
+    """Numbered SPP case bulletins formatted as 1.标题案。正文 or 1.标题案。\\n正文."""
+    results = []
+    for i, line in enumerate(lines):
+        m = re.match(r'^(\d{1,2})\s*[.．、]\s*(.{4,95}?案)[。．](.*)$', line)
+        used_next = False
+        if m:
+            name, inline = m[2].strip(), m[3].strip()
+            body = inline
+            if not body and i + 1 < len(lines) and len(lines[i + 1]) >= 80 and not re.match(r'^\d{1,2}[.．、]', lines[i + 1]):
+                body = lines[i + 1].strip()
+                used_next = True
+        elif (i > 0 and re.fullmatch(r'[一二三四五六七八九十]+、.{2,20}案例', lines[i - 1])
+              and (um := re.match(r'^(.{4,65}?案)[。．](.+)$', line))):
+            # Single-case section immediately under a numbered category heading (e.g. 三、虚假仲裁监督案例).
+            name, body = um[1].strip(), um[2].strip()
+        else:
+            continue
+        if len(body) < 80 or not body.endswith(('。', '。”', '！')) or not OUTCOME_HINT.search(body):
+            continue
+        full = '\n'.join(lines[i:i + (2 if used_next else 1)])
+        sentences = [s for s in re.split(r'(?<=。)', body) if s]
+        if len(sentences) < 2:
+            continue
+        results.append((name, full, {'基本案情': body, '办理情况': sentences[-1]}))
+    if len(results) < 3 or len({name for name, _, _ in results}) != len(results):
+        return []
+    return results
+
+
+COURT_OUTCOME_HINT = re.compile(r'(?:判处|判决|裁定|责令|驳回|准许|禁令|保全|构成|侵犯|不予支持|予以支持|赔偿)')
+
+
+def _directory_paired_parts(lines):
+    """Court bulletins with a 目 录 followed by paired heading + single body paragraph ending in 案."""
+    dir_line = next((i for i, s in enumerate(lines[:5]) if re.fullmatch(r'目\s*录', s)), None)
+    if dir_line is None:
+        return []
+    starts = [(i, m[1].strip()) for i, s in enumerate(lines[dir_line + 1:], dir_line + 1)
+              if (m := re.fullmatch(r'[一二三四五六七八九十]+、(.{5,110}?案)', s))]
+    if len(starts) < 2:
+        return []
+    directory = [re.sub(r'^\d+[.．、]\s*', '', s).strip() for s in lines[dir_line + 1:starts[0][0]]]
+    results = []
+    for pos, (start, name) in enumerate(starts):
+        end = starts[pos + 1][0] if pos + 1 < len(starts) else len(lines)
+        if name not in directory or end != start + 2:
+            return []
+        body = lines[start + 1].strip()
+        if len(body) < 80 or not body.endswith(('。', '。”')) or not COURT_OUTCOME_HINT.search(body):
+            return []
+        sentences = [s for s in re.split(r'(?<=。)', body) if s]
+        if len(sentences) < 2:
+            return []
+        results.append((name, '\n'.join(lines[start:end]), {'基本案情': body, '裁判理由': body}))
+    return results
 
 
 def numbered_prose(lines):

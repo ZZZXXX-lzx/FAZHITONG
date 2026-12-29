@@ -1,4 +1,4 @@
-"""Read only single-piece Unicode Word 97 main stories from the official law archive.
+"""Read bounded Unicode Word 97 main stories from the official law archive.
 
 This is intentionally not a general Office converter. MS-CFB v3 sector chains and the MS-DOC
 Fib, Clx and PlcPcd structures must agree. Other layouts stay in the manual review queue.
@@ -127,8 +127,14 @@ class Compound:
         return self.regular(first, size)
 
 
-# Never evaluate the instructions or open a field target. A static, non-empty result from a
-# simple web hyperlink is the only field we use. Local files, scripts and nesting stay in review.
+# Never evaluate field instructions or open a target. Keep only static visible web labels.
+# The publisher also inserts these exact empty layout placeholders after some paragraphs.
+# Non-empty script labels, local targets, nesting and other instructions stay in review.
+EMPTY_PLACEHOLDERS = frozenset({
+    'HYPERLINK "javascript:void(0);"',
+    'HYPERLINK "https://www.pkulaw.com/chl/javascript:void(0);"',
+    'HYPERLINK "javascript:void(0)" \\o "分享到微信"',
+})
 WEB_LINK = re.compile(r' *HYPERLINK +"https?://[^"\x00-\x20]{1,1024}"(?: +\\[tlo] +"[^"\x00-\x1f]{1,256}")? *')
 
 
@@ -144,16 +150,51 @@ def visible_text(body, main, table, last):
     parts, start = [], 0
     for i in range(0, count, 3):
         begin, sep, end = unpack_from('<III', fields, i*4)
-        require(start <= begin < sep < end < len(body)//2 and sep - begin < 1500 and 1 < end - sep <= 513)
+        require(start <= begin < sep < end < len(body)//2 and sep - begin < 1500 and 1 <= end - sep <= 513)
         require(tags[i*2:i*2+2] == b'\x13\x58' and tags[i*2+2] & 31 == 20 and tags[i*2+4] & 31 == 21)
         require([word(body, x*2) for x in (begin, sep, end)] == [19, 20, 21])
-        require(WEB_LINK.fullmatch(body[(begin+1)*2:sep*2].decode('utf-16-le')))
+        instruction = body[(begin+1)*2:sep*2].decode('utf-16-le')
         label = body[(sep+1)*2:end*2].decode('utf-16-le')
-        require(label.strip() and all(ord(ch) >= 32 for ch in label))
+        if label:
+            require(WEB_LINK.fullmatch(instruction))
+            require(label.strip() and all(ord(ch) >= 32 for ch in label))
+        else:
+            require(instruction.strip() in EMPTY_PLACEHOLDERS)
+            require(end+1 < len(body)//2)
         parts.extend((body[start*2:begin*2].decode('utf-16-le'), label))
         start = end + 1
     parts.append(body[start*2:].decode('utf-16-le'))
     return ''.join(parts)
+
+
+def unicode_story(main, table, last):
+    """Follow the logical character ranges, never the gaps between stored fragments."""
+    offset, length = unpack_from('<2I', main, 418)
+    require(21 <= length <= 9 + 12 * 16 and (length - 9) % 12 == 0 and offset + length <= len(table))
+    piece = table[offset:offset+length]
+    require(piece[0] == 2 and number(piece, 1) == length - 5)
+    size = (length - 9) // 12
+    boundaries = unpack_from('<' + str(size + 1) + 'I', piece, 5)
+    require(boundaries[0] == 0 and boundaries[-1] == last)
+    start, end = unpack_from('<II', main, 24)
+    require(max(1536, 156 + word(main, 152) * 8) <= start < end <= len(main))
+    stop = start
+    fragments = []
+    for n in range(size):
+        flags, pos, style = unpack_from('<HIH', piece, 9 + 4 * size + 8 * n)
+        count = boundaries[n+1] - boundaries[n]
+        # Restrict this importer to the simple Unicode layouts present in the archive.
+        # Reject linked formatting records, compressed pieces, edits out of order and overlap.
+        require(not flags & 0x0007 and style == 0 and count > 0)
+        require(pos >= stop and pos % 2 == 0)
+        if n == 0 and pos != start:
+            # Some templates align the opening text to the next sector after padding.
+            require((start, pos) == (1536, 2048) and not any(main[start:pos]))
+        stop = pos + 2 * count
+        require(stop <= end)
+        fragments.append(main[pos:stop])
+    require(stop == end)
+    return b''.join(fragments)
 
 
 def paragraphs(raw):
@@ -166,20 +207,18 @@ def paragraphs(raw):
     require(93 <= word(main, 152) <= 183 and number(main, 64) == len(main))
     table = doc.stream('1Table' if flags & 0x0200 else '0Table')
     count, notes, headers, _, comments, endnotes, boxes, header_boxes = unpack_from('<8I', main, 76)
-    require(1 < count <= 1_000_000 and not any((notes, comments, endnotes, boxes)))
+    require(1 < count <= 1_000_000 and not any((notes, comments, endnotes)) and boxes <= 64)
     require(headers + header_boxes <= 4096 and (not header_boxes or headers > 0))
-    # Exactly one uncompressed piece. The final CP covers the main story, optional headers and final mark.
-    offset, length = unpack_from('<2I', main, 418)
-    require(length == 21 and offset + length <= len(table))
-    piece = table[offset:offset+length]
-    require(piece[0] == 2 and number(piece, 1) == 16 and number(piece, 5) == 0)
-    last = number(piece, 9)
-    require(last == count + headers + header_boxes + int(headers > 0))
-    require(word(piece, 13) == word(piece, 19) == 0)
-    start = number(piece, 15)
-    require(start >= 2048 and start % 2 == 0 and start == number(main, 24))
-    require(start + last * 2 == number(main, 28) <= len(main))
-    text = visible_text(main[start:start+count*2], main, table, last)
+    last = count + headers + boxes + header_boxes + int(headers + boxes + header_boxes > 0)
+    story = unicode_story(main, table, last)
+    text = visible_text(story[:count*2], main, table, last)
+    if boxes:
+        # A few footer templates include empty text boxes. Never discard box contents.
+        at = 2 * (count + headers)
+        require(story[at:at + boxes*2] == b'\r\0' * boxes)
+        require('\x08' not in text or re.search(r'\r\x08{1,4}\r+\Z', text))
+    # Permit an empty line containing only final layout anchors. Inline objects stay in review.
+    text = re.sub(r'\r\x08{1,4}\r+\Z', '\r', text)
     # Preserve manual line and page breaks as boundaries, including adjacent article headings.
     text = text.replace('\x0b', '\r').replace('\x0c', '\r')
     # Never drop unrecognized fields, tables, inline objects or replacement characters.

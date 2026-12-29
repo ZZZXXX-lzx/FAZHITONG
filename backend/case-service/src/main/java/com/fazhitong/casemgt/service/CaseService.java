@@ -94,12 +94,15 @@ public class CaseService {
 
     @org.springframework.transaction.annotation.Transactional(readOnly = true,
             isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
-    public PageResult<CaseLink> links(String keyword, String feed, String year, PageParam page) {
-        var query = CaseSearch.directory(keyword, feed, year);
+    public PageResult<CaseLink> links(String keyword, String feed, String year, String coverage, PageParam page) {
+        var query = CaseSearch.directory(keyword, feed, year, coverage);
         var named = new NamedParameterJdbcTemplate(db);
         var result = JdbcPages.select(named, CaseLink.class, page,
                 "feed,title,source_url,DATE_FORMAT(published_on,'%Y-%m-%d') AS published_on,"
-                + " CASE WHEN state='ok' THEN 'INDEXED' WHEN state='review' THEN 'ORIGINAL' ELSE 'LINK' END AS coverage,"
+                + " CASE WHEN state='ok' THEN 'INDEXED'"
+                + " WHEN state='topic' AND review_reason='PRACTICE_TOPIC' THEN 'TOPIC_PRACTICE'"
+                + " WHEN state='topic' AND review_reason='IP_TOPIC' THEN 'TOPIC_IP'"
+                + " WHEN state='review' THEN 'ORIGINAL' ELSE 'LINK' END AS coverage,"
                 + " 0 AS linked_count",
                 query.scope(), query.order(), query.params());
         var urls = result.getList().stream().filter(link -> "INDEXED".equals(link.coverage()))

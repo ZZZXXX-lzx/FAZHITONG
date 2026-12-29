@@ -58,10 +58,10 @@ public class LibraryUpdates {
         return counts;
     }
 
-    /** Counts exclude the facet's own selection. A single snapshot keeps rows and filters consistent. */
-    @org.springframework.transaction.annotation.Transactional(readOnly = true,
-            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
-    public Map<String, Object> reviews(ReviewFilter filter) {
+    private record ReviewQuery(String where, java.util.List<Object> params,
+                               Map<String, Long> counts, Map<String, Long> reasons, long total) {}
+
+    private ReviewQuery buildReviewQuery(ReviewFilter filter) {
         String feed = filter.feed() == null ? "" : filter.feed().strip();
         String keyword = filter.keyword() == null ? "" : filter.keyword().strip();
         String reason = filter.reason() == null ? "" : filter.reason().strip();
@@ -78,7 +78,6 @@ public class LibraryUpdates {
         if (Boolean.TRUE.equals(filter.queuedOnly())) {
             where += " AND review_requested_at IS NOT NULL";
         }
-
         String byFeed = where;
         var feedArgs = new java.util.ArrayList<>(params);
         if (!reason.isEmpty()) {
@@ -97,19 +96,43 @@ public class LibraryUpdates {
             where += " AND " + REASON + "=?";
             params.add(reason);
         }
-        int size = 20;
-        long pages = Math.max(1, (total + size - 1) / size);
-        long page = Math.min(filter.page(), pages);
+        return new ReviewQuery(where, params, counts, reasons, total);
+    }
+
+    private java.util.List<Map<String, Object>> reviewRows(ReviewQuery q, int size, long offset) {
+        var params = new java.util.ArrayList<>(q.params());
         params.add(size);
-        params.add((page - 1) * size);
-        var rows = db.queryForList("""
+        params.add(offset);
+        return db.queryForList("""
                 SELECT feed,title,source_url AS sourceUrl,COALESCE(review_reason,'UNKNOWN') AS reason,
                        DATE_FORMAT(review_requested_at,'%Y-%m-%dT%H:%i:%sZ') AS requestedAt,
                        DATE_FORMAT(checked_at,'%Y-%m-%d %H:%i:%s') AS checkedAt
-                """ + where + " ORDER BY review_requested_at IS NULL,review_requested_at,checked_at DESC,"
+                """ + q.where() + " ORDER BY review_requested_at IS NULL,review_requested_at,checked_at DESC,"
                 + "source_url LIMIT ? OFFSET ?", params.toArray());
-        return Map.of("items", rows, "total", total, "counts", counts, "reasonCounts", reasons, "page", page,
-                "pages", pages, "size", size);
+    }
+
+    /** Counts exclude the facet's own selection. A single snapshot keeps rows and filters consistent. */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public Map<String, Object> reviews(ReviewFilter filter) {
+        var q = buildReviewQuery(filter);
+        int size = 20;
+        long pages = Math.max(1, (q.total() + size - 1) / size);
+        long page = Math.min(filter.page(), pages);
+        var rows = reviewRows(q, size, (page - 1) * size);
+        return Map.of("items", rows, "total", q.total(), "counts", q.counts(), "reasonCounts", q.reasons(),
+                "page", page, "pages", pages, "size", size);
+    }
+
+    /** Bounded snapshot export for administrator offline verification. */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public Map<String, Object> exportReviews(ReviewFilter filter) {
+        var normalized = new ReviewFilter(filter.feed(), filter.keyword(), 1, filter.reason(), filter.queuedOnly());
+        var q = buildReviewQuery(normalized);
+        int cap = 2000;
+        var rows = reviewRows(q, cap, 0);
+        return Map.of("items", rows, "total", q.total(), "truncated", q.total() > cap);
     }
 
     /** Record intent even when the worker is offline. No client-provided URL is ever downloaded. */
@@ -145,6 +168,7 @@ public class LibraryUpdates {
                    (SELECT COUNT(*) FROM case_government WHERE status=1) AS activeCases,
                    (SELECT COUNT(*) %s) AS links,
                    (SELECT COUNT(*) FROM library_sync_item WHERE state='pending') AS pending,
+                   (SELECT COUNT(*) FROM library_sync_item WHERE state='topic') AS topics,
                    (SELECT COUNT(*) FROM library_sync_item WHERE state='review') AS reviews
             """.formatted(CaseSearch.DIRECTORY)));
         // Each result contains only a count and at most ten local identifiers.

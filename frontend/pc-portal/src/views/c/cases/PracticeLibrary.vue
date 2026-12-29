@@ -1,7 +1,14 @@
 <template>
-  <details class="practice" :open="standalone" @toggle="load($event.target.open)">
-    <summary>法院实务专题 · 199 篇</summary>
+  <details ref="root" class="practice" :open="isOpen" @toggle="onToggle($event.target.open)">
+    <summary>法院实务专题 · 220 篇</summary>
     <p>最高人民法院公开选编，按发布年份浏览。实务材料单独收录，不计入裁判案例。</p>
+    <p v-if="activeBatch" class="batch-bar" role="status">
+      <strong>{{ batchName }}</strong> 已按官方发布批次筛选（匹配 {{ results.length }} 篇）
+      <button type="button" @click="clearBatch">显示全部批次</button>
+    </p>
+    <p v-else-if="selectedUrl && rows.length" role="alert">
+      未找到指定批次，当前显示全部批次。 <button type="button" @click="clearBatch">清除批次</button>
+    </p>
     <button v-if="failed" @click="load(true)">载入失败，重新加载</button>
     <p v-else-if="!rows.length">正在加载专题…</p>
     <template v-else>
@@ -34,11 +41,17 @@
   </details>
 </template>
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, nextTick } from 'vue'
 import { highlight } from '@/utils/highlight'
-const props = defineProps({standalone:Boolean})
+const props = defineProps({ standalone: Boolean, selectedUrl: String })
+const emit = defineEmits(['clear-topic'])
+const root = ref(null)
+const isOpen = ref(props.standalone || Boolean(props.selectedUrl))
 const rows=ref([]), failed=ref(false), query=ref(''), category=ref(''), year=ref(''), active=ref(''), limit=ref(10)
-const categories=['','法庭建设','基层治理','司法改革']
+const categories=['','法庭建设','基层治理','司法改革','诉源治理','金融调解']
+const activeBatch = computed(() =>
+  props.selectedUrl && rows.value.some(r => r.url === props.selectedUrl) ? props.selectedUrl : '')
+const batchName = computed(() => rows.value.find(r => r.url === activeBatch.value)?.source)
 async function load(open) {
   if (!open || rows.value.length) return
   failed.value=false
@@ -47,12 +60,27 @@ async function load(open) {
     rows.value=data.map(r=>({...r,index:[r.name,r.org,r.body,r.ref,r.source].join(' ').toLowerCase()}))
   } catch { failed.value=true }
 }
-onMounted(()=>load(props.standalone))
+function onToggle(open) {
+  isOpen.value = open
+  load(open)
+}
+function clearBatch() {
+  emit('clear-topic')
+}
+onMounted(() => { if (props.standalone && !props.selectedUrl) load(true) })
+watch(() => props.selectedUrl, async (val) => {
+  if (!val) return
+  isOpen.value = true
+  query.value = year.value = category.value = ''
+  await load(true)
+  await nextTick()
+  if (val === props.selectedUrl) root.value?.scrollIntoView({ block: 'start' })
+}, { immediate: true })
 const years=computed(()=>[...new Set(rows.value.map(r=>r.date.slice(0,4)))].sort().reverse())
 const words=computed(()=>query.value.toLowerCase().split(/\s+/).filter(Boolean))
-const matches=computed(()=>rows.value.filter(r=>r.date.startsWith(year.value)&&words.value.every(w=>r.index.includes(w))))
+const matches=computed(()=>rows.value.filter(r=>(!activeBatch.value||r.url===activeBatch.value)&&r.date.startsWith(year.value)&&words.value.every(w=>r.index.includes(w))))
 const results=computed(()=>matches.value.filter(r=>!category.value||r.kind===category.value))
-watch([year,query,category],()=>{limit.value=10;active.value=''})
+watch([year,query,category,activeBatch],()=>{limit.value=10;active.value=''})
 function snippet(body) {
   const hits=words.value.map(w=>body.toLowerCase().indexOf(w)).filter(i=>i>=0)
   const start=hits.length?Math.max(0,Math.min(...hits)-28):0
@@ -60,7 +88,7 @@ function snippet(body) {
 }
 </script>
 <style scoped>
-.practice{border:1px solid #bfd6d2;border-radius:10px;padding:14px;margin:12px 0;line-height:1.75;overflow-wrap:anywhere}
+.practice{scroll-margin-top:84px;border:1px solid #bfd6d2;border-radius:10px;padding:14px;margin:12px 0;line-height:1.75;overflow-wrap:anywhere}
 summary,.heading,a{color:#00695c;cursor:pointer;font-weight:600}
 .tools{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 button,select,input{font:inherit;color:inherit;padding:5px 10px;background:transparent;border:1px solid #aecac3;border-radius:7px}
@@ -72,4 +100,5 @@ small,p,a{font-size:13px}
 .heading{display:flex;align-items:center;justify-content:space-between;width:100%;gap:12px;text-align:left;font-size:17px;padding:6px 0;border:0;font-weight:600;color:#00695c}
 .heading small{flex:none}
 .full{white-space:pre-wrap;max-height:55vh;overflow:auto;padding:10px 0;line-height:2}
+.batch-bar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;background:#eef7f5;border-radius:7px;padding:8px 12px;color:#0f5a4f}
 </style>

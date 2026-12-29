@@ -32,7 +32,7 @@ async function offline(width, action, source = file) {
     page.on('request', req => { if (/^https?:/.test(req.url())) errors.push(req.url()) })
     page.setDefaultTimeout(10000)
     await page.goto(pathToFileURL(source).href)
-    await expect(page.locator('#total')).toHaveText('共 9,088 份资料')
+    await expect(page.locator('#total')).toHaveText('共 9,175 份资料')
     await action(page)
     await fits(page)
     assert.deepEqual(errors, [])
@@ -41,23 +41,79 @@ async function offline(width, action, source = file) {
   }
 }
 
-test('断网目录分列 9,088 份法规资料、6,097 个公开案例和 6,937 条索引，切换时保留筛选', () => offline(1366, async p => {
+test('断网目录分列 9,175 份法规资料、6,176 个公开案例和 6,937 条索引，切换时保留筛选', () => offline(1366, async p => {
   await button(p, '收录说明').click()
-  await expect(p.locator('#coverage')).toContainText('374,117 条编号正文')
+  await expect(p.locator('#coverage')).toContainText('378,947 条编号正文')
+  if (await p.locator('#change option[value=new]').count()) {
+    await expect(p.locator('#coverage')).toContainText('基准资料包（9,088 份法规、6,097 个公开案例）')
+    await expect(p.locator('#coverage')).toContainText('新增 87 份法规、79 个公开案例和 0 条索引')
+  }
   await button(p, '知道了').click()
   await p.locator('#next').click()
   await expect(p.locator('#page')).toHaveValue('2')
   await p.locator('#kind').selectOption('地方性法规')
-  await expect(p.locator('#total')).toHaveText('共 6,764 份资料')
+  await expect(p.locator('#total')).toHaveText('共 6,827 份资料')
   await group(p, 'cases')
-  await expect(p.locator('#total')).toHaveText('共 6,097 个案例')
+  await expect(p.locator('#total')).toHaveText('共 6,176 个案例')
   await group(p, 'links')
   await expect(p.locator('#total')).toHaveText('共 6,937 条原文')
   await p.locator('#change').selectOption('batches')
   await expect(p.locator('#total')).toHaveText('共 1,151 条原文')
   await group(p, 'laws')
   await expect(p.locator('#kind')).toHaveValue('地方性法规')
-  await expect(p.locator('#total')).toHaveText('共 6,764 份资料')
+  await expect(p.locator('#total')).toHaveText('共 6,827 份资料')
+}))
+
+test('v1.2.3 补录法规可按条号查阅，已收专题索引与待复核区分展示', () => offline(1280, async p => {
+  await search(p, '中华人民共和国宪法（1982年）')
+  await p.locator('#results button').filter({ hasText: '中华人民共和国宪法（1982年）' }).first().click()
+  await expect(p.locator('#detail [role=status]')).toContainText('共 138 条')
+  await search(p, '刑事诉讼法 解释')
+  await p.locator('#results button').filter({ hasText: '最高人民法院关于适用《中华人民共和国刑事诉讼法》的解释' }).first().click()
+  await expect(p.locator('#detail .meta')).toContainText('2021-01-26')
+  await expect(p.locator('#detail [role=status]')).toContainText('共 655 条')
+  await group(p, 'links')
+  await search(p, '司法改革 案例选编')
+  await p.locator('#results button').filter({ hasText: '人民法院司法改革案例选编（十一）' }).first().click()
+  await expect(p.locator('#detail')).toContainText('法院实务专题')
+  await expect(p.locator('#detail')).not.toContainText('待复核')
+}))
+
+test('离线查阅旧版 Word 末条、自动编号及附件整篇通知', () => offline(1180, async p => {
+  for (const [name, no, text] of [
+    ['人民检察院刑事诉讼规则', '684', '施行'],
+    ['安徽省社会科学普及条例', '4', '坚持党的领导'],
+    ['滨州市住宅物业管理条例', '8', '首次业主大会'],
+  ]) {
+    await search(p, name)
+    await p.locator('#results button').filter({ hasText: name }).first().click()
+    await p.getByLabel('在本篇查找').fill(no)
+    await button(p, '查找').click()
+    await expect(p.locator('.law')).toContainText(text)
+  }
+  await search(p, '关于执行我国加入的')
+  await p.locator('#results button').filter({ hasText: '外国仲裁裁决公约' }).first().click()
+  await expect(p.locator('#detail')).toContainText('本通知引用的')
+}))
+
+test('程序法与解释各按自己的条号定位，无对应条号时可选择转向解释', () => offline(1180, async p => {
+  await search(p, '刑事诉讼法第655条')
+  await expect(p.locator('#total')).toContainText('未找到')
+  await button(p, '查找刑诉法解释第655条').click()
+  await expect(p.locator('#total')).toHaveText('共 1 份资料')
+  await expect(p.locator('.law b')).toHaveText('第六百五十五条')
+  await expect(p.locator('#kind')).toHaveValue('司法解释')
+  await search(p, '民诉法解释47')
+  await expect(p.locator('#total')).toHaveText('共 3 份资料')
+  await search(p, '行诉法司法解释第163条')
+  await expect(p.locator('.law b')).toHaveText('第一百六十三条')
+  await search(p, '最高人民法院关于适用《中华人民共和国刑事诉讼法》的解释第655条')
+  await expect(p.locator('.law b')).toHaveText('第六百五十五条')
+  await p.locator('#kind').selectOption('法律')
+  await search(p, '刑诉法第1条')
+  await expect(p.locator('#total')).toHaveText('共 2 份资料')
+  await search(p, '刑诉法第656条')
+  await expect(p.locator('#results button')).toHaveCount(0)
 }))
 
 test('分块读取、简写条号、上下文、篇内检索及收录版本切换', () => offline(1180, async p => {
@@ -85,7 +141,7 @@ test('分块读取、简写条号、上下文、篇内检索及收录版本切�
 test('补条筛选与 UTF-8 目录导出覆盖全部匹配行', () => offline(1220, async p => {
   if (await p.locator('#change option[value=new]').count()) {
     await p.locator('#change').selectOption('new')
-    await expect(p.locator('#total')).toHaveText('共 5,364 份资料')
+    await expect(p.locator('#total')).toHaveText('共 87 份资料')
   }
   await p.locator('#change').selectOption('fix')
   await expect(p.locator('#total')).toHaveText('共 6 份资料')
@@ -229,7 +285,7 @@ test('按机关、标题和收录版本查询，取消草稿或切换分类后�
   await expect(p.locator('#issuer')).toHaveValue('邯郸市人民代表大会常务委员会')
   await button(p, '取消').click()
   await p.locator('#clear').click()
-  for (const [value, count] of [['history','706'], ['recent','8,382'], ['future','158']]) {
+  for (const [value, count] of [['history','706'], ['recent','8,469'], ['future','158']]) {
     await p.locator('#advanced').click()
     await p.locator('#edition').selectOption(value)
     await button(p, '应用筛选').click()
@@ -325,3 +381,62 @@ if (compact) {
     await expect(p.locator('#term')).toHaveValue('民法典第577条')
   }, compact))
 }
+
+test('断网筛选 22 个专题批次，按实务正文、案名和案号定位并在批内查找', () => offline(375, async p => {
+  await group(p, 'links')
+  await p.locator('#change').selectOption('practice')
+  await expect(p.locator('#total')).toHaveText('共 16 条原文')
+  await search(p, '金融借贷 漳浦')
+  await expect(p.locator('#total')).toHaveText('共 1 条原文')
+  await p.locator('#results button').first().click()
+  await expect(p.locator('#detail h3')).toHaveText('法院实务专题 · 5 项')
+  const field = p.getByLabel('在本批专题中查找')
+  await expect(field).toHaveValue('漳浦')
+  await expect(p.locator('.topic-body').first()).toContainText('漳浦县')
+  await field.fill('不存在的专题关键词')
+  await expect(p.locator('.topic-find [role=status]')).toHaveText('匹配 0 项')
+  await field.clear()
+  await expect(p.locator('.topic-list details')).toHaveCount(5)
+  await p.locator('.topic-list summary').nth(1).click()
+  await expect(p.locator('.topic-list .topic-body').nth(1)).toBeVisible()
+  await fits(p)
+  await p.locator('#back').click()
+  await search(p, '')
+  await p.locator('#change').selectOption('ip')
+  await expect(p.locator('#total')).toHaveText('共 6 条原文')
+  await search(p, '淋浴喷头')
+  await p.locator('#results button').filter({ hasText: '十大知识产权案件' }).click()
+  await expect(p.locator('#detail h3')).toHaveText('知识产权专题 · 10 项')
+  await expect(p.locator('.topic-list')).toContainText('民提字第23号')
+  await field.fill('假冒调味品')
+  await expect(p.locator('.topic-list')).toContainText('第 10 项')
+  await p.locator('#back').click()
+  await search(p, '')
+  await p.locator('#change').selectOption('original')
+  await expect(p.locator('#total')).toHaveText('共 8 条原文')
+  await p.locator('#change').selectOption('listed')
+  await expect(p.locator('#total')).toHaveText('共 5,786 条原文')
+}))
+
+test('新增案例与办理进展可读，不把办理进展列为裁判结果', () => offline(1230, async p => {
+  await group(p, 'cases')
+  if (await p.locator('#change option[value=new]').count()) {
+    await p.locator('#change').selectOption('new')
+    await expect(p.locator('#total')).toHaveText('共 79 个案例')
+  }
+  await group(p, 'links')
+  await search(p, '加强侦查监督')
+  await p.locator('#results button').filter({ hasText: '加强侦查监督典型案例' }).first().click()
+  await expect(p.locator('#detail .result-link')).toHaveCount(13)
+  await p.locator('#detail .result-link').first().click()
+  await expect(p.locator('#detail')).toContainText('发布时的办理进展')
+  await expect(p.locator('#detail h3').filter({ hasText: '裁判结果' })).toHaveCount(0)
+}))
+
+test('精简目录保留专题数量与离线阅读提示', { skip: !compact }, () => offline(1220, async p => {
+  await group(p, 'links')
+  await search(p, '2015年中国法院十大知识产权案件')
+  await expect(p.locator('#detail h3')).toHaveText('知识产权专题 · 10 项')
+  await expect(p.locator('#detail')).toContainText('请在完整离线资料库查阅')
+  await expect(p.locator('#detail')).not.toContainText('待复核')
+}, compact))

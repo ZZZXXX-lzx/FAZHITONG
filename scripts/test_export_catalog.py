@@ -68,6 +68,20 @@ class OfflineReaderTest(unittest.TestCase):
         self.assertEqual(list(map(len, parts)), [reader.PART_SIZE, reader.PART_SIZE, 1])
         self.assertEqual(sum(parts, []), samples)
 
+    def test_topic_rows_are_labeled_without_counting_as_review_failures(self):
+        practice_url = "https://www.court.gov.cn/zixun/xiangqing/240661.html"
+        ip_url = "https://www.court.gov.cn/zixun/xiangqing/425832.html"
+        sources = [
+            dict(title="实务选编", feed="court", source_url=practice_url, state="topic",
+                 review_reason="PRACTICE_TOPIC", published_on="2020-07-10"),
+            dict(title="知产百案", feed="court", source_url=ip_url, state="topic",
+                 review_reason="IP_TOPIC", published_on="2024-02-23"),
+        ]
+        rows = list(reader.directory([], [], sources))
+        self.assertEqual([(r["topic"], r["note"]) for r in rows], [
+            (True, "已收法院实务专题"), (True, "已收知识产权专题")
+        ])
+
     def test_sample_export_includes_public_fields_only(self):
         legislation = dict(title="地方条例", law_type="地方性法规", publish_date="2025-01-01",
                            issuing_authority="示例", effective_date="2025-02-01", status="收录版本",

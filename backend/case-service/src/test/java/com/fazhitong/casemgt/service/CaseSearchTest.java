@@ -51,16 +51,16 @@ class CaseSearchTest {
 
     @Test
     void independentDirectoryHasFixedSources() {
-        var q = CaseSearch.directory("专利 商标", "ipc", "2025");
+        var q = CaseSearch.directory("专利 商标", "ipc", "2025", null);
         assertTrue(q.scope().contains("state='listed'"));
         assertTrue(q.scope().contains("LOCATE(:term1,title)"));
         assertEquals("商标", q.params().get("term1"));
         assertEquals(2025, q.params().get("year"));
         for (String feed : java.util.List.of("court", "spp", "procuratorial", "guidance")) {
-            assertEquals(feed, CaseSearch.directory(null, feed, null).params().get("feed"));
+            assertEquals(feed, CaseSearch.directory(null, feed, null, null).params().get("feed"));
         }
-        assertThrows(BusinessException.class, () -> CaseSearch.directory(null, "invalid", null));
-        assertThrows(BusinessException.class, () -> CaseSearch.directory(null, "ipc", "2025-12"));
+        assertThrows(BusinessException.class, () -> CaseSearch.directory(null, "invalid", null, null));
+        assertThrows(BusinessException.class, () -> CaseSearch.directory(null, "ipc", "2025-12", null));
     }
 
     @Test
@@ -71,5 +71,16 @@ class CaseSearchTest {
         assertTrue(q.scope().contains("r.title IN"));
         assertFalse(q.scope().contains("LOCATE(:term0,a.content)"));
         assertThrows(BusinessException.class, () -> RegulationSearch.of("", "", "invalid", false));
+    }
+
+    @Test
+    void directorySeparatesTopicBatchesAndOriginals() {
+        var practice = CaseSearch.directory("金融", "court", "2024", "practice");
+        assertTrue(practice.scope().contains("AND state='topic' AND review_reason='PRACTICE_TOPIC'"));
+        assertEquals("金融", practice.params().get("term0"));
+        for (String type : new String[] {"batch", "listed", "ip", "original"}) {
+            assertTrue(CaseSearch.directory(null, null, null, type).scope().length() > CaseSearch.DIRECTORY.length());
+        }
+        assertThrows(BusinessException.class, () -> CaseSearch.directory(null, null, null, "invalid"));
     }
 }

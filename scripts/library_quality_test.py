@@ -57,13 +57,72 @@ class QualityTest(unittest.TestCase):
                 detail = call('/case/' + str(entry['id']))
                 self.assertEqual(detail['source'].partition('#')[0], row['sourceUrl'])
             call(path + '/records', sourceUrl=row['sourceUrl'] + '#case-1', expected=404)
-        original = call(path, keyword='司法改革 案例选编', feed='court', size=100)
+        practice = call(path, keyword='司法改革 案例选编', feed='court', size=100)
+        topic_row = next(r for r in practice['list'] if r['coverage'] == 'TOPIC_PRACTICE')
+        self.assertEqual(topic_row['linkedCount'], 0)
+        call(path + '/records', sourceUrl=topic_row['sourceUrl'], expected=404)
+        ip = call(path, keyword='知识产权 100件', feed='court', size=100)
+        ip_row = next(r for r in ip['list'] if r['coverage'] == 'TOPIC_IP')
+        self.assertEqual(ip_row['linkedCount'], 0)
+        call(path + '/records', sourceUrl=ip_row['sourceUrl'], expected=404)
+        original = call(path, keyword='消费者维权', feed='court', size=100)
         row = next(r for r in original['list'] if r['coverage'] == 'ORIGINAL')
         self.assertEqual(row['linkedCount'], 0)
         call(path + '/records', sourceUrl=row['sourceUrl'], expected=404)
         link = call(path, feed='ipc', size=1)['list'][0]
         self.assertEqual(link['coverage'], 'LINK')
         call(path + '/records', sourceUrl=link['sourceUrl'], expected=404)
+
+    def test_index_coverage_filters_match_bundled_topics(self):
+        path = '/case/links'
+        call(path, coverage='invalid', expected=400)
+        if ENV.get('FZT_TEST_LIBRARY') != '1':
+            self.skipTest('requires the bundled library')
+        for coverage, count in [('batch', 1151), ('practice', 16), ('ip', 6), ('original', 8), ('listed', 5786)]:
+            subset = call(path, coverage=coverage, size=50)
+            self.assertEqual(subset['total'], count)
+            if coverage in ('ip', 'practice', 'original'):
+                expected = 'ORIGINAL' if coverage == 'original' else 'TOPIC_' + coverage.upper()
+                self.assertEqual({item['coverage'] for item in subset['list']}, {expected})
+        self.assertEqual(0, call(path, coverage='ip', feed='spp')['total'])
+        self.assertEqual(2, call(path, coverage='practice', feed='court', year='2024', keyword='金融借贷')['total'])
+        for term, count in [('信息化技术助力', 5), ('加强侦查监督', 13), ('依法惩治危害国家安全犯罪', 4)]:
+            rows = call(path, keyword=term, feed='spp', coverage='batch')['list']
+            self.assertTrue(any(r['linkedCount'] == count for r in rows), term)
+
+    def test_law_and_interpretation_are_separate_even_with_shorthand(self):
+        if ENV.get('FZT_TEST_LIBRARY') != '1':
+            self.skipTest('requires the bundled library')
+        path = '/case/regulation/search'
+        for name in ('刑事诉讼法第655条', '刑诉法第655条'):
+            self.assertEqual(call(path, keyword=name, titleOnly='true')['total'], 0)
+        for key, kind, count in [('刑诉法解释655', '刑事', 1), ('民诉法解释第47条', '民事', 3), ('行诉法解释第163条', '行政', 1)]:
+            page = call(path, keyword=key, titleOnly='true')
+            self.assertEqual(page['total'], count)
+            self.assertEqual({r['title'] for r in page['list']}, {'最高人民法院关于适用《中华人民共和国' + kind + '诉讼法》的解释'})
+            self.assertTrue(all(len(r['matchArticles']) == 1 for r in page['list']))
+        self.assertEqual(call(path, keyword='刑事诉讼法解释', lawType='法律')['total'], 0)
+
+    def test_article_substrings_keep_literal_wildcards_and_multi_term_matches(self):
+        db = Database(ENV)
+        prefix = '文内检索' + token_hex(5)
+        base = int(db.execute(f"INSERT INTO regulation(title) VALUES ('{prefix}甲'),('{prefix}乙');SELECT LAST_INSERT_ID()"))
+        try:
+            db.execute(f"INSERT INTO regulation_article(regulation_id,article_no,content) VALUES "
+                       f"({base},'第一条','{prefix}甲%_!乙'),({base},'第二条','分段命中'),"
+                       f"({base+1},'第一条','{prefix}甲ZZ!乙分段命中')")
+            key = prefix + '甲%_!乙 分段命中'
+            page = call('/case/regulation/search', keyword=key)
+            self.assertEqual([row['title'] for row in page['list']], [prefix + '甲'])
+            self.assertEqual(len(page['list'][0]['matchArticles']), 2)
+            self.assertEqual(call('/case/regulation/search', keyword=key, titleOnly='true')['total'], 0)
+            view = call('/case/regulation/maintenance', isolated_admin(), keyword=key, issue='ALL')
+            self.assertEqual(view['counts']['total'], 1)
+            self.assertEqual(view['records']['list'][0]['title'], prefix + '甲')
+        finally:
+            db.execute(f"DELETE a FROM regulation_article a JOIN regulation r ON r.id=a.regulation_id "
+                       f"WHERE r.id IN ({base},{base+1}) AND r.title LIKE '{prefix}%';"
+                       f"DELETE FROM regulation WHERE id IN ({base},{base+1}) AND title LIKE '{prefix}%'")
 
     def test_bad_case_links_and_incomplete_dates_are_hidden(self):
         db = Database(ENV)
@@ -86,12 +145,14 @@ class QualityTest(unittest.TestCase):
         path = '/case/library/reviews/'
         urls = [laws.DETAIL + token_hex(16) for _ in range(5)]
         body = {'sourceUrl': urls[0]}
+        query = {'page': 1, 'keyword': TAG}
+        call(path + 'export', body=query, expected=401)
+        call(path + 'export', register('USER', 'reviewexp'), query, expected=403)
         call(path + 'recheck', body=body, expected=401)
         call(path + 'recheck', register('USER', 'review'), body, expected=403)
         for invalid in ('', 'https://example.invalid/', urls[0] + '&id=1', urls[0].upper()):
             call(path + 'recheck', admin, {'sourceUrl': invalid}, expected=400)
         call(path + 'recheck', admin, body, expected=409)
-        query = {'page': 1, 'keyword': TAG}
         call(path + 'search', admin, dict(query, reason='not valid'), expected=400)
         rows = [('local', 'DOC', 'review'), ('local', 'TITLE', 'review'), ('national', 'DOC', 'review'),
                 ('court', None, 'review'), ('local', None, 'ok')]
@@ -118,9 +179,34 @@ class QualityTest(unittest.TestCase):
             self.assertEqual(queued['items'][0]['requestedAt'], first['requestedAt'])
             self.assertEqual(queued['items'][0]['reason'], 'DOC')
             self.assertEqual(search(reason='UNKNOWN')['items'][0]['sourceUrl'], urls[3])
+            exported = call(path + 'export', admin, dict(query, feed='local', reason='DOC'))
+            self.assertEqual((exported['total'], exported['truncated']), (1, False))
+            self.assertEqual(exported['items'][0]['sourceUrl'], urls[0])
             self.assertIn((urls[0], TAG + ' 0'), worker.review_candidates(db, 'local'))
+            queued_export = call(path + 'export', admin, dict(query, queuedOnly=True))
+            self.assertEqual(queued_export['items'], queued['items'])
+            self.assertEqual(call(path + 'export', admin, dict(query, feed='court', reason='DOC'))['items'], [])
+            call(path + 'export', admin, dict(query, reason='not valid'), expected=400)
         finally:
             db.execute(f"DELETE FROM library_sync_item WHERE title LIKE '{TAG} %'")
+
+    def test_export_has_stable_order_and_explicit_truncation(self):
+        db, admin = Database(ENV), isolated_admin()
+        prefix = TAG + ' exportcap '
+        query = {'keyword': prefix.strip(), 'reason': 'DOC', 'feed': 'national', 'page': 1}
+        try:
+            for n in range(0, 2001, 100):
+                values = ','.join(f"('{laws.DETAIL + token_hex(16)}','national','{prefix}{i}','review','DOC')"
+                                  for i in range(n, min(2001, n + 100)))
+                db.execute("INSERT INTO library_sync_item(source_url,feed,title,state,review_reason) VALUES " + values)
+            path = '/case/library/reviews/'
+            page = call(path + 'search', admin, query)
+            exported = call(path + 'export', admin, query)
+            self.assertEqual((exported['total'], exported['truncated']), (2001, True))
+            self.assertEqual(len({r['sourceUrl'] for r in exported['items']}), 2000)
+            self.assertEqual(exported['items'][:page['size']], page['items'])
+        finally:
+            db.execute(f"DELETE FROM library_sync_item WHERE title LIKE '{prefix}%'")
 
     def test_offline_repair_matches_exact_original_and_keeps_queued_request(self):
         db = Database(ENV)

@@ -25,6 +25,11 @@ public class LibraryUpdatesController {
         return ApiResult.success(updates.reviews(filter));
     }
 
+    @PostMapping("/reviews/export")
+    public ApiResult<Map<String, Object>> exportReviews(@RequestBody LibraryUpdates.ReviewFilter filter) {
+        return ApiResult.success(updates.exportReviews(filter));
+    }
+
     @PostMapping("/reviews/recheck")
     public ApiResult<Map<String, Object>> recheck(@RequestBody LibraryUpdates.Recheck request) {
         return ApiResult.success(updates.recheck(request));

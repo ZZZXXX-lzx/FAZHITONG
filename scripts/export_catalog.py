@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from library_sync.cases import identity
 from library_sync.laws import cn, number
-from research_data import DATA, catalog, snapshot
+from research_data import DATA, catalog, snapshot, topic_sources
 
 TEMPLATE = Path(__file__).with_name("offline_catalog")
 CHANNELS = {
@@ -138,9 +138,13 @@ def directory(laws, cases, sources, previous=None):
             continue
         feed, url = r["feed"], official(r["source_url"])
         review = r["state"] == "review"
+        topic = r["state"] == "topic"
+        note = ("已收法院实务专题" if r.get("review_reason") == "PRACTICE_TOPIC"
+                else "已收知识产权专题" if r.get("review_reason") == "IP_TOPIC"
+                else "拆分待复核" if review else "")
         yield dict(group="links", name=r["title"], kind=CHANNELS[feed], when=r["published_on"],
                    url=url, children=batches[url] if r["state"] == "ok" else [], batch=r["state"] != "listed",
-                   note="拆分待复核" if review else "", added=old_links is not None and url not in old_links)
+                   note=note, topic=topic, review=review, added=old_links is not None and url not in old_links)
 
 
 def bodies(laws, cases):
@@ -190,9 +194,20 @@ def export(target, folder=DATA, compare=None, index_only=False):
     previous = baseline(compare) if compare else None
     laws, cases = snapshot(folder)
     rows = list(directory(laws, cases, catalog(folder), previous))
-    header, footer = template(dict(rows=rows, snapshot=timestamp(folder), partSize=PART_SIZE,
+    topics = {}
+    topic_rows = [r for r in rows if r.get("topic")]
+    if topic_rows:
+        groups = topic_sources(json.loads((folder / "manifest.json").read_text(encoding="utf-8")))
+        for row in topic_rows:
+            entries = groups[row["url"]]["entries"]
+            row["topicCount"] = len(entries)
+            row["topicKind"] = "practice" if groups[row["url"]]["tag"] == "PRACTICE_TOPIC" else "ip"
+            if not index_only:
+                topics[row["url"]] = entries
+    header, footer = template(dict(rows=rows, topics=topics, snapshot=timestamp(folder), partSize=PART_SIZE,
                                    numerals={cn(n): n for n in range(1, 5001)}, full=not index_only,
-                                   base=timestamp(compare) if compare else ""))
+                                   base=timestamp(compare) if compare else "",
+                                   baseCounts=[len(previous[0]), len(previous[1])] if previous else []))
     with target.open("x", encoding="utf-8", newline="\n") as f:
         try:
             f.write(header)

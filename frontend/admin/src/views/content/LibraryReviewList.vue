@@ -45,8 +45,10 @@
       <div class="meta">
         <b role="status">匹配 {{ result.total }} 项</b>
         <span v-if="result.total">第 {{ result.page }} / {{ result.pages }} 页</span>
+        <el-button link type="primary" :loading="exporting" :disabled="!result.total || exporting || input.trim() !== keyword" @click="downloadCsv">导出 CSV</el-button>
         <el-button link type="primary" @click="load(result.page)">刷新复核列表</el-button>
       </div>
+      <p v-if="input.trim() !== keyword" role="status">标题已修改，点击“查找原文”或按回车更新结果后即可导出。</p>
       <p v-if="!result.total">没有符合条件的记录。可重置筛选后重新查找。</p>
       <ol v-else :start="(result.page - 1) * result.size + 1">
         <li v-for="row in result.items" :key="row.sourceUrl">
@@ -115,7 +117,65 @@ const reason = ref(''),
   queuedOnly = ref(false)
 const sending = ref(''),
   retry = ref(''),
-  notice = ref('')
+  notice = ref(''),
+  exporting = ref(false)
+function csvCell(value) {
+  const text = String(value ?? '').replace(/[\r\n]+/g, ' ')
+  // Keep spreadsheet applications from treating a public title as a formula.
+  const safe = /^[\s\u200B]*[=+\-@＝＋－＠]/u.test(text) || text.startsWith('\t') ? "'" + text : text
+  return '"' + safe.replace(/"/g, '""') + '"'
+}
+async function downloadCsv() {
+  if (exporting.value || !result.value?.total || input.value.trim() !== keyword.value) return
+  const id = sequence
+  notice.value = ''
+  exporting.value = true
+  try {
+    const data = await libraryApi.exportReviews({
+      feed: feed.value,
+      keyword: keyword.value,
+      reason: reason.value,
+      queuedOnly: queuedOnly.value,
+      page: 1,
+    })
+    if (id !== sequence || input.value.trim() !== keyword.value) return
+    if (!Array.isArray(data.items)) throw new Error('导出数据不完整')
+    if (!data.items.length) {
+      notice.value = '清单已更新，没有可导出的匹配项。请刷新复核列表。'
+      return
+    }
+    const header = ['来源', '原文标题', '复核原因', '原因说明', '官方链接', '排队时间（北京时间）', '最近检查时间']
+    const lines = [header.map(csvCell).join(',')]
+    for (const row of data.items) {
+      const [label, desc] = explain(row.reason)
+      lines.push([
+        props.names?.[row.feed] || row.feed,
+        row.title,
+        label,
+        desc,
+        official(row.sourceUrl) ? row.sourceUrl : '',
+        row.requestedAt ? stamp(row.requestedAt) : '',
+        row.checkedAt || '',
+      ].map(csvCell).join(','))
+    }
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = '待复核原文清单.csv'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    notice.value = data.truncated
+      ? `已导出前 ${data.items.length} 项（共 ${data.total} 项，请缩小筛选范围后导出其余项）。`
+      : `已导出 ${data.items.length} 项待复核原文。`
+  } catch {
+    if (id === sequence) notice.value = '导出失败，请稍后重试。'
+  } finally {
+    exporting.value = false
+  }
+}
 const causes = computed(() => [
   ...new Set([...Object.keys(result.value?.reasonCounts || {}), reason.value].filter(Boolean)),
 ])

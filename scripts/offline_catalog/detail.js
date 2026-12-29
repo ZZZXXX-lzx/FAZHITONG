@@ -190,7 +190,55 @@ function showText(row, record, container) {
   render()
 }
 
+function showTopic(row, container) {
+  const items = data.topics[row.url]
+  const label = row.note.replace(/^已收/, '')
+  container.append(node('h3', label + ' · ' + row.topicCount + ' 项'))
+  if (!items) {
+    container.append(node('p', '本文件为精简目录。请在完整离线资料库查阅本批专题内容。', 'note'))
+    return
+  }
+  const tools = node('div', undefined, 'topic-find')
+  const field = node('input')
+  field.type = 'search'
+  field.placeholder = '在本批专题中查找'
+  field.setAttribute('aria-label', field.placeholder)
+  field.maxLength = 160
+  field.value = tokens(readingQuery?.text || '').filter(w => !row.index.includes(w)).join(' ')
+  const status = node('span')
+  status.setAttribute('role', 'status')
+  const list = node('div', undefined, 'topic-list')
+  function render() {
+    const words = tokens(field.value)
+    list.replaceChildren()
+    for (const [index, item] of items.entries()) {
+      if (!hasText(row.topicIndex[index], words)) continue
+      if (row.topicKind === 'practice') {
+        const [title, kind, org, ref, body] = item
+        const box = node('details')
+        const summary = node('summary', (ref ? ref + ' · ' : '') + title)
+        const content = node('div', undefined, 'topic-body')
+        content.append(highlighted(body, words[0]))
+        box.append(summary, node('div', kind + ' · ' + org, 'explain'), content)
+        list.append(box)
+      } else {
+        const entry = node('p')
+        entry.append(node('b', '第 ' + (index + 1) + ' 项　'), highlighted(item, words[0]))
+        list.append(entry)
+      }
+    }
+    status.textContent = '匹配 ' + list.childElementCount + ' 项'
+    if (!list.childElementCount) list.append(node('p', '本批中没有匹配项，试试缩短关键词。', 'note'))
+    else if (list.childElementCount === 1 && row.topicKind === 'practice') list.firstElementChild.open = true
+  }
+  field.oninput = render
+  tools.append(field, status)
+  container.append(node('p', '专题资料单独收录，不计入裁判案例数量。', 'explain'), tools, list)
+  render()
+}
+
 function showBatch(row, container) {
+  if (row.topic) return showTopic(row, container)
   if (row.children.length) {
     container.append(node('h3', '本批已收录 ' + row.children.length + ' 篇案例'))
     for (const id of row.children) {
@@ -198,7 +246,7 @@ function showBatch(row, container) {
       container.append(button(item.name, () => follow(item), 'result-link'))
     }
   } else {
-    const message = row.note ? '本批案例拆分结果待复核，未计入已收录案例。'
+    const message = row.review ? '本批案例拆分结果待复核，未计入已收录案例。'
       : row.batch ? '本批目前没有可对应的案例。' : '这条索引仅提供官方发布页。'
     container.append(node('p', message + '联网后可查看官方原文。', 'note'))
   }

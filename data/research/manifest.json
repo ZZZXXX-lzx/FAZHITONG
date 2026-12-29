@@ -1,21 +1,26 @@
 {
   "snapshot": "2026-12-26",
-  "articles": 374117,
-  "caseLinks": 5786,
-  "cases": {
-    "count": 6097,
-    "sha256": "d1e43f2e2260a6a1876e0c1f4d7cf468e860d4fec9d7dd17ede26886141e8462"
-  },
+  "supplement": "2026-12-29",
   "regulations": {
-    "count": 9088,
-    "sha256": "cb1632126201b280c224d1abbbb8c9d6ba5a3170fcf39b7a79b01f4044b8d5c8"
+    "count": 9175,
+    "sha256": "70367c08f96a72c4ba3f05b14089aa71db64c2d7fb48e2e5caea35f44ca024c1"
+  },
+  "articles": 378947,
+  "cases": {
+    "count": 6176,
+    "sha256": "ba92dfd0eb3f20e1675348a0a6c3580e9ea91998cacdb58f7fbb7f23668946b2"
   },
   "catalog": {
-    "count": 16122,
-    "sha256": "9f9039f42845e1fdb19eb3cc0ae56903217352aa059c6ab1bbc08f039df0bb34"
+    "count": 16130,
+    "sha256": "6b0ab41760e5576e634894924935cd025e0b2b776a9de263e18b27e7281e89a5"
   },
-  "supplement": "2026-12-29",
+  "caseLinks": 5786,
   "batchLinks": 1151,
+  "topicLinks": 22,
+  "reviews": 34,
   "repairedEditions": 6,
-  "reviews": 146
+  "topicFiles": {
+    "practice.json": "ad591bbac3bf182d16d8cda990e3baf5045341d546b9708a52508504373a3db2",
+    "ip.json": "5ca6bf263898929689d1f0ff27ae38ffac563c4d0c3eab75e27a69af1dc5aac0"
+  }
 }

@@ -74,17 +74,40 @@ function attachCriteria() {
   }
 }
 
+// Keep the statute and the court interpretation in separate article number spaces.
+function procedureNames(text) {
+  const match = text.match(/^(?:最高人民法院关于适用)?(?:中华人民共和国)?(刑事诉讼法|民事诉讼法|行政诉讼法|[刑民行]诉法)(的解释|司法解释|解释)?$/)
+  if (!match) return null
+  const law = '中华人民共和国' + ({ 刑: '刑事', 民: '民事', 行: '行政' })[match[1][0]] + '诉讼法'
+  const interpretation = '最高人民法院关于适用《' + law + '》的解释'
+  return { law, interpretation, explicit: !!match[2], short: match[1].length === 3 }
+}
+
 function directoryQuery(term) {
   if (group === 'links') return { text: normalize(term) }
   const text = normalize(term)
   if (group === 'cases' && /^\d{1,3}$/.test(text)) return { text: '指导案例' + Number(text) + '号' }
   const issuer = group === 'laws' && text.match(/^机关:\s*(\S+)(?:\s+|$)/)
-  if (issuer) return { ...articleQuery(text.slice(issuer[0].length)), issuer: issuer[1] }
-  return articleQuery(text)
+  const query = articleQuery(issuer ? text.slice(issuer[0].length) : text)
+  if (group !== 'laws') return query
+  if (issuer) query.issuer = issuer[1]
+  const names = procedureNames(query.text)
+  if (names && (query.key || names.short || names.explicit)) {
+    query.exactLaw = names.explicit ? names.interpretation : names.law
+    if (query.key && !names.explicit && !issuer) {
+      query.relatedTitle = names.interpretation
+      const [article, extra] = query.key.split('-')
+      const abbreviation = shortName(names.law)[0] + '诉法解释'
+      query.related = abbreviation + '第' + article + '条' + (extra ? '之' + extra : '')
+    }
+    query.text = query.exactLaw
+  }
+  return query
 }
 
 function matchesCriteria(row, query, words, choice) {
   if (row.group !== 'laws') return !choice.subject || choice.subject === row.subject
+  if (query.exactLaw && normalize(row.name) !== query.exactLaw) return false
   if (choice.issuer && row.note !== choice.issuer) return false
   if (!choice.issuer && choice.issuerWord && !normalize(row.note).includes(choice.issuerWord)) return false
   if (query.issuer && !normalize(row.note).includes(query.issuer)) return false

@@ -8,6 +8,10 @@
           clearable maxlength="256" @clear="submit()" />
         <el-input v-model="year" aria-label="索引发布年份" inputmode="numeric" placeholder="发布年份" maxlength="4"
           clearable @clear="submit()" />
+        <select v-model="coverage" aria-label="原文收录类型" @change="submit()">
+          <option value="">全部收录类型</option>
+          <option v-for="(label,key) in coverages" :key="key" :value="key">{{ label }}</option>
+        </select>
         <el-button native-type="submit" type="primary">检索原文</el-button>
       </form>
       <div class="index-options" role="group" aria-label="按发布来源筛选">
@@ -20,7 +24,7 @@
     <div class="index-results" v-loading="busy">
       <div class="index-summary" role="status">
         <span v-if="!failure">{{ busy ? '正在检索…' : '找到 ' + total + ' 条原文链接' }}</span>
-        <el-button v-if="submitted.keyword || submitted.year || feed" link type="primary" @click="clear">清除筛选</el-button>
+        <el-button v-if="submitted.keyword || submitted.year || submitted.coverage || feed" link type="primary" @click="clear">清除筛选</el-button>
       </div>
       <el-empty v-if="failure" description="原文索引暂时加载失败">
         <el-button type="primary" plain @click="load">重试</el-button>
@@ -31,8 +35,10 @@
           <div class="index-meta">
             <span>{{ names[item.feed] }}</span>
             <time :datetime="item.publishedOn">{{ item.publishedOn }}</time>
-            <small v-if="item.coverage === 'ORIGINAL'">仅有原文 · 未拆分成站内案例</small>
-            <small v-if="item.coverage === 'UNLINKED'">仅有原文 · 暂无直接关联</small>
+            <small v-if="item.coverage === 'TOPIC_PRACTICE'" class="topic-tag">已收法院实务专题</small>
+            <small v-else-if="item.coverage === 'TOPIC_IP'" class="topic-tag">已收知识产权专题</small>
+            <small v-else-if="item.coverage === 'ORIGINAL'">仅有原文 · 未拆分成站内案例</small>
+            <small v-else-if="item.coverage === 'UNLINKED'">仅有原文 · 暂无直接关联</small>
             <small v-if="item.linkedCount">关联 {{ item.linkedCount }} 篇站内案例</small>
           </div>
           <a v-if="safeUrl(item)" :href="item.sourceUrl" target="_blank" rel="noopener noreferrer">
@@ -40,6 +46,9 @@
             <small>查看原文 ↗</small>
           </a>
           <span v-else>{{ item.title }}（链接待核对）</span>
+          <router-link v-if="topicTarget(item)" class="topic-link" :to="topicTarget(item)">
+            {{ item.coverage === 'TOPIC_PRACTICE' ? '在法院实务专题中查阅 →' : '在知识产权专题中查阅 →' }}
+          </router-link>
           <IndexedCases v-if="item.coverage === 'INDEXED' && item.linkedCount > 0 && safeUrl(item)" :source-url="item.sourceUrl" />
         </li>
       </ul>
@@ -65,7 +74,12 @@ const names = {
   court: '最高法典型案例', guidance: '最高法指导性案例',
   spp: '最高检典型案例', procuratorial: '最高检指导性案例',
 }
-const fields = { keyword: null, feed: Object.keys(names), year: null }
+const coverages = {
+  batch: '全部发布批次', practice: '法院实务专题', ip: '知识产权专题',
+  original: '仅有批次原文', listed: '单篇原文链接',
+}
+const fields = { keyword: null, feed: Object.keys(names), year: null, coverage: Object.keys(coverages) }
+const coverage = ref('')
 const keyword = ref(''), year = ref(''), feed = ref('')
 const submitted = ref({}), page = ref(1), items = ref([]), total = ref(0)
 const failure = ref(false), busy = ref(false), invalidYear = ref(false)
@@ -82,6 +96,12 @@ function safeUrl({ sourceUrl, feed }) {
   if (feed === 'jiangsu') return /^https:\/\/www\.jsfy\.gov\.cn\/article\/[0-9]+\.html$/.test(sourceUrl)
   return feed === 'ipc' && /^https:\/\/ipc\.court\.gov\.cn\/zh-cn\/news\/view-[0-9]+\.html$/.test(sourceUrl)
 }
+function topicTarget(item) {
+  if (!safeUrl(item)) return null
+  if (item.coverage === 'TOPIC_PRACTICE') return { path: '/cases', query: { ...route.query, topic: 'practice', batch: item.sourceUrl } }
+  if (item.coverage === 'TOPIC_IP') return { path: '/cases', query: { ...route.query, topic: 'ip', batch: item.sourceUrl } }
+  return null
+}
 function navigate(filters, number) {
   const query = { view: 'links', ...searchQuery(filters, number, fields) }
   const back = regulationReturnPath(route.query.fromLaw)
@@ -91,10 +111,10 @@ function navigate(filters, number) {
 }
 function submit(source = feed.value) {
   invalidYear.value = !!year.value && !/^[12]\d{3}$/.test(year.value.trim())
-  if (!invalidYear.value) return navigate({ keyword: keyword.value.trim(), year: year.value.trim(), feed: source }, 1)
+  if (!invalidYear.value) return navigate({ keyword: keyword.value.trim(), year: year.value.trim(), feed: source, coverage: coverage.value }, 1)
 }
 function clear() {
-  keyword.value = year.value = ''
+  keyword.value = year.value = coverage.value = ''
   return submit('')
 }
 function changePage(next) {
@@ -107,6 +127,7 @@ async function load() {
   feed.value = state.filters.feed || ''
   keyword.value = state.filters.keyword || ''
   year.value = state.filters.year || ''
+  coverage.value = state.filters.coverage || ''
   page.value = state.page
   busy.value = true
   failure.value = false
@@ -127,7 +148,9 @@ async function load() {
     if (current === version) busy.value = false
   }
 }
-watch(() => route.query, () => { if (route.query.view === 'links') load() }, { immediate: true })
+// Opening a topic preserves the applied filters, active page and expanded batch.
+watch(() => JSON.stringify(readSearchState(route.query, fields)),
+  () => { if (route.query.view === 'links') load() }, { immediate: true })
 </script>
 
 <style scoped>
@@ -135,7 +158,8 @@ watch(() => route.query, () => { if (route.query.view === 'links') load() }, { i
 .index-head { background: linear-gradient(115deg,#103e36,#08786a); color: white; padding: 24px; border-radius: 14px; }
 .index-head h3 { margin: 0 0 7px; font-size: 20px; }
 .index-head p { line-height: 1.7; margin: 0 0 16px; font-size: 13px; color: #dcf6ee; }
-.index-form { display: grid; grid-template-columns: minmax(0,1fr) 132px auto; gap: 10px; max-width: 860px; }
+.index-form { display: grid; grid-template-columns: minmax(0,1fr) 120px 148px auto; gap: 10px; max-width: 960px; }
+.index-form select { width:100%; min-width:0; height:32px; padding:0 8px; color:#214940; background:#fff; border:1px solid #d5e5df; border-radius:4px; font-size:14px; cursor:pointer; }
 .index-form :deep(.el-button) { background: #d8f7eb; color: #074d42; border-color: transparent; font-weight: 650; }
 .index-form :deep(.el-button:hover) { background: #fff; }
 .index-options { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 15px; }
@@ -149,16 +173,18 @@ ul { padding: 0; margin: 0; list-style: none; }
 li { padding: 16px 0; border-top: 1px solid #e7eeec; }
 .index-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: #5e736e; font-size: 12px; }
 .index-meta small { color:#885814; font-size:12px; }
+.index-meta small.topic-tag { color:#096557; background:#dff4ee; padding:2px 7px; border-radius:4px; font-weight:600; }
+.topic-link { display:inline-block; margin-top:8px; font-size:13px; color:#096557; font-weight:600; }
 .index-meta span { color: #096557; background: #ebf6f3; padding: 3px 7px; border-radius: 4px; }
 a { display: flex; justify-content: space-between; align-items: baseline; gap: 15px; margin-top: 7px; color: #183c35; text-decoration: none; font-weight: 600; line-height: 1.65; }
 a:hover span { text-decoration: underline; }
 a small { flex: none; font-size: 13px; color: #007564; }
 a :deep(mark) { background: #ffeca9; color: #7a4500; }
 .el-pagination { justify-content: center; margin-top: 12px; }
-@media (max-width: 620px) {
+@media (max-width: 760px) {
   .index-head, .index-results { padding: 14px; }
-  .index-form { grid-template-columns: 1fr auto; }
-  .index-form > :first-child { grid-column: 1 / -1; }
+  .index-form { grid-template-columns: minmax(0,1fr) minmax(0,1.35fr); }
+  .index-form > :first-child, .index-form > :last-child { grid-column: 1 / -1; }
   .index-options button { padding: 6px 9px; font-size: 12px; }
   .index-results { padding-top: 0; }
   a { display: block; font-size: 15px; }

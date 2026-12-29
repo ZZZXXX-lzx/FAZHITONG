@@ -72,7 +72,7 @@ import { ElMessage } from 'element-plus'
 import { libraryApi } from '@/api'
 import LibraryReviewList from './LibraryReviewList.vue'
 
-const metrics = { editions: '法规版本', articles: '编号条文', activeCases: '在架案例', links: '官方原文索引', pending: '待补录', reviews: '待复核' }
+const metrics = { editions: '法规版本', articles: '编号条文', activeCases: '在架案例', links: '官方原文索引', topics: '已收专题', pending: '待补录', reviews: '待复核' }
 const report = ref(null), checking = ref(false), checkedAt = ref('')
 async function inspect() {
   checking.value = true

@@ -65,8 +65,9 @@ public class CaseController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String feed,
             @RequestParam(required = false) String year,
+            @RequestParam(required = false) String coverage,
             PageParam pageParam) {
-        return ApiResult.success(caseService.links(keyword, feed, year, pageParam));
+        return ApiResult.success(caseService.links(keyword, feed, year, coverage, pageParam));
     }
 
     @Access(Access.Level.AUTHENTICATED)

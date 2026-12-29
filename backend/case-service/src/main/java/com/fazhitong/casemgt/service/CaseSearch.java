@@ -25,7 +25,8 @@ record CaseSearch(String scope, String order, String score, Map<String, Object> 
                     OR (feed='ipc' AND source_url REGEXP '^https://ipc[.]court[.]gov[.]cn/zh-cn/news/view-[0-9]+[.]html$')))
                 OR (state='ok' AND feed='guidance'
                     AND source_url REGEXP '^https://www[.]court[.]gov[.]cn/shenpan/xiangqing/[0-9]+[.]html$')
-                OR ((state='ok' OR (state='review' AND review_reason='CASE_SPLIT')) AND (
+                OR ((state='ok' OR (state='review' AND review_reason='CASE_SPLIT')
+                     OR (state='topic' AND feed='court' AND review_reason IN ('PRACTICE_TOPIC','IP_TOPIC'))) AND (
                     (feed='court' AND source_url REGEXP '^https://www[.]court[.]gov[.]cn/zixun/xiangqing/[0-9]+[.]html$')
                     OR (feed IN ('spp','procuratorial') AND source_url REGEXP
                         '^https://www[.]spp[.]gov[.]cn/([a-z0-9_]+/){1,4}[0-9]{6}/t[0-9]{8}_[0-9]+[.]shtml$'))))
@@ -109,8 +110,18 @@ record CaseSearch(String scope, String order, String score, Map<String, Object> 
         return new CaseSearch(sql.toString(), order, score, params);
     }
 
-    static CaseSearch directory(String keyword, String feed, String year) {
+    static CaseSearch directory(String keyword, String feed, String year, String coverage) {
         var sql = new StringBuilder(DIRECTORY);
+        if (present(coverage)) {
+            sql.append(switch (coverage) {
+                case "batch" -> " AND state<>'listed'";
+                case "listed" -> " AND state='listed'";
+                case "practice" -> " AND state='topic' AND review_reason='PRACTICE_TOPIC'";
+                case "ip" -> " AND state='topic' AND review_reason='IP_TOPIC'";
+                case "original" -> " AND state='review' AND review_reason='CASE_SPLIT'";
+                default -> throw new BusinessException(400, "未知原文收录类型");
+            });
+        }
         Map<String, Object> params = new HashMap<>();
         if (present(feed)) {
             if (!List.of("ipc", "jiangsu", "guidance", "court", "spp", "procuratorial").contains(feed))

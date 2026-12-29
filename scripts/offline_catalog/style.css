@@ -88,6 +88,7 @@ h3 { margin:20px 0 7px; font-size:17px; }
 mark { color:#5c3d04; background:#ffe4a6; border-radius:2px; }
 .explain { font-size:14px; color:var(--muted); line-height:1.8; }
 .blank { padding:28px 20px; color:var(--muted); }
+.suggestion { display:block; margin-top:12px; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
 .note { margin:18px auto; padding:13px 16px; background:#f4f7f6; border-radius:6px; color:var(--muted); font-size:14px; }
 .result-link { width:100%; text-align:left; padding:14px; margin-block:5px; }
 .pager { margin:18px 0; }
@@ -213,3 +214,13 @@ dialog::backdrop { background:#102f2966; }
   .options { gap:5px; }
   .options .link,.options label { font-size:12px; }
 }
+
+.topic-find { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; margin:12px 0; }
+.topic-find input { min-width:0; flex:1 1 160px; padding:9px 12px; width:100%; }
+.topic-find span { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; }
+.topic-list { overflow-wrap:anywhere; }
+.topic-list details,.topic-list>p { border-top:1px solid var(--line); padding:14px 0; margin:0; line-height:1.8; }
+.topic-list b,.topic-list summary { font-weight:650; color:var(--teal); }
+.topic-list summary { cursor:pointer; }
+.topic-list details[open] summary { margin-bottom:8px; }
+.topic-body { margin-top:10px; white-space:pre-wrap; font:17px/2 var(--serif); }
