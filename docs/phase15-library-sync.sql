@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS library_sync_item (
     state VARCHAR(16) NOT NULL,
     checked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     published_on DATE NULL,
+    review_reason VARCHAR(32) NULL,
+    review_requested_at DATETIME NULL COMMENT '管理员单项复查请求，UTC',
     INDEX idx_library_published (state,published_on,feed),
     INDEX idx_feed_state (feed,state)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='官方来源版本、案例批次和人工复核清单';

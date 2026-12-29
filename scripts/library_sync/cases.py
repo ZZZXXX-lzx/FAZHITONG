@@ -3,6 +3,7 @@ import hashlib
 import html
 import re
 import unicodedata
+from datetime import date
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 
@@ -14,6 +15,41 @@ COURT_LIST = re.compile(
 SPP_LIST = re.compile(
     r'<li>\s*<a\s+href="([^"]+)"[^>]*>([^<]+)</a>\s*<span>(\d{4}-\d{2}-\d{2})', re.I)
 SPP_PATH = re.compile(r'/(?:[a-z0-9_]+/){1,4}\d{6}/t\d{8}_\d+\.shtml$')
+
+
+def batch_feed(feed, title):
+    # The SPP also publishes numbered guidance batches in its general case listing.
+    # Do not reclassify a news article which merely mentions one of those batches.
+    if feed == 'spp' and re.fullmatch(
+            r'最高人民检察院第[一二三四五六七八九十百零〇0-9]+批指导性案例', ''.join(title.split())):
+        return 'procuratorial'
+    return feed
+
+
+def reference(feed, url, title, issued):
+    """The publication date always comes from the official listing, never a case year."""
+    if not isinstance(issued, str) or not title or len(title) > 255 or '\ufffd' in title:
+        return None
+    try:
+        if date.fromisoformat(issued).isoformat() != issued:
+            return None
+    except ValueError:
+        return None
+    if feed == 'guidance':
+        guide = re.match(r'指导性?案例\s*(\d+)\s*号', title)
+        if not guide or int(guide[1]) in EXCLUDED_GUIDANCE or not re.fullmatch(
+                re.escape(COURT) + r'/shenpan/xiangqing/\d+\.html', url):
+            return None
+    elif feed == 'court':
+        if re.search(r'批指导性?案例', title) or not re.fullmatch(
+                re.escape(COURT) + r'/zixun/xiangqing/\d+\.html', url):
+            return None
+    elif feed in ('spp', 'procuratorial'):
+        if not url.startswith(SPP + '/') or not SPP_PATH.fullmatch(url[len(SPP):]):
+            return None
+    else:
+        return None
+    return dict(feed=feed, source_url=url, title=title, published_on=issued)
 
 
 def announcements(page, feed):

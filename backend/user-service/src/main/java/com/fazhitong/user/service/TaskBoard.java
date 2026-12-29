@@ -78,6 +78,8 @@ public class TaskBoard {
         String stage = task.next(user, action);
         String note = action.equals("ACCEPT") ? "" : field(change.note, 3000);
         reviews.transition(task, action, change.issues);
+        // A replacement handler must be able to reply to outstanding issues from an earlier review.
+        if ("ACCEPT".equals(action) && reviews.hasPending(id)) stage = "RETURNED";
         LocalDate due = task.due();
         if ("RESCHEDULE".equals(action)) {
             LocalDate target = date(change.due);
@@ -91,7 +93,7 @@ public class TaskBoard {
                 """, stage, open, due, id);
         store.log(id, task.revision()+1, user, action, note, false);
         Set<Long> recipients = task.recipients();
-        if (open) recipients.add(task.reviewer());
+        if (open && !task.reviewerSealed()) recipients.add(task.reviewer());
         recipients.remove(user);
         for (long to : recipients) {
             BusinessNotice message = switch (action) {
@@ -156,12 +158,16 @@ public class TaskBoard {
                 args.addAll(List.of(today, today.plusDays(3)));
                 yield " AND " + OPEN + " AND t.due_date BETWEEN ? AND ?";
             }
-            case "ISSUES" -> " AND " + OPEN +
-                    " AND EXISTS (SELECT 1 FROM studio_review r WHERE r.task_id=t.id AND r.state<>'RESOLVED')";
+            case "ISSUES" -> {
+                args.add(user);
+                yield " AND " + OPEN + " AND NOT " + INVITATION
+                        + " AND EXISTS (SELECT 1 FROM studio_review r WHERE r.task_id=t.id AND r.state<>'RESOLVED')";
+            }
             case "CLOSED" -> " AND t.stage IN ('CANCELLED','DECLINED')";
             case "OFFERED","ACTIVE","RETURNED","REVIEW","DONE" -> { args.add(view); yield " AND t.stage=?"; }
             default -> throw new BusinessException(400, "未知任务筛选条件");
         };
+        args.add(0, user);
         args.add(offset(page));
         var rows = db.queryForList("SELECT " + COLUMNS + base + condition +
                 " ORDER BY (" + OPEN + ") DESC,t.due_date IS NULL,t.due_date,t.updated_at DESC,t.id DESC LIMIT 21 OFFSET ?",
@@ -217,8 +223,13 @@ public class TaskBoard {
     public Map<String,Object> detail(long user, long id) {
         var task = store.task(id, user, false);
         var row = db.queryForMap("SELECT " + COLUMNS +
-                (task.participating(user) ? ",t.brief" : "") + TABLES + " WHERE t.id=? AND " + VISIBLE, id, user, user, user);
+                (task.participating(user) ? ",t.brief" : "") + TABLES + " WHERE t.id=? AND " + VISIBLE,
+                user, id, user, user, user);
         row.put("today", LocalDate.now(BoardTask.ZONE).toString());
+        if (task.owner() == user) {
+            row.put("handlerSealed", task.handlerSealed());
+            row.put("reviewerSealed", task.reviewerSealed());
+        }
         row.put("files", store.files(task, user));
         if (task.participating(user)) {
             row.put("issues", reviews.list(task, false, 1));
@@ -240,8 +251,8 @@ public class TaskBoard {
             where += " AND e.id<?";
             args.add(before);
         }
-        where += " AND (c.owner_id=? OR (t.stage<>'OFFERED' AND e.owner_only=0))";
-        args.add(user);
+        where += " AND (c.owner_id=? OR (NOT " + INVITATION + " AND e.owner_only=0))";
+        args.addAll(List.of(user, user));
         String base = TABLES + " JOIN studio_task_event e ON e.task_id=t.id " + where;
         var records = page(db.queryForList("""
                 SELECT e.id,e.revision,e.task_id AS taskId,t.title,t.reviewer_id AS reviewerId,e.actor_id AS actorId,

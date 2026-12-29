@@ -7,7 +7,7 @@ import time
 
 from config import environment
 from database import Database
-from library_sync.sources import CASE_FEEDS, Client, FEEDS, collect
+from library_sync.sources import CASE_FEEDS, Client, FEEDS, collect, recheck_reviews
 from research_data import statements
 
 
@@ -36,7 +36,11 @@ def heartbeat(db, hours):
 
 # A manual run can start well before next_check. Recover it as soon as its lease expires.
 DUE = """(lease_until IS NULL OR lease_until<=UTC_TIMESTAMP())
-         AND (state='running' OR next_check IS NULL OR next_check<=UTC_TIMESTAMP() OR requested_at IS NOT NULL)"""
+         AND (state='running' OR next_check IS NULL OR next_check<=UTC_TIMESTAMP() OR requested_at IS NOT NULL
+              OR (feed IN ('local','national') AND failures=0
+                  AND (last_attempt IS NULL OR last_attempt<=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 2 MINUTE))
+                  AND EXISTS (SELECT 1 FROM library_sync_item i WHERE i.feed=library_sync_job.feed
+                              AND i.state='review' AND i.review_requested_at IS NOT NULL)))"""
 
 
 def due(db):
@@ -103,11 +107,26 @@ def due_editions(db, feed):
             for url, title, state in (row.split('\t') for row in rows.splitlines())]
 
 
+def review_candidates(db, feed):
+    # Keep the normal incremental scan moving. Revisit at most two more editions,
+    # explicitly requested versions first, followed by previously unclassified items.
+    if feed not in ('local', 'national'):
+        return []
+    rows = db.execute(f"""
+        SELECT source_url,HEX(title) FROM library_sync_item WHERE feed='{feed}' AND state='review'
+          AND (review_requested_at IS NOT NULL OR review_reason IS NULL)
+          AND source_url REGEXP '^https://flk[.]npc[.]gov[.]cn/detail[?]id=[0-9a-f]{{32}}$'
+        ORDER BY review_requested_at IS NULL,review_requested_at,checked_at,source_url LIMIT 2""")
+    return [(url, bytes.fromhex(title).decode('utf-8'))
+            for url, title in (row.split('\t') for row in rows.splitlines())]
+
+
 def publish(db, feed, token, changes):
-    if not changes.items and not changes.states:
+    if not changes.items and not changes.states and not changes.references:
         return 0, 0
     sql = statements(changes.laws, changes.cases, changes.items.values(),
-                     upgrade=False, lease=(feed, token), status_changes=changes.states)
+                     upgrade=False, lease=(feed, token), status_changes=changes.states,
+                     references=changes.references.values())
     laws, _, articles, cases, links, _ = map(int, db.execute('\n'.join(sql)).split())
     return laws + cases + links, articles
 
@@ -126,6 +145,8 @@ def sync(db, client, feed, hours, *, force=False, backfill=False):
         known, pending = catalogue_state(db, feed)
         guidance = guide_map(db) if feed in ('guidance', 'notices') else {}
         changes = collect(client, feed, known, guidance, due_editions(db, feed), pending, resume)
+        if feed in ('local', 'national') and not changes.failed:
+            recheck_reviews(client, feed, review_candidates(db, feed), changes)
         if feed == 'guidance':
             changes.cases = [r for r in changes.cases if int(re.search(r'指导案例(\d+)号', r['keywords'])[1]) not in guidance]
         if feed in ('spp', 'procuratorial') and changes.cases:

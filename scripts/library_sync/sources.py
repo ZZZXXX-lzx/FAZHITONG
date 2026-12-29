@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 from xml.etree.ElementTree import ParseError
 
-from . import cases, laws, links
+from . import cases, laws, legacy_doc, links
 
 LISTS = {
     'guidance': cases.COURT + '/shenpan/gengduo/77.html',
@@ -114,6 +114,7 @@ class Changes:
     cases: list = field(default_factory=list)
     laws: list = field(default_factory=list)
     items: dict = field(default_factory=dict)
+    references: dict = field(default_factory=dict)
     states: list = field(default_factory=list)
     checked: int = 0
     failed: int = 0
@@ -130,9 +131,11 @@ class Changes:
         self.resume_page += 1
         self.more = True
 
-    def mark(self, feed, url, title, state='ok'):
+    def mark(self, feed, url, title, state='ok', reason=None):
         allowed(url)
         self.items[url] = dict(feed=feed, source_url=url, title=title[:255], state=state)
+        if state == 'review' and reason:
+            self.items[url]['review_reason'] = reason
 
 
 def page_url(feed, n):
@@ -168,7 +171,7 @@ def headlines(client, feed, known, pending=(), changes=None):
     deep = feed in CASE_FEEDS
     end = None
     # Revisit the first page even when processing a much older gap.
-    for page in (law_pages(changes) if deep else changes.pages()):
+    for page in (law_pages(changes, feed) if deep else changes.pages()):
         if end and page > end:
             changes.resume_page = 1
             break
@@ -190,6 +193,10 @@ def headlines(client, feed, known, pending=(), changes=None):
             if url in done:
                 continue
             done.add(url)
+            if deep:
+                ref = cases.reference(feed, url, title, issued)
+                if ref:
+                    changes.references[url] = ref
             if url in known:
                 overlap += int(done.issuperset(pending))
                 continue
@@ -229,6 +236,7 @@ def collect_pages(client, feed, known, changes, guidance, pending=()):
             changes.mark(feed, url, title, 'pending')
             break
         page = client.text(url)
+        item_feed = cases.batch_feed(feed, title)
         try:
             if feed in ('rules', 'treaties'):
                 parser = laws.parse_rule if feed == 'rules' else laws.parse_treaty
@@ -248,12 +256,15 @@ def collect_pages(client, feed, known, changes, guidance, pending=()):
             else:
                 if not cases.body_text(page):
                     if feed == 'spp' and re.search(r'<title>\s*中华人民共和国最高人民检察院\s*</title>', page):
-                        raise ValueError('链接回到首页，待复核')
+                        raise laws.ReviewError('REDIRECT', '链接回到首页，待复核')
                     raise Unavailable('未获取案例正文')
                 if feed == 'guidance':
+                    guide = re.match(r'指导性?案例\s*(\d+)\s*号', title)
+                    if guide and int(guide[1]) in cases.EXCLUDED_GUIDANCE:
+                        raise laws.ReviewError('EXCLUDED', '此编号在既有排除清单内')
                     rows = cases.parse_guidance(page, url, title, issued)
                 else:
-                    rows = cases.parse_batch(page, url, title, issued, feed)
+                    rows = cases.parse_batch(page, url, title, issued, item_feed)
                 if not rows:
                     raise ValueError('无可明确拆分的案例')
                 for row in rows:
@@ -261,48 +272,80 @@ def collect_pages(client, feed, known, changes, guidance, pending=()):
                     if key not in seen:
                         changes.cases.append(row)
                         seen.add(key)
-            changes.mark(feed, url, title)
-        except (ValueError, KeyError, IndexError):
-            changes.mark(feed, url, title, 'review')
+            changes.mark(item_feed, url, title)
+        except (ValueError, KeyError, IndexError) as exc:
+            fallback = 'CASE_SPLIT' if feed in ('court', 'guidance', 'spp', 'procuratorial') else 'PAGE'
+            changes.mark(item_feed, url, title, 'review', getattr(exc, 'reason', fallback))
 
 
-def law_pages(changes):
-    # Always check new releases first. Revisit a boundary page when resuming.
+def law_pages(changes, feed):
+    # The latest local releases can occupy more than one page. This additional
+    # check must never reset an ongoing historical scan to page two.
     start = max(2, changes.resume_page - 1)
     yield 1
+    if feed == 'local' and start > 2:
+        yield 2
     for page in range(start, start + MAX_PAGES - 1):
         changes.resume_page = page
         yield page
     changes.resume_page += 1
-    # A scan through already known pages can wait until the next regular check.
     changes.more = bool(changes.items)
+
+
+def edition_page(client, feed, page, day=None):
+    query = laws.query(feed, page)
+    if day:
+        query['gbrq'] = [day, day]
+    data = client.api('search/list', query)
+    rows, total = data.get('rows'), data.get('total')
+    if (not isinstance(rows, list) or type(total) is not int or total < len(rows)
+            or len(rows) > query['pageSize'] or not rows and (page == 1 or (page-1)*query['pageSize'] < total)):
+        raise Unavailable('未取得有效法规目录')
+    for row in rows:
+        if (not isinstance(row, dict) or not isinstance(row.get('bbbs'), str)
+                or not laws.ID.fullmatch(row['bbbs']) or not isinstance(row.get('title'), str)
+                or not row['title'].strip() or row.get('sxx') not in (3, 4)
+                or row.get('flxz') not in laws.KINDS or (day and row.get('gbrq') != day)):
+            raise Unavailable('法规目录结构改变')
+    return rows, page * query['pageSize'] >= total
 
 
 def catalog_rows(client, feed, known, pending=(), changes=None):
     changes = changes or Changes()
-    seen = set()
-    for n in law_pages(changes):
-        data = client.api('search/list', laws.query(feed, n))
-        rows = data.get('rows')
-        if (n > 1 and rows == [] and isinstance(data.get('total'), int)
-                and (n - 1) * 100 >= data['total']):
-            changes.resume_page = 1
-            break
-        if not rows or not isinstance(rows, list) or not isinstance(data.get('total'), int):
-            raise Unavailable('未取得有效法规目录')
+    seen, checked_dates = set(), set()
+    prior_number, prior = 0, {}
+    extra_pages = 2
+
+    def unseen(rows):
         for row in rows:
-            key = row.get('bbbs')
-            if (not key or not laws.ID.fullmatch(key) or not row.get('title') or row.get('sxx') not in (3, 4)
-                    or row.get('flxz') not in laws.KINDS):
-                raise Unavailable('法规目录结构改变')
-            url = laws.DETAIL + key
+            url = laws.DETAIL + row['bbbs']
             if url in seen:
                 continue
             seen.add(url)
-            if url in known:
-                continue
-            yield row, url
-        if n * 100 >= data['total']:
+            if url not in known:
+                yield row, url
+
+    for n in law_pages(changes, feed):
+        rows, last = edition_page(client, feed, n)
+        yield from unseen(rows)
+        # Equal publication dates have unstable tie ordering. If adjacent pages
+        # repeat an edition, reread that day within a separate bounded budget.
+        if prior_number + 1 == n and extra_pages:
+            for row in rows:
+                key, day = row['bbbs'], row.get('gbrq')
+                if key not in prior or not day or prior[key] != day or day in checked_dates:
+                    continue
+                checked_dates.add(laws.iso(day))
+                for page in range(1, extra_pages + 1):
+                    batch, complete = edition_page(client, feed, page, day)
+                    extra_pages -= 1
+                    yield from unseen(batch)
+                    if complete:
+                        break
+                if not extra_pages:
+                    break
+        prior_number, prior = n, {row['bbbs']: row.get('gbrq') for row in rows}
+        if last:
             changes.resume_page = 1
             break
 
@@ -314,32 +357,87 @@ def collect_laws(client, feed, known, changes, pending=()):
             changes.more = True
             changes.mark(feed, url, row['title'], 'pending')
             break
-        key, title = row['bbbs'], row['title']
-        detail = client.api('search/flfgDetails?bbbs=' + key).get('data')
-        if not isinstance(detail, dict) or detail.get('bbbs') != key:
-            raise Unavailable('无法核实法规版本')
-        if not (detail.get('ossFile') or {}).get('ossWordPath'):
-            changes.mark(feed, url, title, 'review')
+        read_edition(client, feed, row, url, changes)
+
+
+def edition_detail(client, key):
+    detail = client.api('search/flfgDetails?bbbs=' + key).get('data')
+    if not isinstance(detail, dict) or detail.get('bbbs') != key:
+        raise Unavailable('无法核实法规版本')
+    return detail
+
+
+def read_edition(client, feed, row, url, changes, detail=None):
+    key, title = row['bbbs'], row['title']
+    detail = detail or edition_detail(client, key)
+    if not (detail.get('ossFile') or {}).get('ossWordPath'):
+        changes.mark(feed, url, title, 'review', 'MISSING')
+        return
+    link = client.api('download/pc?format=docx&bbbs=' + key + '&fileId=').get('data')
+    path = (link or {}).get('url')
+    if not path or urlsplit(path).netloc != 'flkoss.obs-bj2.cucloud.cn':
+        raise Unavailable('未取得官方文档地址')
+    raw = client.read(path, limit=16_000_000)
+    # The DOCX endpoint can serve older formats. An outage page is retryable, never a verdict.
+    if raw.startswith((b'%PDF-', br'{\rtf1')):
+        changes.mark(feed, url, title, 'review', 'PDF' if raw.startswith(b'%PDF-') else 'RTF')
+        return
+    legacy = raw.startswith(legacy_doc.SIGNATURE)
+    if not legacy and not raw.startswith(b'PK'):
+        raise Unavailable('未取得官方文档')
+    try:
+        record = laws.parse_document(row, detail, raw)
+    except (ValueError, KeyError, ParseError, zipfile.BadZipFile, NotImplementedError) as exc:
+        reason = getattr(exc, 'reason', 'DOC' if legacy else 'PAGE')
+        changes.mark(feed, url, title, 'review', reason)
+        return
+    changes.laws.append(record)
+    changes.mark(feed, url, title)
+
+
+def recheck_reviews(client, feed, checks, changes):
+    """Re-read the official catalogue and exact edition. Never fetch a stored URL directly."""
+    if feed not in laws.CODES:
+        return
+    catalogues = {}
+    for url, title in checks:
+        key = url.removeprefix(laws.DETAIL)
+        if url in changes.items and changes.items[url]['state'] != 'pending':
             continue
-        link = client.api('download/pc?format=docx&bbbs=' + key + '&fileId=').get('data')
-        path = (link or {}).get('url')
-        if not path or urlsplit(path).netloc != 'flkoss.obs-bj2.cucloud.cn':
-            raise Unavailable('未取得官方文档地址')
-        docx = client.read(path, limit=16_000_000)
-        if docx.startswith((b'\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1', b'%PDF-', br'{\rtf1')):
-            # The DOCX endpoint also serves DOC, PDF and RTF. Quarantine that edition
-            # for review, but keep unknown responses (e.g. an outage page) retryable.
-            changes.mark(feed, url, title, 'review')
+        if not url.startswith(laws.DETAIL) or not laws.ID.fullmatch(key):
             continue
-        if not docx.startswith(b'PK'):
-            raise Unavailable('未取得官方文档')
         try:
-            record = laws.parse_document(row, detail, docx)
-        except (ValueError, KeyError, ParseError, zipfile.BadZipFile):
-            changes.mark(feed, url, title, 'review')
-            continue
-        changes.laws.append(record)
-        changes.mark(feed, url, title)
+            detail = edition_detail(client, key)
+            if (detail.get('sxx') not in (3, 4) or not isinstance(detail.get('title'), str)
+                    or laws.clean(detail['title']) != laws.clean(title) or detail.get('flxz') not in laws.KINDS):
+                changes.mark(feed, url, title, 'review', 'METADATA')
+                continue
+            try:
+                published = laws.iso(detail.get('gbrq'))
+            except (TypeError, ValueError):
+                changes.mark(feed, url, title, 'review', 'METADATA')
+                continue
+            if published not in catalogues:
+                payload = dict(laws.query(feed, 1), gbrq=[published, published])
+                data = client.api('search/list', payload)
+                rows = data.get('rows')
+                if not isinstance(rows, list) or not isinstance(data.get('total'), int) or (
+                        not rows and data['total'] != 0) or any(not isinstance(r, dict) for r in rows):
+                    raise Unavailable('法规目录结构改变')
+                catalogues[published] = rows
+            matches = [row for row in catalogues[published] if row.get('bbbs') == key]
+            if len(matches) != 1:
+                changes.mark(feed, url, title, 'review', 'CATALOG')
+                continue
+            row = matches[0]
+            if row.get('title') != detail['title']:
+                changes.mark(feed, url, title, 'review', 'METADATA')
+                continue
+            read_edition(client, feed, row, url, changes, detail)
+        except (Unavailable, KeyError, TypeError, ValueError, OSError):
+            # Retain requests and defer other checks of this source on transient failure.
+            changes.failed += 1
+            break
 
 
 def recheck_editions(client, feed, checks, changes):

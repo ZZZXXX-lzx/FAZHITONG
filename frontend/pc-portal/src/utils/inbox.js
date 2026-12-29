@@ -1,7 +1,7 @@
 import { agendaQuery, kindsFor } from './agenda.js'
 
 export const noticeKinds = {
-  BIZ_TEAM: '团队成员', BIZ_TASK: '办案任务', BIZ_TASK_DUE: '任务期限', BIZ_TASK_CLOSED: '任务撤回',
+  BIZ_TEAM: '团队成员', BIZ_TASK: '办案任务', BIZ_TASK_DUE: '任务期限', BIZ_TASK_CLOSED: '任务访问结束',
   BIZ_CASE_UPDATE: '单篇变动', BIZ_CASE_MATCH: '案例追踪', BIZ_LAW: '法规变动', BIZ_STUDIO: '协作审批', BIZ_STUDIO_CLOSED: '协作撤回',
   BIZ_CONSULT: '咨询答复', BIZ_ENTRUST: '委托进度', BIZ_RECEIVED: '收到的委托',
   BIZ_LAWYER: '律师审核', BIZ_ENTERPRISE: '企业审核', BIZ_AID: '法律援助',

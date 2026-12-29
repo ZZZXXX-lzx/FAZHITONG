@@ -2,7 +2,7 @@ import { computed, onMounted, ref } from 'vue'
 import request from '@/api/request'
 import { eligible, memberName } from './team'
 
-export function useRoster() {
+export function useRoster(enabled = true) {
   const roster = ref([]),
     rosterError = ref(false),
     loadingRoster = ref(false)
@@ -16,11 +16,12 @@ export function useRoster() {
     try {
       roster.value = await request.get('/user/board/roster', { quiet: true })
     } catch {
+      roster.value = []
       rosterError.value = true
     } finally {
       loadingRoster.value = false
     }
   }
-  onMounted(reloadRoster)
+  if (enabled) onMounted(reloadRoster)
   return { roster, handlers, reviewers, display, reloadRoster, rosterError, loadingRoster }
 }

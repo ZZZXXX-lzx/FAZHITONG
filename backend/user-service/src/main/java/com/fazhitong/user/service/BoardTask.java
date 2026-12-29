@@ -9,7 +9,12 @@ import java.util.Set;
 
 /** Authorization is tied to the task, never to the case name, the client or a notification link. */
 record BoardTask(long id, long owner, long handler, Long reviewer, String stage,
-                 boolean reviewOpen, LocalDate due, int revision) {
+                 boolean reviewOpen, LocalDate due, int revision, boolean handlerSealed, boolean reviewerSealed) {
+    BoardTask(long id, long owner, long handler, Long reviewer, String stage,
+              boolean reviewOpen, LocalDate due, int revision) {
+        this(id, owner, handler, reviewer, stage, reviewOpen, due, revision, false, false);
+    }
+
     static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     static final Set<String> WORKING = Set.of("ACTIVE", "RETURNED");
     static final Set<String> CLOSED = Set.of("DECLINED", "CANCELLED");
@@ -20,8 +25,8 @@ record BoardTask(long id, long owner, long handler, Long reviewer, String stage,
 
     boolean participating(long user) {
         if (owner == user) return true;
-        return !closed() && (handler == user && !"OFFERED".equals(stage)
-                || Objects.equals(reviewer, user) && reviewOpen);
+        return !closed() && (handler == user && !handlerSealed && !"OFFERED".equals(stage)
+                || Objects.equals(reviewer, user) && reviewOpen && !reviewerSealed);
     }
 
     boolean canRead(long user, String audience) {
@@ -39,8 +44,8 @@ record BoardTask(long id, long owner, long handler, Long reviewer, String stage,
         Set<Long> people = new LinkedHashSet<>();
         people.add(owner);
         if (!closed()) {
-            people.add(handler);
-            if (reviewOpen) people.add(reviewer);
+            if (!handlerSealed) people.add(handler);
+            if (reviewOpen && !reviewerSealed) people.add(reviewer);
         }
         return people;
     }
@@ -55,6 +60,10 @@ record BoardTask(long id, long owner, long handler, Long reviewer, String stage,
     }
 
     String next(long user, String action) {
+        if ((handlerSealed && user == handler) || (reviewerSealed && Objects.equals(user, reviewer)))
+            throw BoardStore.missing();
+        if ("REOPEN".equals(action) && user == owner && (handlerSealed || reviewerSealed))
+            throw new BusinessException(409, "本任务已关闭部分成员访问，继续办理请另建任务");
         boolean assigned = handler == user && "OFFERED".equals(stage);
         boolean processing = handler == user && WORKING.contains(stage);
         boolean reviewing = Objects.equals(reviewer, user) && handler != user && "REVIEW".equals(stage);

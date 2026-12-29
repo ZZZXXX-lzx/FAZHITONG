@@ -164,6 +164,41 @@ test('三方分派两项任务，逐条退回、答复、确认，按案件核�
   }
 })
 
+interceptTest('移动端按下批量分派后同步完成，按钮不移位且松开时仍打开面板', async ({ page }) => {
+  await join(page)
+  for (const width of [320, 375, 414]) {
+    await page.setViewportSize({ ...mobile, width })
+    let release
+    const wait = new Promise((resolve) => (release = resolve))
+    await page.route(
+      '**/api/user/board/search',
+      async (route) => {
+        await wait
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    await page.goto(board)
+    const control = button(page, '批量分派')
+    await expect(page.locator('.sync-label')).toContainText('同步中')
+    await control.scrollIntoViewIfNeeded()
+    const before = await control.boundingBox()
+    await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2)
+    await page.mouse.down()
+    try {
+      release()
+      await expect(page.locator('.sync-label')).toContainText('最近同步')
+      const after = await control.boundingBox()
+      expect(Math.abs(before.y - after.y)).toBeLessThan(1)
+      expect(Math.abs(before.x - after.x)).toBeLessThan(1)
+    } finally {
+      await page.mouse.up()
+    }
+    await expect(field(page, '团队案件名')).toBeVisible()
+    await checkWidth(page)
+  }
+})
+
 interceptTest('移动端批次成功后响应中断，原批次重试不重复创建，作废工时保留历史', async ({ page }) => {
   await page.setViewportSize(mobile)
   await join(page)

@@ -11,9 +11,9 @@
     <div class="row">
       <button class="primary" v-if="linked" @click="upload(linked)" :disabled="busy">更新关联档案</button>
       <button @click="upload()" :disabled="busy">另存到账号</button>
-      <button @click="list" :disabled="busy">刷新档案列表</button>
+      <button @click="list(true)" :disabled="busy">刷新档案列表</button>
     </div>
-    <p role="status">{{ message }}</p>
+    <p role="status">{{ cancelled }}{{ message }}</p>
     <p v-if="!busy && !message && !items.length">账号中暂无个人档案。</p>
     <article v-for="item in items" :key="item.id">
       <b>档案 #{{ item.id }} · 版本 {{ item.revision }}</b
@@ -36,6 +36,7 @@ import { messageOf } from './board'
 const props = defineProps({ s: Object, password: String, linked: Object, saving: Boolean, active: Boolean })
 const emit = defineEmits(['saving', 'saved', 'restore', 'removed'])
 const items = ref([]),
+  cancelled = ref(''),
   message = ref(''),
   loading = ref(false)
 const busy = computed(() => loading.value || props.saving)
@@ -43,12 +44,16 @@ const base = '/user/studio-archives'
 const user = useUserStore()
 const session = user.token
 let disposed = false,
-  visit = 0
-onBeforeUnmount(() => (disposed = true))
+  pendingRestore = null
+onBeforeUnmount(() => {
+  disposed = true
+  pendingRestore?.abort()
+})
 function sameSession() {
   return !disposed && session === user.token && session === localStorage.getItem('token')
 }
-async function list() {
+async function list(manual = false) {
+  if (manual) cancelled.value = ''
   loading.value = true
   message.value = ''
   try {
@@ -59,8 +64,8 @@ async function list() {
     loading.value = false
   }
 }
-async function fetchFile(item) {
-  const data = await request.get(base + '/' + item.id, { quiet: true })
+async function fetchFile(item, signal) {
+  const data = await request.get(base + '/' + item.id, { quiet: true, signal })
   if (data.revision !== item.revision) throw Error('档案已变化，请先加密下载本页内容，再刷新列表核对。')
   const raw = atob(data.payload)
   const bytes = new Uint8Array(raw.length)
@@ -68,6 +73,7 @@ async function fetchFile(item) {
   return new Blob([bytes])
 }
 async function upload(existing) {
+  cancelled.value = ''
   message.value = ''
   const pass = props.password
   if (pass.length < 10) {
@@ -110,30 +116,33 @@ async function upload(existing) {
   }
 }
 async function retrieve(item, download) {
-  const requestVisit = visit
+  cancelled.value = ''
   message.value = ''
   if (!download && !props.password) {
     message.value = '请先在上方输入档案口令'
     return
   }
+  const controller = download ? null : new AbortController()
+  pendingRestore = controller
   loading.value = true
   try {
-    const file = await fetchFile(item)
-    if (!sameSession()) return
-    if (!download && visit !== requestVisit) throw Error('已切换工具，本次恢复已取消。请核对本页内容后重试。')
+    const file = await fetchFile(item, controller?.signal)
+    if (!sameSession() || controller?.signal.aborted) return
     if (download) {
       const { save } = await import('./files')
       save(file, '法智通档案-' + item.id + '-v' + item.revision + '.fzt')
       message.value = '已请求下载，请确认文件已保存。'
     } else emit('restore', file, { id: item.id, revision: item.revision })
   } catch (e) {
-    message.value = messageOf(e, '档案读取失败，请刷新重试')
+    if (!controller?.signal.aborted) message.value = messageOf(e, '档案读取失败，请刷新重试')
   } finally {
+    if (pendingRestore === controller) pendingRestore = null
     loading.value = false
   }
 }
 async function remove(item) {
   if (!confirm('删除账号中档案 #' + item.id + ' 的密文？不能撤销，请确认已备份。')) return
+  cancelled.value = ''
   loading.value = true
   try {
     await request.delete(base + '/' + item.id, { params: { revision: item.revision }, quiet: true })
@@ -149,8 +158,10 @@ async function remove(item) {
 watch(
   () => props.active,
   (active) => {
-    if (!active) visit++
-    else if (!busy.value) list()
+    if (!active && pendingRestore) {
+      pendingRestore.abort()
+      cancelled.value = '已切换工具，本次恢复已取消。请核对本页内容后重试。'
+    } else if (active && !busy.value) list()
   },
   { immediate: true },
 )

@@ -32,7 +32,9 @@ public class TaskMaterials {
         String choice = field(value, 16);
         if (!Set.of("OWNER", "HANDLER", "REVIEWER", "BOTH").contains(choice)
                 || (task.closed() && !"OWNER".equals(choice))
-                || ("REVIEWER".equals(choice) && task.reviewer() == null)) {
+                || ("REVIEWER".equals(choice) && task.reviewer() == null)
+                || (task.handlerSealed() && ("HANDLER".equals(choice) || "BOTH".equals(choice)))
+                || (task.reviewerSealed() && ("REVIEWER".equals(choice) || "BOTH".equals(choice)))) {
             throw new BusinessException(400, "请核对任务参与人和授权范围");
         }
         return choice;

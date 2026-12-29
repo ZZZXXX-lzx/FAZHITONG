@@ -1,16 +1,16 @@
 <template>
-  <section class="official-index" aria-label="法院原文索引">
+  <section class="official-index" aria-label="官方原文索引">
     <div class="index-head">
-      <h3>在法院公开目录中查找</h3>
-      <p>按标题查找公开资料，结果按发布日期倒序排列。这里只保存标题、日期和链接，点击标题前往法院网站阅读。</p>
+      <h3>在法院、检察院公开目录中查找</h3>
+      <p>按标题和发布年份检索，点标题阅读官方原文。一条链接可能包含多篇案例，链接数与站内案例数分开统计。</p>
       <form class="index-form" @submit.prevent="submit()">
-        <el-input v-model="keyword" aria-label="法院原文标题" placeholder="输入标题关键词，多个词用空格分隔"
+        <el-input v-model="keyword" aria-label="官方原文标题" placeholder="输入标题关键词，多个词用空格分隔"
           clearable maxlength="256" @clear="submit()" />
         <el-input v-model="year" aria-label="索引发布年份" inputmode="numeric" placeholder="发布年份" maxlength="4"
           clearable @clear="submit()" />
         <el-button native-type="submit" type="primary">检索原文</el-button>
       </form>
-      <div class="index-options" role="group" aria-label="按法院来源筛选">
+      <div class="index-options" role="group" aria-label="按发布来源筛选">
         <button type="button" :aria-pressed="!feed" @click="submit('')">全部来源</button>
         <button v-for="(name, key) in names" :key="key" type="button" :aria-pressed="feed === key"
           @click="submit(key)">{{ name }}<span v-if="counts">{{ counts[key] || 0 }}</span></button>
@@ -31,12 +31,16 @@
           <div class="index-meta">
             <span>{{ names[item.feed] }}</span>
             <time :datetime="item.publishedOn">{{ item.publishedOn }}</time>
+            <small v-if="item.coverage === 'ORIGINAL'">仅有原文 · 未拆分成站内案例</small>
+            <small v-if="item.coverage === 'UNLINKED'">仅有原文 · 暂无直接关联</small>
+            <small v-if="item.linkedCount">关联 {{ item.linkedCount }} 篇站内案例</small>
           </div>
           <a v-if="safeUrl(item)" :href="item.sourceUrl" target="_blank" rel="noopener noreferrer">
             <span v-html="highlight(item.title, terms)"></span>
             <small>查看原文 ↗</small>
           </a>
           <span v-else>{{ item.title }}（链接待核对）</span>
+          <IndexedCases v-if="item.coverage === 'INDEXED' && item.linkedCount > 0 && safeUrl(item)" :source-url="item.sourceUrl" />
         </li>
       </ul>
       <el-pagination v-if="total > size" background layout="prev, pager, next" :pager-count="5" :total="total"
@@ -49,13 +53,18 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { caseApi } from '@/api'
+import IndexedCases from './IndexedCases.vue'
 import { highlight } from '@/utils/highlight'
 import { readSearchState, searchQuery, regulationReturnPath } from '@/utils/searchQuery'
 
 defineProps({ counts: Object })
 const route = useRoute()
 const router = useRouter()
-const names = { jiangsu: '江苏法院网', ipc: '最高法知产法庭' }
+const names = {
+  jiangsu: '江苏法院网', ipc: '最高法知产法庭',
+  court: '最高法典型案例', guidance: '最高法指导性案例',
+  spp: '最高检典型案例', procuratorial: '最高检指导性案例',
+}
 const fields = { keyword: null, feed: Object.keys(names), year: null }
 const keyword = ref(''), year = ref(''), feed = ref('')
 const submitted = ref({}), page = ref(1), items = ref([]), total = ref(0)
@@ -65,6 +74,11 @@ let version = 0
 const terms = computed(() => (submitted.value.keyword || '').split(/[\s,，、;；]+/).filter(Boolean))
 
 function safeUrl({ sourceUrl, feed }) {
+  if (feed === 'court') return /^https:\/\/www\.court\.gov\.cn\/zixun\/xiangqing\/\d+\.html$/.test(sourceUrl)
+  if (feed === 'guidance') return /^https:\/\/www\.court\.gov\.cn\/shenpan\/xiangqing\/\d+\.html$/.test(sourceUrl)
+  if (feed === 'spp' || feed === 'procuratorial') {
+    return /^https:\/\/www\.spp\.gov\.cn\/([a-z0-9_]+\/){1,4}\d{6}\/t\d{8}_\d+\.shtml$/.test(sourceUrl)
+  }
   if (feed === 'jiangsu') return /^https:\/\/www\.jsfy\.gov\.cn\/article\/[0-9]+\.html$/.test(sourceUrl)
   return feed === 'ipc' && /^https:\/\/ipc\.court\.gov\.cn\/zh-cn\/news\/view-[0-9]+\.html$/.test(sourceUrl)
 }
@@ -134,6 +148,7 @@ watch(() => route.query, () => { if (route.query.view === 'links') load() }, { i
 ul { padding: 0; margin: 0; list-style: none; }
 li { padding: 16px 0; border-top: 1px solid #e7eeec; }
 .index-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; color: #5e736e; font-size: 12px; }
+.index-meta small { color:#885814; font-size:12px; }
 .index-meta span { color: #096557; background: #ebf6f3; padding: 3px 7px; border-radius: 4px; }
 a { display: flex; justify-content: space-between; align-items: baseline; gap: 15px; margin-top: 7px; color: #183c35; text-decoration: none; font-weight: 600; line-height: 1.65; }
 a:hover span { text-decoration: underline; }

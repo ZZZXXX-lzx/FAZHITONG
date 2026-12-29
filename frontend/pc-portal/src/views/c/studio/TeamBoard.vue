@@ -22,7 +22,9 @@
         <div class="row heading">
           <div>
             <h2>团队办案</h2>
-            <small>我的编号 #{{ user.userInfo.userId }}　{{ syncLabel }}</small>
+            <small class="sync-label" :data-space="syncText('00:00:00')">
+              <span>{{ syncLabel }}</span>
+            </small>
           </div>
           <div class="row controls">
             <button @click="refresh()" :disabled="loading || saving">刷新看板</button>
@@ -113,6 +115,7 @@
         :initial-focus="memberFocus"
         :pending-count="pending"
         @pending="pending = $event"
+        @handover="startHandover"
         @person="viewPerson"
         @saving="saving = $event"
       />
@@ -130,6 +133,17 @@
         :target="owned"
         @choose="viewCase"
         @person="viewPerson"
+        @handover="startHandover"
+      />
+      <BoardHandover
+        v-else-if="panel === 'handover'"
+        ref="tool"
+        :key="user.userInfo.userId + '-' + memberFocus"
+        :me="user.userInfo.userId"
+        :initial-account="memberFocus"
+        :target="handoverCase"
+        @open="openTask"
+        @saving="saving = $event"
       />
       <BoardAssignment
         v-else-if="mode === 'compose'"
@@ -239,6 +253,7 @@ import BoardProgress from './BoardProgress.vue'
 import BoardMembers from './BoardMembers.vue'
 import BoardBatch from './BoardBatch.vue'
 import BoardWorkload from './BoardWorkload.vue'
+import BoardHandover from './BoardHandover.vue'
 const props = defineProps({ s: Object, active: Boolean, source: Object })
 const route = useRoute(),
   user = useUserStore()
@@ -293,12 +308,15 @@ const today = ref(''),
   historyKey = ref(0),
   historyOpen = ref(false)
 const link = computed(() => actorId(route.query.task))
-const panels = { members: '团队成员', batch: '批量分派', workload: '工作量统计' }
+const panels = { members: '团队成员', batch: '批量分派', workload: '工作量统计', handover: '交接与权限' }
+const handoverCase = ref(null)
 const panel = ref(''),
   tool = ref(),
   pending = ref(0),
   memberFocus = ref(null)
-const linkedPanel = computed(() => (Object.hasOwn(panels, route.query.panel) ? route.query.panel : ''))
+const linkedPanel = computed(() =>
+  typeof route.query.panel === 'string' && Object.hasOwn(panels, route.query.panel) ? route.query.panel : '',
+)
 const linkedMember = computed(() => actorId(route.query.member))
 const boardRedirect = computed(() => {
   const path = '/studio?tab=board'
@@ -308,8 +326,12 @@ const boardRedirect = computed(() => {
 })
 const owned = computed(() => (selected.value?.ownerId === user.userInfo.userId ? selected.value : null))
 let lastPanelLink = ''
-function showPanel(name, focus = null) {
+function startHandover(account, project = owned.value) {
+  showPanel('handover', account, project)
+}
+function showPanel(name, focus = null, project = owned.value) {
   resetRequest()
+  handoverCase.value = name === 'handover' ? project : null
   panel.value = name
   memberFocus.value = focus
   window.scrollTo(0, 0)
@@ -347,15 +369,13 @@ function batchCreated(result) {
     result.taskIds.length +
     ' 项任务。'
 }
-const syncLabel = computed(() =>
-  loading.value
-    ? '同步中…'
-    : failure.value
-      ? '同步失败'
-      : sync.value
-        ? '最近同步 ' + sync.value + ' · 打开时每 15 秒刷新'
-        : '账号任务',
-)
+const syncText = (time, status) =>
+  '我的编号 #' + user.userInfo.userId + '　' + (status || '最近同步 ' + time + ' · 打开时每 15 秒刷新')
+const syncLabel = computed(() => {
+  if (loading.value) return syncText(null, '同步中…')
+  if (failure.value) return syncText(null, '同步失败')
+  return syncText(sync.value, sync.value ? '' : '账号任务')
+})
 let epoch = 0,
   timer,
   lastMode = 'tasks',
@@ -558,9 +578,28 @@ defineExpose({
 .person-filter label {
   cursor: pointer;
 }
+/* Keep the target under the pointer between touch-down and release, even on a narrow screen. */
+.sync-label {
+  display: grid;
+  font-variant-numeric: tabular-nums;
+}
+.sync-label::before,
+.sync-label span {
+  grid-area: 1 / 1;
+}
+.sync-label::before {
+  content: attr(data-space);
+  visibility: hidden;
+  user-select: none;
+}
+.switcher button {
+  position: relative;
+}
 .team-count {
-  display: inline-block;
-  margin-left: 7px;
+  position: absolute;
+  top: -8px;
+  right: -5px;
+  font-size: 12px;
   border-radius: 20px;
   padding: 0 7px;
   background: #fcebd4;

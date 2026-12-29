@@ -4,7 +4,7 @@
     <button type="button" @click="select(null)">改为新案件</button>
   </div>
   <details v-else ref="panel" @toggle="toggle">
-    <summary>追加到我发起的团队案件</summary>
+    <summary>{{ filter ? '按案件筛选' : '追加到我发起的团队案件' }}</summary>
     <div class="row">
       <input
         type="search"
@@ -17,7 +17,9 @@
       <button type="button" :disabled="busy" @click="search">查找案件</button>
     </div>
     <p v-if="error" role="alert">案件列表加载失败，请重试。</p>
-    <p v-else-if="!busy && !rows.length">暂无匹配的案件，可直接在下方新建。</p>
+    <p v-else-if="!busy && !rows.length">
+      {{ filter ? '暂无匹配的案件。' : '暂无匹配的案件，可直接在下方新建。' }}
+    </p>
     <div class="row" v-for="c in rows" :key="c.id">
       <b>#{{ c.id }}　{{ c.name }}</b>
       <small>{{ c.total }} 项任务</small>
@@ -33,6 +35,7 @@
 <script setup>
 import { ref } from 'vue'
 import request from '@/api/request'
+defineProps({ filter: Boolean })
 const emit = defineEmits(['change'])
 const selected = ref(null),
   panel = ref(null),
@@ -56,6 +59,7 @@ function search() {
   load(1)
 }
 async function load(n) {
+  if (busy.value) return
   busy.value = true
   error.value = false
   try {

@@ -43,6 +43,11 @@ public class BoardReviews {
                     task.id(), task.revision() + 1, question);
     }
 
+    boolean hasPending(long id) {
+        return db.queryForObject("SELECT EXISTS(SELECT 1 FROM studio_review WHERE task_id=? AND state<>'RESOLVED')",
+                Boolean.class, id);
+    }
+
     static String next(BoardTask task, long user, String state, String action) {
         boolean reply = task.handler() == user && "RETURNED".equals(task.stage());
         boolean review = Objects.equals(task.reviewer(), user) && "REVIEW".equals(task.stage());

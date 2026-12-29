@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from library_sync import links
-from library_sync.cases import identity
+from library_sync.cases import batch_feed, identity, reference
 from library_sync.laws import DETAIL
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,7 +21,7 @@ ARTICLE = ("regulation_id", "article_no", "content")
 
 
 ITEM = ("source_url", "feed", "title", "state")
-CATALOG_FIELDS = ITEM + ("published_on",)
+CATALOG_FIELDS = ITEM + ("published_on", "review_reason")
 
 
 def catalog(folder=DATA):
@@ -36,11 +36,23 @@ def catalog(folder=DATA):
         raise ValueError("来源目录不完整")
     if sum(r["state"] == "listed" for r in rows) != manifest.get("caseLinks", 0):
         raise ValueError("原文索引数量不符")
+    batch_count = 0
     for row in rows:
         if row["state"] == "listed" or row["feed"] in links.LISTS:
             if row["state"] != "listed":
                 raise ValueError("原文索引状态无效")
             links.validate(row["feed"], row["source_url"], row["title"], row.get("published_on"))
+        elif row.get("published_on"):
+            if (row["state"] != "ok" and not (row["state"] == "review" and row["feed"] != "guidance"
+                    and row.get("review_reason") == "CASE_SPLIT")) or not reference(
+                    row["feed"], row["source_url"], row["title"], row["published_on"]):
+                raise ValueError("案例批次来源或发布日期无效")
+            batch_count += 1
+    if "reviews" in manifest and (sum(r["state"] == "review" for r in rows) != manifest["reviews"]
+            or any(r["state"] == "review" and not r.get("review_reason") for r in rows)):
+        raise ValueError("待复核原文清单不完整")
+    if batch_count != manifest.get("batchLinks", 0):
+        raise ValueError("案例批次原文数量不符")
     return rows
 
 
@@ -76,6 +88,8 @@ def snapshot(folder=DATA):
         result.append(rows)
     if len(set(map(identity, result[1]))) != len(result[1]):
         raise ValueError("重复的案件标识")
+    if sum(1 for _ in missing_endings(result[0])) != manifest.get("repairedEditions", 0):
+        raise ValueError("末条补录版本数不符")
     if sum(len(row["articles"]) for row in result[0]) != manifest["articles"]:
         raise ValueError("条文数不符")
     return result
@@ -127,7 +141,40 @@ def incremental_cases(rows):
         yield row
 
 
-def statements(laws, cases, items=(), *, upgrade=True, lease=None, status_changes=(), snapshot_date=None):
+def missing_endings(laws):
+    """Only an explicitly rechecked edition can have a truncated original in the field."""
+    for i, law in enumerate(laws, 1):
+        if "prior_article_count" not in law:
+            continue
+        prior = law["prior_article_count"]
+        if (type(prior) is not int or not 0 < prior < len(law["articles"])
+                or law["law_type"] != "地方性法规"
+                or not re.fullmatch(re.escape(DETAIL) + r"[0-9a-f]{32}", law["source_url"])):
+            raise ValueError("末条补录清单无效")
+        yield i, prior
+
+
+# Repair a previously misfiled SPP batch only when the verified listing and
+# all existing split cases agree. Do not touch a mixed or retired source.
+RECLASSIFY_BATCHES = """
+UPDATE library_sync_item s JOIN pack_reference p USING(source_url)
+  SET s.feed=p.feed
+  WHERE s.feed='spp' AND p.feed='procuratorial' AND s.state='ok'
+    AND p.title REGEXP '^最高人民检察院第[一二三四五六七八九十百零〇0-9]+批指导性案例$'
+    AND s.review_requested_at IS NULL AND (s.published_on IS NULL OR s.published_on=p.published_on)
+    AND CAST(s.source_url AS BINARY)=CAST(p.source_url AS BINARY)
+    AND CAST(s.title AS BINARY)=CAST(p.title AS BINARY)
+    AND EXISTS (SELECT 1 FROM case_government c
+                WHERE SUBSTRING_INDEX(c.source,'#',1)=p.source_url
+                  AND c.source REGEXP '#procuratorial-[0-9a-f]{32}$')
+    AND NOT EXISTS (SELECT 1 FROM case_government c
+                    WHERE SUBSTRING_INDEX(c.source,'#',1)=p.source_url
+                      AND c.source NOT REGEXP '#procuratorial-[0-9a-f]{32}$');
+"""
+
+
+def statements(laws, cases, items=(), *, upgrade=True, lease=None, status_changes=(), snapshot_date=None,
+               references=(), supplement_date=None):
     """One atomic publication. Only the offline bootstrap may upgrade untouched seed fixtures."""
     originals, samples = original_samples() if upgrade else ([], [])
     normalized = ""
@@ -152,7 +199,8 @@ def statements(laws, cases, items=(), *, upgrade=True, lease=None, status_change
     CREATE TEMPORARY TABLE sample_law LIKE regulation;
     CREATE TEMPORARY TABLE sample_article LIKE regulation_article;
     CREATE TEMPORARY TABLE pack_case AS SELECT {columns(CASE)} FROM case_government WHERE 0;
-    ALTER TABLE pack_case ADD matched TINYINT NOT NULL DEFAULT 0, ADD prior_sha256 CHAR(64) NULL;
+    ALTER TABLE pack_case ADD matched TINYINT NOT NULL DEFAULT 0, ADD prior_sha256 CHAR(64) NULL,
+      ADD INDEX idx_pack_case_source (source(191));
     CREATE TEMPORARY TABLE case_hashes (digest BINARY(32) PRIMARY KEY);
     CREATE TEMPORARY TABLE pack_item LIKE library_sync_item;
     CREATE TEMPORARY TABLE pack_state LIKE library_sync_item;
@@ -166,6 +214,30 @@ def statements(laws, cases, items=(), *, upgrade=True, lease=None, status_change
     yield from inserts("pack_item", CATALOG_FIELDS,
                        ([r.get(k) for k in CATALOG_FIELDS] for r in items))
     yield from inserts("pack_state", ITEM, ([r[k] for k in ITEM] for r in status_changes))
+    # Known batches can acquire a verified listing date without resetting the review queue,
+    # changing their status or importing a second copy of a case.
+    dates = ""
+    fields = ("feed", "source_url", "title", "published_on")
+    entries = []
+    for ref in references:
+        values = tuple(ref[k] for k in fields)
+        if not reference(*values) or (lease and ref['feed'] != lease[0]):
+            raise ValueError("官方原文目录不匹配")
+        # Validate the actual listing against the worker lease before normalizing its category.
+        entries.append((batch_feed(values[0], values[2]), *values[1:]))
+    if entries:
+        yield """CREATE TEMPORARY TABLE pack_reference AS
+                 SELECT feed,source_url,title,published_on FROM library_sync_item WHERE 0;"""
+        yield from inserts("pack_reference", fields, entries)
+        dates = """
+        UPDATE library_sync_item s JOIN pack_reference p USING(source_url)
+          SET s.published_on=p.published_on
+          WHERE s.feed=p.feed AND s.state IN ('ok','review') AND s.published_on IS NULL
+            AND CAST(REGEXP_REPLACE(s.title,'[[:space:]]+','') AS BINARY)=
+                CAST(REGEXP_REPLACE(p.title,'[[:space:]]+','') AS BINARY);
+        """
+        if upgrade:
+            dates = RECLASSIFY_BATCHES + dates
     yield from inserts("pack_case", CASE + ("prior_sha256",),
                        ([r[k] for k in CASE] + [r.get("prior_sha256") if upgrade else None] for r in cases))
     yield from inserts("sample_law", ("id",) + LAW[:-1], ([ids[r[0]]] + r for r in originals))
@@ -190,22 +262,55 @@ def statements(laws, cases, items=(), *, upgrade=True, lease=None, status_change
     repairs = ""
     if upgrade:
         original = ",CHAR(0),".join(f"c.`{key}`" for key in CASE)
+        # The installed case table need not have a source index. Scan it once and look up
+        # candidate originals in the indexed staging table, then verify the complete record.
         repairs = f"""
-        UPDATE case_government c JOIN pack_case p ON p.source=c.source
+        UPDATE case_government c STRAIGHT_JOIN pack_case p ON p.source=c.source
            SET c.`abstract`=p.`abstract`,c.focus_points=p.focus_points,c.full_text=p.full_text,
                c.judgment_basis=p.judgment_basis,c.judgment_result=p.judgment_result
          WHERE p.prior_sha256 IS NOT NULL AND c.status=1
            AND SHA2(CONCAT({original}),256)=p.prior_sha256;
         SET @corrected=ROW_COUNT();
         """
+    endings = ""
+    prefixes = list(missing_endings(laws)) if upgrade else []
+    if prefixes:
+        # Never infer a missing tail from row counts. Compare the complete old edition,
+        # its source and every original provision byte for byte before appending anything.
+        yield """CREATE TEMPORARY TABLE prior_law (pack_id BIGINT PRIMARY KEY, expected INT NOT NULL);
+                 CREATE TEMPORARY TABLE prior_article LIKE regulation_article;"""
+        yield from inserts("prior_law", ("pack_id", "expected"), prefixes)
+        yield from inserts("prior_article", ARTICLE,
+                           ((i, no, text) for i, n in prefixes for no, text in laws[i-1]["articles"][:n]))
+        match = " AND ".join(f"CAST(r.{k} AS BINARY) <=> CAST(p.{k} AS BINARY)" for k in LAW)
+        endings = f"""
+        INSERT INTO selected_law
+          SELECT x.pack_id,r.id FROM prior_law x JOIN pack_law p ON x.pack_id=p.id
+          JOIN regulation r ON r.source_url=p.source_url
+          JOIN library_sync_item s ON s.source_url=CONVERT(p.source_url USING ascii)
+          JOIN regulation_article a ON a.regulation_id=r.id
+          LEFT JOIN prior_article b ON b.regulation_id=p.id AND b.article_no=a.article_no
+          WHERE r.revision=1 AND {match} AND s.feed='local' AND s.state='ok'
+            AND CAST(s.source_url AS BINARY)=CAST(p.source_url AS BINARY)
+            AND CAST(TRIM(s.title) AS BINARY)=CAST(p.title AS BINARY)
+          GROUP BY x.pack_id,r.id
+          HAVING COUNT(*)=MAX(x.expected) AND COUNT(DISTINCT a.article_no)=COUNT(*)
+            AND SUM(a.revision=1 AND b.id IS NOT NULL
+                AND CAST(b.article_no AS BINARY)=CAST(a.article_no AS BINARY)
+                AND CAST(b.content AS BINARY)=CAST(a.content AS BINARY))=COUNT(*);
+        UPDATE regulation r JOIN selected_law m ON r.id=m.target_id JOIN prior_law x ON m.pack_id=x.pack_id
+          SET r.revision=r.revision+1;
+        """
     version_notices = ""
     if upgrade and snapshot_date:
         checked = date.fromisoformat(snapshot_date).isoformat()
+        supplemental = date.fromisoformat(supplement_date or snapshot_date).isoformat()
         version_notices = f"""
         UPDATE library_sync_item s JOIN pack_item p ON s.source_url=p.source_url
            SET s.state='changed',s.checked_at=CURRENT_TIMESTAMP
-         WHERE s.feed=p.feed AND s.feed='national' AND p.title=s.title
-           AND p.state='changed' AND s.state='ok' AND DATE(s.checked_at)<='{checked}';
+         WHERE s.feed=p.feed AND p.title=s.title AND p.state='changed' AND s.state='ok'
+           AND ((s.feed='national' AND DATE(s.checked_at)<='{checked}')
+                OR (s.feed='local' AND s.checked_at<'{supplemental}'));
         """
     yield f"""
     CREATE TEMPORARY TABLE sample_counts AS SELECT regulation_id, COUNT(*) AS expected
@@ -233,6 +338,7 @@ def statements(laws, cases, items=(), *, upgrade=True, lease=None, status_change
       JOIN pack_article b ON b.regulation_id=m.pack_id AND b.article_no=a.article_no
       SET a.content=b.content,a.revision=a.revision+1
       WHERE CAST(a.content AS BINARY)<>CAST(b.content AS BINARY);
+    {endings}
     -- A distinct official edition gets its own ID. A manually authored title always wins.
     INSERT INTO selected_law
       SELECT p.id,NULL FROM pack_law p WHERE NOT EXISTS (
@@ -278,8 +384,12 @@ def statements(laws, cases, items=(), *, upgrade=True, lease=None, status_change
       ON s.source_url=p.source_url WHERE s.source_url IS NULL;
     UPDATE library_sync_item s JOIN pack_item p ON s.source_url=p.source_url
       SET s.state=p.state,s.checked_at=CURRENT_TIMESTAMP,s.feed=p.feed,s.title=p.title,
-          s.published_on=p.published_on
-      WHERE s.state='pending' OR (s.state='review' AND p.state<>'pending');
+          s.published_on=p.published_on,s.review_reason=p.review_reason,s.review_requested_at=NULL
+      WHERE s.state='pending' OR (s.state='review' AND p.state<>'pending'
+                                 AND ({int(not upgrade)}=1 OR s.review_requested_at IS NULL)
+                                 AND (p.state<>'review' OR (p.review_reason IS NOT NULL
+                                     AND ({int(not upgrade)}=1 OR s.review_reason IS NULL))));
+    {dates}
     {version_notices}
     UPDATE library_sync_item s JOIN pack_state p ON s.source_url=p.source_url
       SET s.state=p.state,s.checked_at=CURRENT_TIMESTAMP;
@@ -290,14 +400,17 @@ def statements(laws, cases, items=(), *, upgrade=True, lease=None, status_change
 
 def import_library(db):
     laws, cases = snapshot()
-    checked = json.loads((DATA / "manifest.json").read_text(encoding="utf-8"))["snapshot"]
-    sql = "\n".join(statements(laws, cases, catalog(), snapshot_date=checked))
-    added, upgraded, articles, inserted, listed, corrected = map(int, db.execute(sql).split())
+    manifest = json.loads((DATA / "manifest.json").read_text(encoding="utf-8"))
+    entries = catalog()
+    refs = [row for row in entries if row.get("published_on") and row["state"] != "listed"]
+    sql = statements(laws, cases, entries, snapshot_date=manifest["snapshot"], references=refs,
+                     supplement_date=manifest.get("supplement"))
+    added, upgraded, articles, inserted, listed, corrected = map(int, db.execute_stream(sql).split())
     # Fresh bulk imports can leave a near-empty cardinality estimate for the article index.
     # Refresh after COMMIT so the first full-text filter does not scan all articles per law.
     if added or upgraded or articles:
         db.execute("ANALYZE TABLE regulation, regulation_article")
     print(f"资料库 {db.name} 新增 {added} 份法规，补齐 {upgraded} 份原始示例，"
-          f"新增 {articles} 条条文、{inserted} 个公开案例、{listed} 条法院原文索引。"
+          f"新增 {articles} 条条文、{inserted} 个公开案例、{listed} 条独立原文链接，核对 {len(refs)} 条案例发布索引。"
           f"修正 {corrected} 个旧版分段，保留 {len(laws)-added-upgraded} 份法规、{len(cases)-inserted-corrected} 个案例。")
     return added, upgraded, articles, inserted

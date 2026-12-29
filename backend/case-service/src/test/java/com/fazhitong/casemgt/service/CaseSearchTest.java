@@ -56,7 +56,10 @@ class CaseSearchTest {
         assertTrue(q.scope().contains("LOCATE(:term1,title)"));
         assertEquals("商标", q.params().get("term1"));
         assertEquals(2025, q.params().get("year"));
-        assertThrows(BusinessException.class, () -> CaseSearch.directory(null, "court", null));
+        for (String feed : java.util.List.of("court", "spp", "procuratorial", "guidance")) {
+            assertEquals(feed, CaseSearch.directory(null, feed, null).params().get("feed"));
+        }
+        assertThrows(BusinessException.class, () -> CaseSearch.directory(null, "invalid", null));
         assertThrows(BusinessException.class, () -> CaseSearch.directory(null, "ipc", "2025-12"));
     }
 

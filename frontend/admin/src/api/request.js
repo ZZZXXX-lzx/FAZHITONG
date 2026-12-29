@@ -23,7 +23,7 @@ request.interceptors.response.use(
   (response) => {
     const res = response.data
     if (res.code !== 0) {
-      ElMessage.error(res.msg || '请求失败')
+      if (!response.config?.quiet) ElMessage.error(res.msg || '请求失败')
       return Promise.reject(new Error(res.msg))
     }
     return res.data
@@ -46,7 +46,7 @@ request.interceptors.response.use(
         const redirect = fullPath && fullPath !== '/' ? { redirect: fullPath } : undefined
         router.replace(redirect ? { path: '/login', query: redirect } : '/login')
       }
-    } else {
+    } else if (!error.config?.quiet) {
       ElMessage.error(error.response?.data?.msg || error.message || '网络错误')
     }
     return Promise.reject(error)

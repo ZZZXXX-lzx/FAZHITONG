@@ -34,9 +34,11 @@ class ResearchDataTest(unittest.TestCase):
         self.assertEqual(Counter(r['kind'] for r in rows), {'司法改革':78, '法庭建设':61, '基层治理':60})
         self.assertEqual(len({r['name'] for r in rows}), 199)
         self.assertEqual(len({r['url'] for r in rows}), 13)
+        case_urls = {case['source'].split('#')[0] for case in self.cases}
         for row in rows:
             self.assertRegex(row['url'], r'^https://www\.court\.gov\.cn/zixun/xiangqing/\d+\.html$')
-            self.assertNotIn(row['url'], self.registry)
+            self.assertEqual(self.registry[row['url']], 'court')
+            self.assertNotIn(row['url'], case_urls)
             self.assertGreater(len(row['body']), 100)
             self.assertTrue(row['org'] and row['source'])
 
@@ -44,19 +46,43 @@ class ResearchDataTest(unittest.TestCase):
         rows = self.editions
         self.assertEqual(Counter(x["law_type"] for x in rows), {
             "法律": 482, "行政法规": 853, "司法解释": 833,
-            "部门规章": 23, "地方性法规": 1400, "国际条约": 133,
+            "部门规章": 23, "地方性法规": 6764, "国际条约": 133,
         })
         self.assertEqual(len({r["source_url"] for r in rows}), len(rows))
-        self.assertEqual(sum(len(r["articles"]) for r in rows), 147428)
+        self.assertEqual(sum(len(r["articles"]) for r in rows), 374117)
         self.assertEqual(len(self.cases), 6097)
         self.assertEqual(len(set(map(identity, self.cases))), len(self.cases))
         self.assertEqual(Counter(r["status"] for r in rows if not r["articles"]),
-                         {"条约索引": 131, "收录版本": 228, "历史版本": 115})
-        self.assertEqual(len(self.registry), 10612)
+                         {"条约索引": 131, "收录版本": 248, "历史版本": 115})
+        self.assertEqual(len(self.registry), 16122)
         for row in rows:
             if row["source_url"].startswith("https://flk.npc.gov.cn/"):
                 self.assertIn(self.registry[row["source_url"]], ("national", "local"))
         self.assertEqual(len({r["publish_date"] for r in rows if r["title"] == "中华人民共和国律师法"}), 2)
+
+    def test_new_editions_retain_final_provisions_and_omit_chapter_titles(self):
+        self.assertEqual(len(self.editions), 9088)
+        self.assertEqual(len(self.laws), 8639)
+        versions = {r["title"]: dict(r["articles"]) for r in self.editions if r["law_type"] == "地方性法规"}
+        self.assertIn("施行", versions["天津市预防未成年人犯罪条例"]["第五十六条"])
+        self.assertTrue(versions["温州市市政设施管理条例"]["第六条"].endswith("。"))
+        self.assertNotIn("养犬行为规范", versions["宜昌市养犬管理条例"]["第十七条"])
+
+    def test_offline_manifest_lists_only_verified_suffix_repairs(self):
+        from research_data import missing_endings
+        rows = self.editions
+        repairs = {rows[i-1]["title"]: len(rows[i-1]["articles"]) - n for i, n in missing_endings(rows)}
+        self.assertEqual(repairs, {"南平市海绵城市建设管理条例": 1, "陇南市养犬管理条例": 2,
+                                   "石嘴山市城市公园管理条例": 1, "泉州市文化旅游发展促进条例": 2,
+                                   "辽宁省法律援助条例": 2, "陕西省养老服务条例": 2})
+        row = next(r for r in rows if "prior_article_count" in r)
+        for updates in (dict(prior_article_count=0), dict(prior_article_count=True),
+                        dict(prior_article_count=len(row["articles"])), dict(source_url="https://example.com")):
+            with self.assertRaises(ValueError):
+                list(missing_endings([dict(row, **updates)]))
+        reviews = [row for row in catalog() if row["state"] == "review"]
+        self.assertEqual(len(reviews), 146)
+        self.assertTrue(all(row["review_reason"] for row in reviews))
 
     def test_directory_is_distinct_from_local_cases(self):
         entries = catalog()
@@ -65,12 +91,24 @@ class ResearchDataTest(unittest.TestCase):
         self.assertFalse({r["source"].split("#")[0] for r in self.cases} & {r["source_url"] for r in links})
         records = [r["prior_sha256"] for r in self.cases if "prior_sha256" in r]
         self.assertEqual((len(records), len(set(records))), (93, 93))
-        self.assertEqual(sum(r["state"] == "changed" for r in entries), 16)
+        self.assertEqual(sum(r["state"] == "changed" for r in entries), 20)
+
+    def test_batch_directory_does_not_turn_whole_announcements_into_cases(self):
+        refs = {r['source_url']: r for r in catalog() if r.get('published_on') and r['state'] != 'listed'}
+        self.assertEqual(len(refs), 1151)
+        self.assertEqual(Counter(r['feed'] for r in refs.values()),
+                         {'court': 443, 'spp': 361, 'guidance': 284, 'procuratorial': 63})
+        urls = {row['source'].partition('#')[0] for row in self.cases}
+        self.assertTrue(urls.issubset(refs.keys()))
+        held = {url for url, row in refs.items() if row['state'] == 'review'}
+        self.assertEqual(len(held), 41)
+        self.assertFalse(held & urls)
+        self.assertTrue(all(refs[url]['review_reason'] == 'CASE_SPLIT' for url in held))
 
     def test_editions_are_identified_by_title_and_publication_date(self):
         self.assertEqual(len({(r["title"], r["publish_date"]) for r in self.editions}), len(self.editions))
         counts = Counter((r["title"], r["law_type"]) for r in self.editions)
-        self.assertEqual(sum(n > 1 for n in counts.values()), 381)
+        self.assertEqual(sum(n > 1 for n in counts.values()), 392)
         versions = {r["publish_date"]: r for r in self.editions if r["title"] == "中华人民共和国公司法"}
         self.assertEqual({d: len(r["articles"]) for d, r in versions.items()},
                          {"2023-12-29": 266, "2018-10-26": 218, "2013-12-28": 218})
@@ -102,7 +140,7 @@ class ResearchDataTest(unittest.TestCase):
                 self.assertRegex(suffix, r"^case-[0-9a-f]{32}$")
                 counts["court"] += 1
             else:
-                self.assertIn(self.registry[url], ("procuratorial", "spp"))
+                self.assertEqual(self.registry[url], "procuratorial" if "#procuratorial-" in row["source"] else "spp")
                 self.assertRegex(url, r"^https://www\.spp\.gov\.cn/(?:[a-z0-9_]+/){1,4}\d{6}/t\d{8}_\d+\.shtml$")
                 self.assertRegex(suffix, r"^(case|procuratorial)-[0-9a-f]{32}$")
                 counts["spp" if suffix.startswith("case-") else "procuratorial"] += 1

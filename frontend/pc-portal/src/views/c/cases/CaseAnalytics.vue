@@ -6,14 +6,17 @@
         <h1>全库裁判统计</h1>
         <p>仅含已公开且来源未撤下的案例。法院地区按名称前缀识别，年份取收录字段。</p>
       </div>
-      <button @click="reset">清空筛选</button>
+      <div class="filters">
+        <button :disabled="busy" @click="fetchData">刷新统计</button>
+        <button @click="reset">清空筛选</button>
+      </div>
     </header>
     <p v-if="busy" role="status">正在汇总全库，首次读取可能需要几秒…</p>
     <p v-if="error" role="alert">加载失败 <button @click="fetchData">重新加载</button></p>
     <template v-if="data && !busy">
       <section class="total">
         当前筛选 <b>{{ data.total.toLocaleString() }}</b> 篇 / 全库 {{ data.library.toLocaleString() }} 篇
-        <small>统计时间 {{ new Date(data.at).toLocaleString() }} · 缓存 5 分钟</small>
+        <small>统计时间 {{ new Date(data.at).toLocaleString() }} · 每次查询核对资料变化</small>
       </section>
       <div class="filters">
         <button v-for="[key, val] in Object.entries(filters)" :key="key" @click="toggle(key, val)">
@@ -96,7 +99,9 @@ const filters = computed(() =>
     Object.entries(route.query).filter(([k, v]) => Object.hasOwn(names, k) && typeof v === 'string' && v),
   ),
 )
-const page = computed(() => (/^[1-9]\d{0,6}$/.test(String(route.query.page)) ? Number(route.query.page) : 1))
+const page = computed(() =>
+  typeof route.query.page === 'string' && /^[1-9]\d{0,6}$/.test(route.query.page) ? Number(route.query.page) : 1,
+)
 const lists = computed(() =>
   Object.fromEntries(
     Object.keys(names).map((k) => [

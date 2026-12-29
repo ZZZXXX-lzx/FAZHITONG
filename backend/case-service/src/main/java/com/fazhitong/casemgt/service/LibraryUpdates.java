@@ -45,17 +45,29 @@ public class LibraryUpdates {
         return result;
     }
 
-    public record ReviewFilter(String feed, String keyword, int page) {}
+    public record ReviewFilter(String feed, String keyword, int page, String reason, Boolean queuedOnly) {}
+    public record Recheck(String sourceUrl) {}
 
-    /** Only the admin opens this queue. A single snapshot keeps facet counts and pages consistent. */
+    private static final String EDITION = "https://flk.npc.gov.cn/detail?id=";
+    private static final String REASON = "COALESCE(review_reason,'UNKNOWN')";
+
+    private Map<String, Long> facets(String column, String where, java.util.List<Object> args) {
+        var counts = new LinkedHashMap<String, Long>();
+        db.query("SELECT " + column + ",COUNT(*)" + where + " GROUP BY 1 ORDER BY 1",
+                rs -> { counts.put(rs.getString(1), rs.getLong(2)); }, args.toArray());
+        return counts;
+    }
+
+    /** Counts exclude the facet's own selection. A single snapshot keeps rows and filters consistent. */
     @org.springframework.transaction.annotation.Transactional(readOnly = true,
             isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Map<String, Object> reviews(ReviewFilter filter) {
         String feed = filter.feed() == null ? "" : filter.feed().strip();
         String keyword = filter.keyword() == null ? "" : filter.keyword().strip();
+        String reason = filter.reason() == null ? "" : filter.reason().strip();
         if ((!feed.isEmpty() && !feed.matches("[a-z0-9_-]{1,32}")) || keyword.length() > 128
-                || filter.page() < 1) {
-            throw new BusinessException(400, "请核对资料来源、标题关键词和页码");
+                || (!reason.isEmpty() && !reason.matches("[A-Z_]{2,32}")) || filter.page() < 1) {
+            throw new BusinessException(400, "请核对资料来源、复核原因、标题关键词和页码");
         }
         String where = " FROM library_sync_item WHERE state='review'";
         var params = new java.util.ArrayList<Object>();
@@ -63,14 +75,27 @@ public class LibraryUpdates {
             where += " AND LOCATE(?,title)>0";
             params.add(keyword);
         }
-        var counts = new LinkedHashMap<String, Long>();
-        db.query("SELECT feed,COUNT(*)" + where + " GROUP BY feed ORDER BY feed",
-                rs -> { counts.put(rs.getString(1), rs.getLong(2)); }, params.toArray());
-        long total = feed.isEmpty() ? counts.values().stream().mapToLong(Long::longValue).sum()
-                : counts.getOrDefault(feed, 0L);
+        if (Boolean.TRUE.equals(filter.queuedOnly())) {
+            where += " AND review_requested_at IS NOT NULL";
+        }
+
+        String byFeed = where;
+        var feedArgs = new java.util.ArrayList<>(params);
+        if (!reason.isEmpty()) {
+            byFeed += " AND " + REASON + "=?";
+            feedArgs.add(reason);
+        }
+        var counts = facets("feed", byFeed, feedArgs);
         if (!feed.isEmpty()) {
             where += " AND feed=?";
             params.add(feed);
+        }
+        var reasons = facets(REASON, where, params);
+        long total = reason.isEmpty() ? reasons.values().stream().mapToLong(Long::longValue).sum()
+                : reasons.getOrDefault(reason, 0L);
+        if (!reason.isEmpty()) {
+            where += " AND " + REASON + "=?";
+            params.add(reason);
         }
         int size = 20;
         long pages = Math.max(1, (total + size - 1) / size);
@@ -78,11 +103,36 @@ public class LibraryUpdates {
         params.add(size);
         params.add((page - 1) * size);
         var rows = db.queryForList("""
-                SELECT feed,title,source_url AS sourceUrl,
+                SELECT feed,title,source_url AS sourceUrl,COALESCE(review_reason,'UNKNOWN') AS reason,
+                       DATE_FORMAT(review_requested_at,'%Y-%m-%dT%H:%i:%sZ') AS requestedAt,
                        DATE_FORMAT(checked_at,'%Y-%m-%d %H:%i:%s') AS checkedAt
-                """ + where + " ORDER BY checked_at DESC,source_url LIMIT ? OFFSET ?", params.toArray());
-        return Map.of("items", rows, "total", total, "counts", counts, "page", page,
+                """ + where + " ORDER BY review_requested_at IS NULL,review_requested_at,checked_at DESC,"
+                + "source_url LIMIT ? OFFSET ?", params.toArray());
+        return Map.of("items", rows, "total", total, "counts", counts, "reasonCounts", reasons, "page", page,
                 "pages", pages, "size", size);
+    }
+
+    /** Record intent even when the worker is offline. No client-provided URL is ever downloaded. */
+    @org.springframework.transaction.annotation.Transactional
+    public Map<String, Object> recheck(Recheck request) {
+        String url = request.sourceUrl();
+        if (url == null || !url.startsWith(EDITION) || !url.substring(EDITION.length()).matches("[0-9a-f]{32}")) {
+            throw new BusinessException(400, "仅支持按国家法律法规数据库的版本编号复查");
+        }
+        int added = db.update("""
+                UPDATE library_sync_item SET review_requested_at=UTC_TIMESTAMP()
+                WHERE source_url=? AND feed IN ('national','local') AND state='review'
+                  AND review_requested_at IS NULL
+                """, url);
+        var rows = db.queryForList("""
+                SELECT DATE_FORMAT(review_requested_at,'%Y-%m-%dT%H:%i:%sZ') FROM library_sync_item
+                WHERE source_url=? AND feed IN ('national','local') AND state='review'
+                  AND review_requested_at IS NOT NULL
+                """, String.class, url);
+        if (rows.isEmpty()) {
+            throw new BusinessException(409, "这份原文已不在可复查清单，请刷新列表");
+        }
+        return Map.of("queued", added == 1, "requestedAt", rows.get(0));
     }
 
     /** Administrator-triggered checks only. Do not run full table scans on heartbeat polling. */
@@ -93,10 +143,10 @@ public class LibraryUpdates {
             SELECT (SELECT COUNT(*) FROM regulation) AS editions,
                    (SELECT COUNT(*) FROM regulation_article) AS articles,
                    (SELECT COUNT(*) FROM case_government WHERE status=1) AS activeCases,
-                   (SELECT COUNT(*) FROM library_sync_item WHERE state='listed') AS links,
+                   (SELECT COUNT(*) %s) AS links,
                    (SELECT COUNT(*) FROM library_sync_item WHERE state='pending') AS pending,
                    (SELECT COUNT(*) FROM library_sync_item WHERE state='review') AS reviews
-            """));
+            """.formatted(CaseSearch.DIRECTORY)));
         // Each result contains only a count and at most ten local identifiers.
         result.put("issues", db.queryForList("""
             WITH issues AS (

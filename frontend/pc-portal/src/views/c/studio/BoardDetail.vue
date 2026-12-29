@@ -15,6 +15,15 @@
         task.reviewerId ? '复核人 #' + task.reviewerId : '个人任务，无需复核'
       }}
     </p>
+    <p v-if="owner && (task.handlerSealed || task.reviewerSealed)" class="conflict">
+      已关闭{{
+        task.handlerSealed && task.reviewerSealed
+          ? '经办人和复核人'
+          : task.handlerSealed
+            ? '经办人'
+            : '复核人'
+      }}的访问。 历史记录和工时已保留，继续办理请另建任务。
+    </p>
     <p v-if="invitation">请先核对发起人和任务。接收后可查阅办理说明、操作记录和已授权的材料。</p>
     <pre v-else-if="task.brief" class="summary">{{ task.brief }}</pre>
     <p v-if="isClosed(task)">任务已停止共享。发起人可查阅过往记录。</p>
@@ -124,7 +133,9 @@ const emit = defineEmits(['refresh', 'back', 'declined', 'saving', 'reassign'])
 const user = useUserStore()
 const me = computed(() => user.userInfo.userId)
 const owner = computed(() => props.task.ownerId === me.value)
-const invitation = computed(() => props.task.stage === 'OFFERED' && !owner.value)
+const invitation = computed(
+  () => props.task.stage === 'OFFERED' && props.task.handlerId === me.value && !owner.value,
+)
 const options = computed(() => permitted(props.task, me.value))
 const busy = ref(false),
   feedback = ref(''),

@@ -2,6 +2,7 @@
 import argparse
 import re
 import subprocess
+import tempfile
 
 from config import ROOT, environment
 from research_data import import_library
@@ -13,13 +14,14 @@ SCHEMA = (
     "phase5-investment", "phase6-legal-review", "phase7-team", "phase7-system-config",
     "phase8-operation-log", "seed-regulations", "seed-regulation-articles", "phase10-platform",
     "phase11-workspaces", "phase12-matters", "phase13-research", "phase14-agenda", "phase16-inbox", "phase17-workflow", "phase18-studio-inbox",
-    "phase19-law-watch", "phase20-case-watch", "phase21-case-follow", "phase22-board", "phase23-team",
+    "phase19-law-watch", "phase20-case-watch", "phase21-case-follow", "phase22-board", "phase23-team", "phase24-handover",
 )
 TENANT_TABLES = (
     "enterprise_contract", "ip_record", "investment_record", "legal_review",
     "compliance_answer", "compliance_report", "contract_record",
 )
 LOOKUP_INDEXES = (
+    ("case_government", "idx_case_freshness", "status,changed_at"),
     ("library_sync_item", "idx_library_published", "state,published_on,feed"),
     ("notification", "idx_inbox_owner", "user_id,is_read,create_time,id"),
     ("agenda_event", "idx_agenda_owner", "user_id,owner_role,event_date,start_time,id"),
@@ -62,6 +64,29 @@ class Database:
         except subprocess.CalledProcessError:
             raise SystemExit("操作未完成，请检查以上 MySQL 错误。") from None
         return result.stdout.strip()
+
+    def execute_stream(self, statements):
+        """Feed one transaction in bounded chunks. Never buffer the entire archive as SQL."""
+        # The output is normally just one count row. Drain to a file so a verbose
+        # client cannot block on stdout while the remaining statements are written.
+        with tempfile.TemporaryFile() as result:
+            try:
+                client = subprocess.Popen(self.command + [self.name], env=self.env,
+                                          stdin=subprocess.PIPE, stdout=result)
+            except FileNotFoundError:
+                raise SystemExit("找不到 mysql 客户端，请设置 MYSQL_BIN") from None
+            with client:
+                try:
+                    with client.stdin as stream:
+                        for part in statements:
+                            stream.write(part.encode("utf-8"))
+                            stream.write(b"\n")
+                except BrokenPipeError:
+                    raise SystemExit("导入中断，请检查以上 MySQL 错误。") from None
+                if client.wait():
+                    raise SystemExit("操作未完成，请检查以上 MySQL 错误。")
+            result.seek(0)
+            return result.read().decode("utf-8").strip()
 
     def columns(self):
         data = self.execute("SELECT table_name, column_name FROM information_schema.columns "
@@ -149,7 +174,11 @@ class Database:
             ("case_follow_event", "changed_fields", "VARCHAR(200) NULL"),
             ("library_sync_job", "resume_page", "INT UNSIGNED NOT NULL DEFAULT 1"),
             ("library_sync_item", "published_on", "DATE NULL"),
+            ("library_sync_item", "review_reason", "VARCHAR(32) NULL"),
+            ("library_sync_item", "review_requested_at", "DATETIME NULL"),
             ("case_government", "judgment_basis", "TEXT NULL"),
+            ("case_government", "changed_at", "DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) "
+             "ON UPDATE CURRENT_TIMESTAMP(6)"),
             ("enterprise_contract", "signer_name", "VARCHAR(64) NULL"),
             ("enterprise_contract", "sign_cert_no", "VARCHAR(128) NULL"),
             ("enterprise_contract", "sign_time", "DATETIME NULL"),
@@ -205,7 +234,8 @@ class Database:
         required = set(re.findall(r"^ALTER TABLE `?(\w+)`? ADD COLUMN (\w+)",
                                   script("phase10-platform"), re.MULTILINE))
         required.update({("regulation", "revision"), ("regulation_article", "revision"),
-                         ("case_government", "judgment_basis"), ("document_record", "doc_name"),
+                         ("case_government", "judgment_basis"), ("case_government", "changed_at"),
+                         ("document_record", "doc_name"),
                          ("enterprise_workspace", "user_id"), ("contract_version", "revision"),
                          ("regulation", "source_url"), ("regulation_article", "article_no"),
                          ("enterprise_contract", "archive_time"), ("lawyer_client", "lawyer_id"),
@@ -234,7 +264,7 @@ class Database:
                                           "due_date remind_days amount clause description completed_on note create_time"),
             "library_sync_job": ("feed state last_attempt last_success next_check requested_at lease_until "
                                  "lease_token added articles reviewed failures resume_page message"),
-            "library_sync_item": "source_url feed title state checked_at published_on",
+            "library_sync_item": "source_url feed title state checked_at published_on review_reason review_requested_at",
             "case_follow": "id user_id case_id stamp field_stamps checked_at",
             "case_follow_event": "id follow_id kind changed_fields found_at is_read",
             "case_watch": "id search_id baseline started_at checked_at",
@@ -250,6 +280,8 @@ class Database:
             "studio_batch": "owner_id request_id fingerprint case_id task_ids created_at",
             "studio_review": "id task_id raised_revision question reply feedback state created_at updated_at",
             "studio_effort": "id task_id actor_id work_date minutes note voided created_at",
+            "studio_handover": "id owner_id request_id fingerprint source_id target_id operation reason created_at",
+            "studio_handover_item": "handover_id task_id duty before_stage after_stage revision file_count sealed_user_id",
             "studio_reference": "ref_id flow_id",
             "studio_flow": "id owner_id first_id second_id kind title brief stage revision updated_at",
             "studio_flow_event": "flow_id revision actor_id action note created_at",
@@ -263,6 +295,11 @@ class Database:
         for table, keys in (("studio_member", "owner_id,member_id"), ("studio_batch", "owner_id,request_id")):
             if not self.has_unique_key(table, keys):
                 raise SystemExit(f"{table} 缺少唯一索引 ({keys})，请核对 phase23-team.sql")
+        for table, keys in (("studio_handover", "owner_id,request_id"),
+                            ("studio_handover_item", "handover_id,task_id"),
+                            ("studio_handover_item", "task_id,sealed_user_id")):
+            if not self.has_unique_key(table, keys):
+                raise SystemExit(f"{table} 缺少唯一索引 ({keys})，请核对 phase24-handover.sql")
         for table, keys in (("profile_review", "kind,profile_id,revision"),
                             ("agenda_snooze", "user_id,owner_role,source_kind,source_id")):
             if not self.has_unique_key(table, keys):

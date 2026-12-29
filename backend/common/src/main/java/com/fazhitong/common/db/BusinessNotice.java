@@ -19,6 +19,8 @@ public enum BusinessNotice {
     TASK_RETURN("TASK", "办案任务已退回", "请根据复核意见补充办理。"),
     TASK_DONE("TASK", "办案任务已办结", "请查看办理记录。"),
     TASK_CHANGE("TASK", "办案任务已更新", "请到团队办案查看最新进展。"),
+    TASK_TRANSFERRED("TASK_CLOSED", "办案任务已转交", "发起人已将原分工转交，你对此任务和共享材料的访问已结束。"),
+    TASK_SEALED("TASK_CLOSED", "已办结任务访问结束", "发起人已关闭你对该任务和共享材料的访问，原有工时和办结记录保留。"),
     TASK_CLOSE("TASK_CLOSED", "办案任务已撤回", "任务和共享材料已停止访问。"),
     TASK_SOON("TASK_DUE", "办案任务三天内到期", "请在团队办案中核对期限。"),
     TASK_TODAY("TASK_DUE", "办案任务今日到期", "请及时处理，并核对复核进度。"),

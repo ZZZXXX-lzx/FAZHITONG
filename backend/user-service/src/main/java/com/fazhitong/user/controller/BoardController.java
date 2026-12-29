@@ -7,6 +7,8 @@ import com.fazhitong.user.service.BoardEffort;
 import com.fazhitong.user.service.BoardWorkload;
 import com.fazhitong.user.service.BoardTeam;
 import com.fazhitong.user.service.BoardBatch;
+import com.fazhitong.user.service.BoardHandover;
+import com.fazhitong.user.service.HandoverReport;
 import com.fazhitong.user.service.TaskBoard;
 import com.fazhitong.user.service.TaskMaterials;
 import jakarta.servlet.http.HttpServletResponse;
@@ -25,6 +27,8 @@ public class BoardController {
     private final BoardReviews reviews;
     private final BoardEffort effort;
     private final BoardWorkload workload;
+    private final BoardHandover handover;
+    private final HandoverReport handoverReport;
 
     @ModelAttribute
     void preventCaching(HttpServletResponse response) {
@@ -121,6 +125,44 @@ public class BoardController {
             @RequestBody TaskBoard.Change change) {
         tasks.change(user, id, change);
         return ApiResult.success();
+    }
+
+    public record HandoverQuery(Long sourceId, Long caseId, String keyword, String duty, String operation,
+                                Boolean attention, Integer page) {
+        int number() { return page == null ? 1 : page; }
+    }
+
+    // Names, owner labels and task titles should not end up in URLs or access logs.
+    @PostMapping("/handover/people")
+    public ApiResult<?> people(@RequestAttribute("authenticatedUserId") long user,
+            @RequestBody HandoverQuery q) {
+        return ApiResult.success(handoverReport.people(user, q.caseId(), q.keyword(),
+                Boolean.TRUE.equals(q.attention()), q.number()));
+    }
+
+    @PostMapping("/handover/tasks")
+    public ApiResult<?> access(@RequestAttribute("authenticatedUserId") long user,
+            @RequestBody HandoverQuery q) {
+        return ApiResult.success(handoverReport.tasks(user, q.sourceId() == null ? 0 : q.sourceId(),
+                q.caseId(), q.keyword(), q.duty() == null ? "ALL" : q.duty(),
+                q.operation() == null ? "ALL" : q.operation(), q.number()));
+    }
+
+    @GetMapping("/handover/receipts")
+    public ApiResult<?> receipts(@RequestAttribute("authenticatedUserId") long user,
+            @RequestParam(required=false) Long sourceId, @RequestParam(defaultValue="1") int page) {
+        return ApiResult.success(handoverReport.history(user, sourceId, page));
+    }
+
+    @GetMapping("/handover/receipts/{id}")
+    public ApiResult<?> receipt(@RequestAttribute("authenticatedUserId") long user, @PathVariable long id) {
+        return ApiResult.success(handoverReport.receipt(user, id, false));
+    }
+
+    @PostMapping("/handover")
+    public ApiResult<?> handover(@RequestAttribute("authenticatedUserId") long user,
+            @RequestBody BoardHandover.Request request) {
+        return ApiResult.success(handover.apply(user, request));
     }
 
     @GetMapping("/workload")

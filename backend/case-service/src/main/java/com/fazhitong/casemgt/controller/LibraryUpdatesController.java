@@ -25,6 +25,11 @@ public class LibraryUpdatesController {
         return ApiResult.success(updates.reviews(filter));
     }
 
+    @PostMapping("/reviews/recheck")
+    public ApiResult<Map<String, Object>> recheck(@RequestBody LibraryUpdates.Recheck request) {
+        return ApiResult.success(updates.recheck(request));
+    }
+
     @GetMapping("/quality")
     public ApiResult<Map<String, Object>> quality() {
         return ApiResult.success(updates.quality());

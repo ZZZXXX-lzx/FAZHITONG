@@ -71,3 +71,23 @@ test('手机上区分站内案例与法院原文，保持来源、年份与分�
   await expect(page.locator('.result-order')).toContainText(/共 \d+ 条结果/)
   await checkWidth(page)
 })
+
+test('地方性法规补回的六个末条均可从检索结果直达正文', async ({ page }) => {
+  test.skip(process.env.FZT_TEST_LIBRARY !== '1', '需要导入随包资料')
+  for (const [title, date, article] of [
+    ['辽宁省法律援助条例', '2016-12-07', '第四十一条'],
+    ['陕西省养老服务条例', '2022-12-01', '第八十三条'],
+    ['南平市海绵城市建设管理条例', '2023-04-07', '第三十四条'],
+    ['泉州市文化旅游发展促进条例', '2022-12-02', '第三十八条'],
+    ['石嘴山市城市公园管理条例', '2022-11-07', '第三十一条'],
+    ['陇南市养犬管理条例', '2022-10-08', '第四十八条'],
+  ]) {
+    await page.goto('/regulations?titleOnly=true&keyword=' + encodeURIComponent(title + article))
+    const record = page.locator('.law-card').filter({ hasText: title }).filter({ hasText: date })
+    await record.locator('.hit-item').filter({ hasText: article }).first().click()
+    const target = page.locator('.article-item.highlight')
+    await expect(target).toContainText(article)
+    await expect(target).toContainText('施行')
+    await checkWidth(page)
+  }
+})

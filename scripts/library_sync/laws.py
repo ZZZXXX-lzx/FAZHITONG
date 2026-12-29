@@ -8,6 +8,7 @@ from datetime import date
 from urllib.parse import urljoin, urlsplit
 from xml.etree import ElementTree
 
+from . import legacy_doc
 from .cases import body_text
 
 FLK = 'https://flk.npc.gov.cn/'
@@ -24,6 +25,14 @@ NUM = r'[零〇一二三四五六七八九十百千0-9]+'
 MARK = re.compile(r'^(第(' + NUM + r')条(?:之(' + NUM + r'))?)(?=$|[\s【（(])')
 HEADING = re.compile(r'^第' + NUM + r'(?:分编|[编章节篇])(?:\s|$)|^附\s*则$|^目\s*录$')
 APPENDIX = re.compile(r'^(?:附\s*件|附录|附表|附图|附)(?:$|[\s：:一二三四五六七八九A-Z0-9])|^//www.cac.gov.cn/')
+
+
+class ReviewError(ValueError):
+    """Stable reason for a manual check. Never expose document text or download URLs."""
+
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason
 
 
 def query(feed, page, status=(3, 4)):
@@ -82,36 +91,62 @@ def paragraphs(docx):
     return [s.strip() for s in lines if s.strip()]
 
 
-def split_articles(lines):
-    items, prev, active = [], (0, 0), False
-    for s in lines:
-        if items and APPENDIX.match(s):
+def outline_titles(lines):
+    """A Word auto-numbered heading can lose its chapter number in the stored main story."""
+    titles, contents = set(), False
+    for line in lines:
+        if MARK.match(line):
             break
-        if HEADING.match(s):
+        if re.fullmatch(r'目\s*录', line):
+            contents = True
+        elif contents:
+            match = re.fullmatch(r'第' + NUM + r'[章节]\s+([\u3400-\u9fff\s]{2,60})', line)
+            if match:
+                titles.add(clean(match[1]))
+    return titles
+
+
+def split_articles(lines, *, legacy=False):
+    items, prev, active = [], (0, 0), False
+    titles = outline_titles(lines) if legacy else set()
+    for i, s in enumerate(lines):
+        # Match only a complete, stand-alone heading from this document's own contents,
+        # between a finished provision and the next numbered article.
+        if HEADING.match(s) or (active and titles and clean(s) in titles and i + 1 < len(lines)
+                and MARK.match(lines[i+1]) and lines[i-1].endswith('。')):
             active = False
             continue
+        # "附  则" is a heading above, not a boundary for an appendix.
+        if items and APPENDIX.match(s):
+            if legacy and any(MARK.match(line) for line in lines[i+1:]):
+                raise ReviewError('ARTICLES', '附件中存在无法区分的条号')
+            break
         mark = MARK.match(s)
+        if legacy and not mark and re.match(r'^第' + NUM + '条', s):
+            raise ReviewError('ARTICLES', '正文中存在无法核实的条号')
         if mark:
             pair = number(mark[2]), number(mark[3]) if mark[3] else 0
             if pair not in ((prev[0]+1, 0), (prev[0], prev[1]+1)) or pair[0] < 1:
-                raise ValueError('条号不连续')
+                raise ReviewError('ARTICLES', '条号不连续')
             items.append([mark[1], s[mark.end():].strip()])
             prev, active = pair, True
         elif active:
             items[-1][1] = (items[-1][1] + '\n' + s).strip()
     if any(len(body) < 2 or len(body.encode()) > 62000 or len(no) > 32
            or re.search(r'\ufffd|<script|(?:\n|\s)第' + NUM + '条[　\\t]', body) for no, body in items):
-        raise ValueError('缺失正文或段落异常')
+        raise ReviewError('ARTICLES', '缺失正文或段落异常')
+    if legacy and any(not body.endswith(('。', '）', '”', '》', '！', '；', '？', '．')) for _, body in items):
+        raise ReviewError('ARTICLES', '条文结尾或章节边界不明确')
     return items
 
 
-def record(title, kind, authority, published, effective, url, lines, *, allow_text=False):
+def record(title, kind, authority, published, effective, url, lines, *, allow_text=False, legacy=False):
     title = title.strip()
     if not (3 <= len(title) <= 256 and 1 < len(authority) <= 128 and len(url) <= 500):
-        raise ValueError('名称或来源字段异常')
+        raise ReviewError('METADATA', '名称或来源字段异常')
     if clean(title) not in clean(''.join(lines[:25])) or any('\ufffd' in x for x in lines):
-        raise ValueError('文档标题不符或有乱码')
-    items = split_articles(lines)
+        raise ReviewError('TITLE', '文档标题不符或有乱码')
+    items = split_articles(lines, legacy=legacy)
     if items:
         content = '　'.join(items[0])[:500]
     elif (allow_text and len('\n'.join(lines)) >= 70 and len('\n'.join(lines)) < 60000
@@ -119,7 +154,7 @@ def record(title, kind, authority, published, effective, url, lines, *, allow_te
         # Some official replies and decisions have no numbered provisions. Keep the text intact.
         content = '\n'.join(lines)
     else:
-        raise ValueError('未识别连续条文')
+        raise ReviewError('ARTICLES', '未识别连续条文')
     return dict(title=title, law_type=kind, issuing_authority=authority, publish_date=iso(published),
                 effective_date=iso(effective) if effective else '', status='收录版本', content=content,
                 keywords=title.removeprefix('中华人民共和国')[:250], source_url=url, articles=items)
@@ -128,11 +163,13 @@ def record(title, kind, authority, published, effective, url, lines, *, allow_te
 def parse_document(entry, detail, docx):
     if not ID.fullmatch(entry['bbbs']) or any(entry.get(k) != detail.get(k)
             for k in ('bbbs', 'title', 'gbrq', 'sxrq', 'flxz', 'sxx', 'zdjgName')):
-        raise ValueError('版本信息不一致')
+        raise ReviewError('METADATA', '版本信息不一致')
     if entry['sxx'] not in (3, 4) or not detail.get('ossFile', {}).get('ossWordPath'):
-        raise ValueError('无可用版本')
+        raise ReviewError('METADATA', '无可用版本')
+    legacy = docx.startswith(legacy_doc.SIGNATURE)
+    lines = legacy_doc.paragraphs(docx) if legacy else paragraphs(docx)
     return record(entry['title'], KINDS[entry['flxz']], entry['zdjgName'], entry['gbrq'],
-                  entry['sxrq'], DETAIL + entry['bbbs'], paragraphs(docx), allow_text=True)
+                  entry['sxrq'], DETAIL + entry['bbbs'], lines, allow_text=not legacy, legacy=legacy)
 
 
 def rule_list(page):
@@ -162,7 +199,7 @@ def parse_rule(page, url, title, published):
     elif notice and notice[2] in lines[:20] and all(s in lines[:20] for s in notice[1].split()):
         title, issuer = notice[2], '、'.join(notice[1].split())
     else:
-        raise ValueError('需人工核对发文机关')
+        raise ReviewError('METADATA', '需人工核对发文机关')
     m = re.search(r'自(\d{4}年\d{1,2}月\d{1,2}日)起施行', clean(head + ''.join(lines[-6:])))
     return record(title, '部门规章', issuer, published, ymd(m[1]) if m else '', url, lines)
 
@@ -177,12 +214,15 @@ def parse_treaty(page, url, title, _):
     m = re.search(r'<p class="neirongp"[^>]*>([^<]+)</p>', page)
     if (not m or clean(html.unescape(m[1])) != clean(title) or len(title) > 250
             or not re.search(r'中文本</a>[^<]*<a href="/tykfiles/[\w/.-]+\.pdf"', page)):
-        raise ValueError('缺少可核对的条约中文原件')
+        raise ReviewError('MISSING', '缺少可核对的条约中文原件')
     cells = [clean(html.unescape(re.sub(r'<[^>]*>', '', c))) for c in
              re.findall(r'<td\b[^>]*>(.*?)</td>', re.sub(r'<!--.*?-->', '', page, flags=re.S), flags=re.S)]
-    cells = cells[cells.index('条约通过时间:'):]
-    pairs = dict(zip(cells[::2], cells[1::2]))
-    published = ymd(pairs['条约通过时间:'])
+    try:
+        cells = cells[cells.index('条约通过时间:'):]
+        pairs = dict(zip(cells[::2], cells[1::2]))
+        published = ymd(pairs['条约通过时间:'])
+    except (KeyError, ValueError) as exc:
+        raise ReviewError('METADATA', '条约通过日期缺失或异常') from exc
     effective = pairs.get('对我国生效时间:', '')
     if effective and not re.fullmatch(r'\d{4}\.\d{1,2}\.\d{1,2}', effective):
         effective = ''

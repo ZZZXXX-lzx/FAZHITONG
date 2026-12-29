@@ -98,6 +98,52 @@ class CaseSources(unittest.TestCase):
         client.text.side_effect = ['错误页']
         self.assertEqual(sources.collect(client, 'court', set(), {}).failed, 1)
 
+    def test_numbered_spp_guidance_in_general_listing_keeps_its_own_category(self):
+        title = '最高人民检察院第六十四批指导性案例'
+        url = 'https://www.spp.gov.cn/xwfbh/wsfbt/202611/t20261121_741566.shtml'
+        self.assertEqual(cases.batch_feed('spp', '  ' + title), 'procuratorial')
+        self.assertEqual(cases.batch_feed('spp', title + '答记者问'), 'spp')
+        self.assertEqual(cases.batch_feed('spp', '最高人民检察院第六批典型案例'), 'spp')
+        self.assertEqual(cases.batch_feed('court', title), 'court')
+        client = Mock()
+        client.text.return_value = body('检例第262号', '测试文章')
+        updates = sources.Changes()
+        row = dict(source=url + '#procuratorial-' + 'a' * 32, abstract='索引案例\n测试正文')
+        with patch.object(sources, 'headlines', return_value=[(url, title, '2026-11-21')]), \
+                patch.object(cases, 'parse_batch', return_value=[row]) as parse:
+            sources.collect_pages(client, 'spp', set(), updates, {})
+        self.assertEqual(parse.call_args.args[-1], 'procuratorial')
+        self.assertEqual(updates.items[url]['feed'], 'procuratorial')
+
+    def test_official_batch_dates_respect_source_path_and_exclusions(self):
+        published = '2026-01-01'
+        ref = cases.reference('court', self.url, '典型案例', published)
+        self.assertEqual(ref, dict(feed='court', source_url=self.url, title='典型案例', published_on=published))
+        guide = cases.COURT + '/shenpan/xiangqing/1.html'
+        self.assertIsNotNone(cases.reference('guidance', guide, '指导性案例290号', published))
+        for n in cases.EXCLUDED_GUIDANCE:
+            self.assertIsNone(cases.reference('guidance', guide, '指导案例%d号' % n, published))
+        for feed, url, title, day in (
+            ('court', guide, '典型案例', published), ('court', self.url, '第十批指导性案例', published),
+            ('court', self.url + '?k=1', '典型案例', published), ('spp', self.url, '典型案例', published),
+            ('court', self.url, '典型案例', '2026-02-29'), ('court', self.url, '典型案例', '20260101'),
+            ('court', self.url, '典型案例', None), ('court', self.url, '错\ufffd', published),
+            ('court', self.url.replace('.cn/', '.cn.invalid/'), '典型案例', published),
+        ):
+            self.assertIsNone(cases.reference(feed, url, title, day))
+
+    def test_known_publication_can_gain_date_without_refetching_the_body(self):
+        client = Mock()
+        client.text.return_value = listing(1)
+        change = sources.collect(client, 'court', {self.url}, {})
+        self.assertEqual(change.references[self.url]['published_on'], '2026-01-01')
+        self.assertFalse(change.items or change.cases or change.failed)
+        client.text.assert_called_once()
+        client.text.side_effect = [listing(1), body('不能明确拆分为独立案件')]
+        change = sources.collect(client, 'court', set(), {})
+        self.assertEqual(change.items[self.url]['review_reason'], 'CASE_SPLIT')
+        self.assertFalse(change.cases)
+
     def test_resume_past_a_page_of_already_imported_cases(self):
         urls = [cases.COURT + f'/zixun/xiangqing/{n}.html' for n in range(1, 13)]
         seen = set(urls[:8] + [urls[-1]])
@@ -175,6 +221,7 @@ class CaseSources(unittest.TestCase):
         with patch.object(sources, 'headlines', return_value=[(u,'典型案例','2026-02-02') for u in urls]):
             result = sources.collect(client, 'spp', set(), {})
         self.assertEqual([result.items[u]['state'] for u in urls], ['review','ok'])
+        self.assertEqual(result.items[urls[0]]['review_reason'], 'REDIRECT')
         self.assertEqual(len(result.cases), 1)
 
 class DirectorySources(unittest.TestCase):
@@ -318,15 +365,41 @@ class LawSources(unittest.TestCase):
         def page(i):
             return dict(total=1000, rows=[dict(self.entry, bbbs=f'{i:032x}')])
         changes = sources.Changes(resume_page=6)
-        client.api.side_effect = list(map(page, [1, 5, 6, 7]))
+        client.api.side_effect = list(map(page, [1, 2, 5, 6, 7]))
         known = {laws.DETAIL + f'{i:032x}' for i in (5, 6)}
         rows = list(sources.catalog_rows(client, 'local', known, changes=changes))
-        self.assertEqual([int(r['bbbs'], 16) for r, _ in rows], [1, 7])
-        self.assertEqual([c.args[1]['pageNum'] for c in client.api.call_args_list], [1, 5, 6, 7])
+        self.assertEqual([int(r['bbbs'], 16) for r, _ in rows], [1, 2, 7])
+        self.assertEqual([c.args[1]['pageNum'] for c in client.api.call_args_list], [1, 2, 5, 6, 7])
         self.assertEqual(changes.resume_page, 8)
-        client.api.side_effect = [dict(total=101, rows=page(1)['rows']), dict(total=101, rows=[])]
+        client.api.side_effect = [dict(total=101, rows=page(1)['rows']), dict(total=101, rows=page(2)['rows'])]
         list(sources.catalog_rows(client, 'local', known, changes=changes))
         self.assertEqual(changes.resume_page, 1)
+
+    def test_tied_pages_recover_lost_edition_once_using_same_day(self):
+        same = dict(self.entry, bbbs='b'*32)
+        lost = dict(self.entry, bbbs='c'*32)
+        client = Mock()
+        client.api.side_effect = [dict(total=102, rows=[self.entry]), dict(total=102, rows=[self.entry, same]),
+                                  dict(total=3, rows=[same, lost, self.entry])]
+        changes = sources.Changes()
+        result = list(sources.catalog_rows(client, 'local', {self.url}, changes=changes))
+        self.assertEqual([record for record, url in result], [same, lost])
+        self.assertEqual(client.api.call_count, 3)
+        self.assertEqual(client.api.call_args.args[1]['gbrq'], [self.entry['gbrq']]*2)
+        self.assertEqual(changes.resume_page, 1)
+
+    def test_recovery_is_bounded_and_never_mixes_other_dates(self):
+        client = Mock()
+        page = dict(total=900, rows=[self.entry])
+        client.api.return_value = page
+        changes = sources.Changes(resume_page=74)
+        list(sources.catalog_rows(client, 'local', {self.url}, changes=changes))
+        extra = [c.args[1] for c in client.api.call_args_list if c.args[1]['gbrq']]
+        self.assertEqual([row['pageNum'] for row in extra], [1, 2])
+        client.api.side_effect = [page, page, dict(total=1, rows=[dict(self.entry, gbrq='2026-02-01')])]
+        changes = sources.collect(client, 'local', {self.url}, {}, resume_page=7)
+        self.assertEqual((changes.resume_page, changes.failed, changes.laws), (7, 1, []))
+        self.assertFalse(changes.items)
 
     def test_local_known_prefix_does_not_hide_older_laws(self):
         rows = [dict(self.entry, bbbs=f'{i:032x}') for i in range(101)]
@@ -387,8 +460,10 @@ class LawSources(unittest.TestCase):
             laws.parse_treaty(page.replace('中文本', '外文本'), '', '测试协定', '')
         item = laws.parse_treaty(page, 'https://treaty.mfa.gov.cn/web/detail1.jsp?objid=1', '测试协定', '')
         self.assertEqual((item['status'], item['effective_date'], item['articles']), ('条约索引', '2022-01-01', []))
-        with self.assertRaises(ValueError):
-            laws.parse_treaty(page.replace('2020.11.01', ''), '', '测试协定', '')
+        for invalid in ('', '2020.02.30'):
+            with self.assertRaises(laws.ReviewError) as err:
+                laws.parse_treaty(page.replace('2020.11.01', invalid), '', '测试协定', '')
+            self.assertEqual(err.exception.reason, 'METADATA')
 
 
 class Worker(unittest.TestCase):

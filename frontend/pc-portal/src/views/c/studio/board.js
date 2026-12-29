@@ -27,6 +27,10 @@ export const actions = {
   READ_FILE: '查看材料',
   REMOVE_FILE: '移除材料',
   PERMIT: '更改授权',
+  FILES: '收回材料授权',
+  SEAL: '关闭任务访问',
+  TRANSFER: '转交任务',
+  REASSIGN: '调整分工',
 }
 export const audiences = { OWNER: '仅发起人', HANDLER: '经办人', REVIEWER: '复核人', BOTH: '经办人和复核人' }
 export function actorId(value) {
@@ -42,14 +46,15 @@ export function permitted(t, user) {
   const owner = me === t.ownerId,
     handler = me === t.handlerId,
     reviewer = me === t.reviewerId && !handler
-  if (!owner && !handler && !reviewer) return []
+  if (!owner && !(handler && !t.handlerSealed) && !(reviewer && !t.reviewerSealed)) return []
   const options = []
   if (t.stage === 'OFFERED' && handler) options.push('ACCEPT', 'DECLINE')
   if (['ACTIVE', 'RETURNED'].includes(t.stage) && handler) options.push('SUBMIT')
   if (t.stage === 'REVIEW' && reviewer) options.push('APPROVE', 'RETURN')
-  if (!['OFFERED', 'DONE'].includes(t.stage) || (owner && t.stage === 'OFFERED')) options.push('NOTE')
+  if (t.stage !== 'DONE' && (t.stage !== 'OFFERED' || owner || (reviewer && t.issues))) options.push('NOTE')
   if (owner) {
-    options.push(t.stage === 'DONE' ? 'REOPEN' : 'RESCHEDULE')
+    if (t.stage !== 'DONE') options.push('RESCHEDULE')
+    else if (!t.handlerSealed && !t.reviewerSealed) options.push('REOPEN')
     options.push('CANCEL')
   }
   return options

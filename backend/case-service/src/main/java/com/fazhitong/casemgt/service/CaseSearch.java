@@ -19,9 +19,16 @@ record CaseSearch(String scope, String order, String score, Map<String, Object> 
     private static final String[] FIELDS = {"cause_name", "court_name", "keywords", "abstract",
             "focus_points", "judgment_basis", "judgment_result", "full_text"};
     static final String DIRECTORY = """
-            FROM library_sync_item WHERE state='listed' AND published_on IS NOT NULL AND (
-              (feed='jiangsu' AND source_url REGEXP '^https://www[.]jsfy[.]gov[.]cn/article/[0-9]+[.]html$')
-              OR (feed='ipc' AND source_url REGEXP '^https://ipc[.]court[.]gov[.]cn/zh-cn/news/view-[0-9]+[.]html$'))
+            FROM library_sync_item WHERE published_on IS NOT NULL AND (
+                (state='listed' AND (
+                    (feed='jiangsu' AND source_url REGEXP '^https://www[.]jsfy[.]gov[.]cn/article/[0-9]+[.]html$')
+                    OR (feed='ipc' AND source_url REGEXP '^https://ipc[.]court[.]gov[.]cn/zh-cn/news/view-[0-9]+[.]html$')))
+                OR (state='ok' AND feed='guidance'
+                    AND source_url REGEXP '^https://www[.]court[.]gov[.]cn/shenpan/xiangqing/[0-9]+[.]html$')
+                OR ((state='ok' OR (state='review' AND review_reason='CASE_SPLIT')) AND (
+                    (feed='court' AND source_url REGEXP '^https://www[.]court[.]gov[.]cn/zixun/xiangqing/[0-9]+[.]html$')
+                    OR (feed IN ('spp','procuratorial') AND source_url REGEXP
+                        '^https://www[.]spp[.]gov[.]cn/([a-z0-9_]+/){1,4}[0-9]{6}/t[0-9]{8}_[0-9]+[.]shtml$'))))
             """;
 
     static CaseSearch of(String keyword, String cause, String court, String year, String law,
@@ -106,7 +113,8 @@ record CaseSearch(String scope, String order, String score, Map<String, Object> 
         var sql = new StringBuilder(DIRECTORY);
         Map<String, Object> params = new HashMap<>();
         if (present(feed)) {
-            if (!List.of("ipc", "jiangsu").contains(feed)) throw new BusinessException(400, "未知法院索引来源");
+            if (!List.of("ipc", "jiangsu", "guidance", "court", "spp", "procuratorial").contains(feed))
+                throw new BusinessException(400, "未知原文索引来源");
             sql.append(" AND feed=:feed");
             params.put("feed", feed);
         }

@@ -1,5 +1,15 @@
 import { randomBytes } from 'node:crypto'
-import { test, expect, button, checkWidth, create, day, register, snapshot } from '../fixtures.js'
+import {
+  test,
+  interceptTest,
+  expect,
+  button,
+  checkWidth,
+  create,
+  day,
+  register,
+  snapshot,
+} from '../fixtures.js'
 import { portal } from '../playwright.config.js'
 
 const mobile = { width: 375, height: 810 }
@@ -496,7 +506,7 @@ test('另一标签页退出时，带未提交意见和材料的团队页清除�
   await expect(page.locator('.team-board')).not.toContainText('前一账号')
 })
 
-test('个人档案保存中切换工具，回到归档仍可更新并保留期间的修改', async ({ page }) => {
+interceptTest('个人档案保存中切换工具，回到归档仍可更新并保留期间的修改', async ({ page }) => {
   await join(page)
   await page.goto('/studio?tab=export')
   await field(page, '案件名称').fill('保存前的名称')
@@ -530,7 +540,7 @@ test('个人档案保存中切换工具，回到归档仍可更新并保留期�
   await expect(page.getByText('同步期间出现新修改，请再次保存。')).toBeVisible()
 })
 
-test('档案恢复时切换工具，即使已回到归档也不让延迟响应覆盖新内容', async ({ page }) => {
+interceptTest('档案恢复时切换工具，即使已回到归档也不让延迟响应覆盖新内容', async ({ page }) => {
   await join(page)
   const key = randomBytes(16).toString('hex')
   await page.goto('/studio?tab=export')
@@ -540,11 +550,15 @@ test('档案恢复时切换工具，即使已回到归档也不让延迟响应�
   await expect(page.getByText(/已同步到个人档案/)).toBeVisible()
   let release
   const wait = new Promise((resolve) => (release = resolve))
+  let intercepted
+  const started = new Promise((resolve) => (intercepted = resolve))
   await page.route('**/api/user/studio-archives/*', async (route) => {
+    const response = await route.fetch()
+    expect(response.status()).toBe(200)
+    intercepted()
     await wait
-    await route.continue()
+    await route.fulfill({ response })
   })
-  const started = page.waitForRequest(/\/api\/user\/studio-archives\/\d+$/)
   await field(page, '档案口令').fill(key)
   await click(page, '恢复到本页')
   await started
@@ -552,10 +566,18 @@ test('档案恢复时切换工具，即使已回到归档也不让延迟响应�
     await click(page, '卷宗证据')
     await field(page, '案件名称').fill('刚输入的案件')
     await click(page, '报告归档')
+    // A switch must cancel the outstanding read without waiting for the delayed response.
+    await expect(page.getByText(/本次恢复已取消/)).toBeVisible()
+    await expect(button(page, '恢复到本页')).toBeEnabled()
   } finally {
     release()
   }
   await expect(page.getByText(/本次恢复已取消/)).toBeVisible()
   await expect(field(page, '案件名称')).toHaveValue('刚输入的案件')
   await expect(button(page, '恢复到本页')).toBeEnabled()
+  await click(page, '刷新档案列表')
+  await expect(page.getByText(/本次恢复已取消/)).toHaveCount(0)
+  await field(page, '档案口令').fill(key)
+  await click(page, '恢复到本页')
+  await expect(field(page, '案件名称')).toHaveValue('上一份档案')
 })

@@ -63,13 +63,56 @@ public class CaseService {
         return page;
     }
 
-    public record CaseLink(String feed, String title, String sourceUrl, String publishedOn) {}
+    public record CaseLink(String feed, String title, String sourceUrl, String publishedOn,
+                           String coverage, long linkedCount) {
+        CaseLink counted(long count) {
+            return new CaseLink(feed, title, sourceUrl, publishedOn,
+                    count == 0 && "INDEXED".equals(coverage) ? "UNLINKED" : coverage, count);
+        }
+    }
+    private static final String RECORDS = """
+            FROM case_government c WHERE c.status=1
+              AND (LOCATE('#',c.source)=0 OR c.source REGEXP '^[^#]+#(case|procuratorial)-[0-9a-f]{32}$')
+            """;
+    public record LinkedCase(long id, String title, String causeName, String caseYear) {}
 
+    /** Resolve only already indexed official sources, never open a URL supplied by the caller. */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public PageResult<LinkedCase> linkedCases(String sourceUrl, PageParam page) {
+        if (sourceUrl == null || sourceUrl.isBlank() || sourceUrl.length() > 512)
+            throw new BusinessException(400, "请选择已收录的发布原文");
+        var feeds = db.queryForList("SELECT feed " + CaseSearch.DIRECTORY
+                + " AND state='ok' AND source_url=?", String.class, sourceUrl);
+        if (feeds.size() != 1) throw new BusinessException(404, "此原文暂无可关联的站内案例");
+        // The same official bulletin can contain both guidance and typical cases.
+        String scope = RECORDS + " AND CAST(SUBSTRING_INDEX(c.source,'#',1) AS BINARY)=CAST(:url AS BINARY)";
+        return JdbcPages.select(new NamedParameterJdbcTemplate(db), LinkedCase.class, page,
+                "id,LEFT(SUBSTRING_INDEX(abstract,CHAR(10),1),160) AS title,cause_name,case_year",
+                scope, "id ASC", Map.of("url", sourceUrl));
+    }
+
+    @org.springframework.transaction.annotation.Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public PageResult<CaseLink> links(String keyword, String feed, String year, PageParam page) {
         var query = CaseSearch.directory(keyword, feed, year);
-        return JdbcPages.select(new NamedParameterJdbcTemplate(db), CaseLink.class, page,
-                "feed,title,source_url,DATE_FORMAT(published_on,'%Y-%m-%d') AS published_on",
+        var named = new NamedParameterJdbcTemplate(db);
+        var result = JdbcPages.select(named, CaseLink.class, page,
+                "feed,title,source_url,DATE_FORMAT(published_on,'%Y-%m-%d') AS published_on,"
+                + " CASE WHEN state='ok' THEN 'INDEXED' WHEN state='review' THEN 'ORIGINAL' ELSE 'LINK' END AS coverage,"
+                + " 0 AS linked_count",
                 query.scope(), query.order(), query.params());
+        var urls = result.getList().stream().filter(link -> "INDEXED".equals(link.coverage()))
+                .map(CaseLink::sourceUrl).toList();
+        if (!urls.isEmpty()) {
+            var counts = new LinkedHashMap<String, Long>();
+            named.query("SELECT SUBSTRING_INDEX(c.source,'#',1) AS original,COUNT(*) " + RECORDS
+                    + " AND SUBSTRING_INDEX(c.source,'#',1) IN (:urls) GROUP BY original,CAST(original AS BINARY)",
+                    Map.of("urls", urls), rs -> { counts.put(rs.getString(1), rs.getLong(2)); });
+            result.setList(result.getList().stream().map(link ->
+                    link.counted(counts.getOrDefault(link.sourceUrl(), 0L))).toList());
+        }
+        return result;
     }
 
     /** 案例分维度聚合统计：总量 + 案由/法院 TOP + 年份分布 */
@@ -88,7 +131,11 @@ public class CaseService {
                 """, CaseSearch.REFERENCE + "%"));
         result.put("linkCounts", db.queryForMap("""
                 SELECT COUNT(CASE WHEN feed='jiangsu' THEN 1 END) AS jiangsu,
-                       COUNT(CASE WHEN feed='ipc' THEN 1 END) AS ipc
+                       COUNT(CASE WHEN feed='ipc' THEN 1 END) AS ipc,
+                       COUNT(CASE WHEN feed='guidance' THEN 1 END) AS guidance,
+                       COUNT(CASE WHEN feed='court' THEN 1 END) AS court,
+                       COUNT(CASE WHEN feed='spp' THEN 1 END) AS spp,
+                       COUNT(CASE WHEN feed='procuratorial' THEN 1 END) AS procuratorial
                 """ + CaseSearch.DIRECTORY));
         result.put("causeTop", groupCount("cause_name", 8));
         result.put("courtTop", groupCount("court_name", 8));

@@ -54,6 +54,12 @@ public class CaseController {
                 caseService.search(keyword, causeName, courtName, caseYear, lawArticle, courtLevel, sourceType, sort, pageParam));
     }
 
+    @GetMapping("/links/records")
+    public ApiResult<PageResult<CaseService.LinkedCase>> linkedCases(
+            @RequestParam String sourceUrl, PageParam pageParam) {
+        return ApiResult.success(caseService.linkedCases(sourceUrl, pageParam));
+    }
+
     @GetMapping("/links")
     public ApiResult<PageResult<CaseService.CaseLink>> links(
             @RequestParam(required = false) String keyword,

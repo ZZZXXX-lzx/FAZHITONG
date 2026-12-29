@@ -163,6 +163,7 @@ export const caseApi = {
   follow: id => request.post('/case/follow/case/' + id),
   search: (params) => request.get('/case/search', { params }),
   links: (params) => request.get('/case/links', { params }),
+  linkedCases: (params) => request.get('/case/links/records', { params }),
   getById: (id) => request.get(`/case/${id}`),
   stats: () => request.get('/case/stats'),
   analysis: (id) => request.post(`/case/${id}/analysis`),

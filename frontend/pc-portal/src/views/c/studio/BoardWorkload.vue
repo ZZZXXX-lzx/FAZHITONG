@@ -66,7 +66,10 @@
             <b>{{ row.unanswered }} 待答复 · {{ row.answered }} 待确认</b
             ><small>{{ row.entries }} 笔工时　{{ timeText(row.minutes) }}</small>
           </div>
-          <button :disabled="!row.pending" @click="$emit('person', row, project)">查看待办</button>
+          <div class="links">
+            <button :disabled="!row.pending" @click="$emit('person', row, project)">查看待办</button>
+            <button v-if="row.userId !== me" @click="$emit('handover', row.userId, project)">交接与权限</button>
+          </div>
         </article>
         <div class="row line">
           <h3>案件明细</h3>
@@ -104,7 +107,7 @@ import { messageOf } from './board'
 import { timeText, workloadCsv } from './team'
 import { save } from './files'
 const props = defineProps({ target: Object })
-defineEmits(['choose', 'person'])
+defineEmits(['choose', 'person', 'handover'])
 const me = useUserStore().userInfo.userId
 const project = ref(props.target),
   from = ref(''),
@@ -225,6 +228,12 @@ onMounted(() => load(1))
   gap: 24px;
   align-items: center;
   font-size: 14px;
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 6px;
 }
 .person small {
   display: block;

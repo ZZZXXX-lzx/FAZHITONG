@@ -13,7 +13,7 @@
       <button v-if="!editor" class="primary" :disabled="busy" @click="begin()">邀请成员</button>
     </div>
     <p>
-      成员需自行确认分工。加入团队不会开放其他案件。退出或移除后，已有任务与材料仍按原授权办理，如需停止访问，请在任务里撤回。
+      成员需自行确认分工。加入团队不会开放其他案件。退出或移除后，已有任务与材料仍按原授权办理。发起人可在“交接与权限”逐项核查和收回。
     </p>
     <form v-if="editor" @submit.prevent="submit" class="editor">
       <h3>{{ editor.id ? '修改成员 #' + editor.memberId : '邀请其他账号' }}</h3>
@@ -98,6 +98,9 @@
         <button v-if="!incoming" :disabled="busy" @click="$emit('person', row, null, false)">
           查看关联任务
         </button>
+        <button v-if="!incoming" :disabled="busy" @click="$emit('handover', row.memberId)">
+          交接与权限
+        </button>
       </div>
     </article>
     <div v-if="!focus && (page > 1 || more)" class="row">
@@ -112,7 +115,7 @@ import request from '@/api/request'
 import { messageOf, recipient } from './board'
 import { duties, memberStates, memberName } from './team'
 const props = defineProps({ initialFocus: Number, pendingCount: Number })
-const emit = defineEmits(['pending', 'saving', 'person'])
+const emit = defineEmits(['pending', 'saving', 'person', 'handover'])
 const focus = ref(props.initialFocus),
   incoming = ref(!!props.pendingCount),
   pending = ref(props.pendingCount || 0)

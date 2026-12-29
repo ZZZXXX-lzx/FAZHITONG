@@ -10,7 +10,8 @@ class JwtAuthFilterTest {
     @Test
     void publishedReadsAreExplicitAndReadOnly() {
         for (String path : new String[]{"/api/document/templates", "/api/document/templates/1",
-                "/api/case/regulation/5/detail", "/api/case/knowledge/articles/1", "/api/case/search"}) {
+                "/api/case/regulation/5/detail", "/api/case/knowledge/articles/1", "/api/case/search",
+                "/api/case/links", "/api/case/links/records"}) {
             assertTrue(isPublic(GET, path), path);
             assertFalse(isPublic(PUT, path), path);
             assertFalse(isPublic(POST, path), path);

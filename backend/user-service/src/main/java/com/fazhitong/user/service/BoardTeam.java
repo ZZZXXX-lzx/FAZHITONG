@@ -146,6 +146,15 @@ public class BoardTeam {
                 """, user);
     }
 
+    Entry replacement(long owner, long member) {
+        var found = locked("owner_id=? AND member_id=?", owner, member);
+        if (found.isEmpty() || !"ACTIVE".equals(found.get(0).state())
+                || db.queryForList("SELECT id FROM `user` WHERE id=? AND status=1 FOR SHARE",
+                        Long.class, member).isEmpty())
+            throw new BusinessException(409, "接手人尚未确认、已退出或账号不可用，请重新选择");
+        return found.get(0);
+    }
+
     // A legacy single assignment can still address a non-member using both identifiers.
     // Entering a known member's account manually must not bypass role or withdrawal checks.
     Long recipient(long owner, Long membership, Recipient direct, String role) {

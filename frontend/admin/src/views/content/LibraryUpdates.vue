@@ -21,7 +21,7 @@
         <el-button type="primary" plain :loading="sending || busy" :disabled="!info?.online || failure" @click="refresh(true)">立即检查更新</el-button>
       </div>
     </div>
-    <LibraryReviewList v-if="showReviews" :names="names" :version="reviewVersion" />
+    <LibraryReviewList v-if="showReviews" :names="names" :version="reviewVersion" :online="info?.online && !failure" />
     <section v-if="report" class="quality" aria-label="资料质检报告">
       <div class="sync-head">
         <strong>资料质检 · {{ checkedAt }}</strong>
@@ -72,7 +72,7 @@ import { ElMessage } from 'element-plus'
 import { libraryApi } from '@/api'
 import LibraryReviewList from './LibraryReviewList.vue'
 
-const metrics = { editions: '法规版本', articles: '编号条文', activeCases: '在架案例', links: '法院原文索引', pending: '待补录', reviews: '待复核' }
+const metrics = { editions: '法规版本', articles: '编号条文', activeCases: '在架案例', links: '官方原文索引', pending: '待补录', reviews: '待复核' }
 const report = ref(null), checking = ref(false), checkedAt = ref('')
 async function inspect() {
   checking.value = true
@@ -102,7 +102,7 @@ function stamp(value) {
 }
 const showReviews = ref(false)
 const reviewVersion = computed(() => [info.value?.reviewTotal,
-  ...sortedFeeds.value.map(row => row.lastSuccess)].join('|'))
+  ...sortedFeeds.value.map(row => [row.lastSuccess, row.state, row.lastAttempt].join('/'))].join('|'))
 
 let timer, stopped = false, version = 0
 async function refresh(request = false) {

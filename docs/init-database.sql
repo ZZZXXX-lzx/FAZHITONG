@@ -160,6 +160,8 @@ CREATE TABLE IF NOT EXISTS `case_government` (
     `source` VARCHAR(64) DEFAULT NULL,
     `status` INT DEFAULT 1,
     `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP,
+    `changed_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    INDEX idx_case_freshness (`status`,`changed_at`),
     INDEX idx_cause_name (`cause_name`),
     INDEX idx_keywords (`keywords`),
     FULLTEXT INDEX ft_full_text (`full_text`)

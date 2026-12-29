@@ -16,7 +16,7 @@
         站内案例 <span>{{ stats?.total ?? '—' }}</span>
       </button>
       <button type="button" :aria-pressed="isIndex" @click="switchCollection(true)">
-        法院原文索引 <span>{{ linkTotal }}</span>
+        官方原文索引 <span>{{ linkTotal }}</span>
       </button>
     </div>
     <div v-if="returnToLaw" class="law-return">
@@ -128,7 +128,7 @@
     </el-empty>
     <el-empty v-else-if="!loading && cases.length === 0"
       :description="activeFilters.length ? '没有找到匹配的案例，请调整检索条件' : '暂未收录案例，请联系管理员导入资料'">
-      <el-button plain type="primary" @click="switchCollection(true)">在法院原文索引中查找</el-button>
+      <el-button plain type="primary" @click="switchCollection(true)">在官方原文索引中查找</el-button>
     </el-empty>
     <el-table v-else-if="!mobile" v-loading="loading" :data="cases" class="case-table" @row-click="showDetail">
       <el-table-column label="案例名称与主题" min-width="218">
@@ -298,7 +298,7 @@ const sort = ref('relevance')
 const isIndex = computed(() => route.query.view === 'links')
 const returnToLaw = computed(() => regulationReturnPath(route.query.fromLaw))
 const linkTotal = computed(() => stats.value?.linkCounts
-  ? Number(stats.value.linkCounts.ipc || 0) + Number(stats.value.linkCounts.jiangsu || 0) : '—')
+  ? Object.values(stats.value.linkCounts).reduce((n, count) => n + Number(count || 0), 0) : '—')
 const cases = ref([])
 const total = ref(0)
 const page = ref(1)

@@ -53,10 +53,27 @@ public class CaseAnalytics {
         return Map.of("未识别","");
     }
     private record Row(long id,String title,String court,String region,String year,String cause,Map<String,String> hits) {}
-    private record Snapshot(long at,List<Row> rows) {}
+    private record Stamp(String editions, List<String> retired) {}
+    private record Snapshot(long at, Stamp stamp, List<Row> rows) {}
     private Snapshot cache;
+
+    // The worker writes via MySQL, outside this JVM. Check a covering index and the small
+    // withdrawal list before reusing extracted text, including for a second service instance.
+    private Stamp stamp() {
+        String editions = db.queryForObject("""
+                SELECT CONCAT_WS('/',COUNT(*),COALESCE(SUM(id),0),COALESCE(SUM(UNIX_TIMESTAMP(changed_at)),0))
+                FROM case_government WHERE status=1
+                """, String.class);
+        var retired = db.queryForList("""
+                SELECT source_url FROM library_sync_item WHERE state='retired' ORDER BY source_url
+                """, String.class);
+        return new Stamp(editions, retired);
+    }
+
     private synchronized Snapshot snapshot() {
-        if (cache != null && System.currentTimeMillis()-cache.at < 300000) return cache;
+        Stamp current = stamp();
+        if (cache != null && System.currentTimeMillis() - cache.at < 300_000 && cache.stamp.equals(current))
+            return cache;
         var rows = new ArrayList<Row>();
         db.execute((ConnectionCallback<Void>) conn -> {
             try (var s = conn.createStatement(ResultSet.TYPE_FORWARD_ONLY,ResultSet.CONCUR_READ_ONLY)) {
@@ -80,11 +97,13 @@ public class CaseAnalytics {
             }
             return null;
         });
-        return cache = new Snapshot(System.currentTimeMillis(),rows);
+        return cache = new Snapshot(System.currentTimeMillis(), current, rows);
     }
     private static boolean matches(String choice,String value) {
         return choice==null || choice.isBlank() || value.equals(choice);
     }
+    @org.springframework.transaction.annotation.Transactional(readOnly = true,
+            isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Map<String,Object> query(String region,String court,String year,String cause,String label,int page) {
         var data=snapshot();
         var regions=new TreeMap<String,Integer>();

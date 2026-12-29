@@ -85,8 +85,8 @@ const opened = ref(null),
 const options = computed(() =>
   Object.entries(audiences).filter(([v]) => {
     const t = props.task,
-      handler = t.handlerId !== t.ownerId,
-      reviewer = t.reviewerId && t.reviewerId !== t.ownerId
+      handler = t.handlerId !== t.ownerId && !t.handlerSealed,
+      reviewer = t.reviewerId && t.reviewerId !== t.ownerId && !t.reviewerSealed
     return (
       v === 'OWNER' ||
       (v === 'HANDLER' && handler) ||
@@ -104,6 +104,9 @@ function hide() {
   loading.value = false
 }
 watch([() => props.task.revision, () => props.active], hide)
+watch(options, (available) => {
+  if (!available.some(([key]) => key === audience.value)) audience.value = 'OWNER'
+})
 onUnmounted(hide)
 async function read(m) {
   hide()

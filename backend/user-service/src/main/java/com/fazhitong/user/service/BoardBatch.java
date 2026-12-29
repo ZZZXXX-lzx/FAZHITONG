@@ -26,16 +26,19 @@ public class BoardBatch {
     public record Request(String requestId, Long caseId, String caseName, List<Line> items) {}
     public record Receipt(long caseId, List<Long> taskIds, boolean replayed) {}
 
-    static void validate(Request batch) {
-        String key = batch.requestId;
+    static void validateKey(String key) {
         if (key == null || !key.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"))
             throw new BusinessException(400, "请重新生成批次编号");
+    }
+
+    static void validate(Request batch) {
+        validateKey(batch.requestId);
         if (batch.items == null || batch.items.isEmpty() || batch.items.size() > 30 || batch.items.stream().anyMatch(Objects::isNull))
             throw new BusinessException(400, "每批请提交 1 至 30 项任务");
         if (batch.caseId == null) field(batch.caseName, 120);
     }
 
-    private String fingerprint(Request batch) {
+    static String fingerprint(ObjectMapper json, Object batch) {
         try {
             var digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(json.writeValueAsBytes(batch)));
@@ -47,7 +50,7 @@ public class BoardBatch {
     @Transactional
     public Receipt assign(long owner, Request batch) {
         validate(batch);
-        var fingerprint = fingerprint(batch);
+        var fingerprint = fingerprint(json, batch);
         // A matching concurrent POST waits for the first commit. A rollback frees the key for retry.
         db.update("""
                 INSERT INTO studio_batch(owner_id,request_id,fingerprint) VALUES(?,?,?)
