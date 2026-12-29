@@ -30,10 +30,16 @@
       <input type="date" required v-model="due" aria-label="期限" /><button>加入清单</button>
     </form>
     <article v-for="(r, i) in s.tasks" :key="i" class="row">
-      <label><input type="checkbox" v-model="r.done" /> {{ r.task }} · {{ r.owner }} · {{ r.due || '未定期限' }}</label>
-      <details v-if="r.reviewKey"><summary>生成时依据</summary>{{r.reviewBasis}}</details>
-      <mark v-if="!r.done && new Date(r.due + 'T23:59:59') < new Date()">已逾期</mark>
-      <button @click="s.tasks.splice(i, 1)">移除</button>
+      <label
+        ><input type="checkbox" :checked="r.done" @change="toggleDone(r, $event.target.checked)" />
+        {{ status(r) }} · {{ r.task }} · {{ r.owner }} · {{ r.due || '未定期限' }}</label
+      >
+      <details v-if="r.reviewKey">
+        <summary>生成时依据</summary>
+        {{ r.reviewBasis }}
+      </details>
+      <mark v-if="deadline(r, day)">{{ deadline(r, day) }}</mark>
+      <button @click="removeTask(i)">移除</button>
     </article>
     <p>本清单随加密档案交接，不会自动通知其他账号。</p>
     <textarea
@@ -67,10 +73,15 @@
 </template>
 <script setup>
 import { ref, computed, onUnmounted } from 'vue'
+import { toggleDone, status, deadline } from './progress'
 import { fees, conflicts } from './core'
 import { consultationApi } from '@/api'
 import { useUserStore } from '@/store/user'
-const { s } = defineProps({ s: Object })
+const { s, day } = defineProps({ s: Object, day: String })
+function removeTask(i) {
+  if (!s.tasks[i].records?.length || confirm('移除任务会同时删除本页处理记录，确认移除？'))
+    s.tasks.splice(i, 1)
+}
 const user = useUserStore(),
   busy = ref(false),
   message = ref('')

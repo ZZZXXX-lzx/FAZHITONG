@@ -6,6 +6,11 @@
     </p>
     <p v-if="!s.files.length">请先在卷宗中添加材料。</p>
     <template v-else>
+      <div class="row">
+        <button @click="download" :disabled="busy">导出本组 PNG</button
+        ><small>本组全部连线，含材料名称。分享前请核对敏感信息。</small>
+      </div>
+      <p role="status">{{ notice }}</p>
       <div class="map" :style="{ height: h + 'px' }">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
           <path
@@ -75,6 +80,22 @@ import { computed, ref, watch } from 'vue'
 import { relation, setRelation } from './workflow'
 const { a, s } = defineProps({ a: Object, s: Object })
 defineEmits(['inspect'])
+const notice = ref(''),
+  busy = ref(false)
+async function download() {
+  busy.value = true
+  notice.value = ''
+  try {
+    const [{ graphImage }, { save }] = await Promise.all([import('./graphImage'), import('./files')])
+    const offset = start.value
+    const image = await graphImage(a, offset)
+    save(image, '证据关系图谱-第' + (1 + offset / 6) + '组.png')
+  } catch {
+    notice.value = '图片导出失败，请稍后重试。'
+  } finally {
+    busy.value = false
+  }
+}
 const start = ref(0),
   selected = ref('')
 watch(

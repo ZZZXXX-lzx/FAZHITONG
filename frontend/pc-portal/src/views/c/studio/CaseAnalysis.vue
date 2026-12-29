@@ -95,11 +95,17 @@
         </div>
         <p role="status">{{ taskNotice }}</p>
         <details v-if="reviews.length" open>
-          <summary>
-            补查清单 · 已完成 {{ reviews.filter((r) => r.done).length }} / {{ reviews.length }}
-          </summary>
+          <summary>补查清单 · 已完成 {{ reviews.filter(finished).length }} / {{ reviews.length }}</summary>
+          <p>勾选提交复核，前往“进度与结案”填写复核意见。取消勾选会重新办理。</p>
           <article v-for="(task, i) in reviews" :key="i">
-            <label><input type="checkbox" v-model="task.done" /> {{ task.task }}</label>
+            <label
+              ><input
+                type="checkbox"
+                :checked="task.done"
+                @change="toggleDone(task, $event.target.checked)"
+              />
+              {{ task.task }} · {{ status(task) }}</label
+            >
             <p>{{ task.owner }} · {{ task.due || '未定期限' }} · 生成时依据 {{ task.reviewBasis }}</p>
           </article>
         </details>
@@ -169,6 +175,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { scenes, redact } from './core'
+import { toggleDone, status, finished } from './progress'
 import EvidenceMap from './EvidenceMap.vue'
 import ReportHistory from './ReportHistory.vue'
 import { questionDone, markQuestion, generateTasks } from './workflow'

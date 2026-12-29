@@ -1,4 +1,5 @@
 import { directory, timeline, fees, clauses, title, scenes, classify, checklist } from './core'
+import { taskLines } from './progress.js'
 import { analysisText } from './analysis.js'
 export function report(s, sections) {
   const rows = [
@@ -54,7 +55,7 @@ export function report(s, sections) {
     rows.push(
       '◆ 交接事项',
       s.handover,
-      ...s.tasks.map((t) => [t.task, t.owner, t.due, t.done ? '完成' : '待办'].join('　')),
+      ...s.tasks.flatMap(taskLines),
       '◆ 工时清单',
       ...s.hours.map((r) =>
         [

@@ -33,8 +33,12 @@
             </option>
           </select></label
         >
+        <button class="primary" :disabled="!parts || !changes.length || busy" @click="download">
+          导出差异 Word
+        </button>
         <button @click="remove">删除基准版本</button>
       </div>
+      <p>差异文件仅列出变动行，遮盖常见号码和邮箱，未加密。</p>
       <details>
         <summary>查看基准全文</summary>
         <pre>{{ versions[left]?.body }}</pre>
@@ -60,6 +64,8 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { diffLines } from 'diff'
+import { redact } from './core'
+import { differenceText } from './progress'
 import { analysisText } from './analysis'
 const { s, a, ready } = defineProps({ s: Object, a: Object, ready: Boolean })
 const left = ref(0),
@@ -76,6 +82,22 @@ const parts = computed(() =>
 const changes = computed(() => (parts.value || []).filter((x) => x.added || x.removed))
 const amount = (added) =>
   changes.value.filter((x) => (added ? x.added : x.removed)).reduce((n, x) => n + x.count, 0)
+const busy = ref(false)
+async function download() {
+  busy.value = true
+  try {
+    const labelOf = (i) =>
+      i < 0 ? '当前工作稿' : i + 1 + ' · ' + versions.value[i].name + ' · ' + versions.value[i].at
+    const body = differenceText(labelOf(left.value), labelOf(right.value), parts.value)
+    const { word } = await import('./files')
+    await word(redact('办案报告版本差异\n' + body), '办案报告版本差异')
+    notice.value = '已生成差异文件，请复核后使用。'
+  } catch {
+    notice.value = '导出失败，请重试。'
+  } finally {
+    busy.value = false
+  }
+}
 function capture() {
   const text = body.value
   if (new TextEncoder().encode(JSON.stringify([...versions.value, text])).length > 10000000) {

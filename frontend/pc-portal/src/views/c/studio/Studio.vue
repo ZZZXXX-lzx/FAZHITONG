@@ -11,15 +11,21 @@
           v-for="[n, t] in [
             [s.selected.length, '类案'],
             [s.files.length, '证据'],
-            [s.tasks.filter((x) => !x.done).length, '待办'],
+            [s.tasks.filter((x) => !finished(x)).length, '待办'],
           ]"
           :key="t"
         >
-          <b>{{ n }}</b
-          >{{ t }}
+          <b>{{ n }}</b>{{ t }}
         </div>
       </div>
     </header>
+    <div v-if="urgent.length" class="row">
+      <mark
+        >逾期 {{ urgent.filter((t) => deadline(t, day) === '已逾期').length }} · 今日到期
+        {{ urgent.filter((t) => deadline(t, day) === '今日到期').length }} · 三天内
+        {{ urgent.filter((t) => deadline(t, day) === '三天内到期').length }}</mark
+      ><button @click="open('progress')">查看期限提醒</button>
+    </div>
     <nav aria-label="专业工具">
       <button v-for="(name, key) in tabs" :key="key" :aria-pressed="tab === key" @click="open(key)">
         {{ name }}{{ key === 'laws' && updates ? ' · ' + updates : '' }}
@@ -45,9 +51,10 @@
     <div v-show="tab === 'files'">
       <Materials :s="s" @report="output('证据目录')" @deal="open('contract')" />
     </div>
+    <ProgressBoard v-if="tab === 'progress'" :s="s" :day="day" @open="open" />
     <CaseAnalysis v-if="tab === 'analysis'" :s="s" @files="open('files')" @report="output('办案分析')" />
     <div v-show="tab === 'assist'"><Assistant :s="s" /></div>
-    <div v-show="tab === 'work'"><Practice :s="s" /></div>
+    <div v-show="tab === 'work'"><Practice :day="day" :s="s" /></div>
     <div v-show="tab === 'contract'"><Contract :s="s" /></div>
     <div v-show="tab === 'team'"><Collaboration :s="s" /></div>
     <div v-if="tab === 'export'">
@@ -102,7 +109,9 @@ import { redact } from './core'
 import Collaboration from './Collaboration.vue'
 import Research from './Research.vue'
 import Materials from './Materials.vue'
-import {validWorkflow} from './workflow'
+import { validWorkflow } from './workflow'
+import ProgressBoard from './ProgressBoard.vue'
+import { dayKey, finished, reminders, deadline, validProgress } from './progress'
 import CaseAnalysis from './CaseAnalysis.vue'
 import Assistant from './Assistant.vue'
 import Practice from './Practice.vue'
@@ -132,11 +141,23 @@ const generation = ref(0),
   updates = ref(0),
   notice = ref(''),
   dirty = ref(false)
+const day = ref(dayKey())
+const urgent = computed(() => reminders(s.value.tasks, day.value))
+const refreshDay = () => {
+  day.value = dayKey()
+}
+const timer = setInterval(refreshDay, 30000)
+onMounted(() => window.addEventListener('focus', refreshDay))
+onUnmounted(() => {
+  clearInterval(timer)
+  window.removeEventListener('focus', refreshDay)
+})
 const tabs = {
   study: '类案研究',
   laws: '法规追踪',
   files: '卷宗证据',
   analysis: '办案分析',
+  progress: '进度与结案',
   assist: '庭审与维权',
   work: '工时与交接',
   contract: '合同审阅',
@@ -244,8 +265,14 @@ async function restore(e) {
     }
     if (
       !validWorkflow(r) ||
+      !validProgress(r) ||
       (r.analysisNotes != null && typeof r.analysisNotes !== 'string') ||
-      !r.files.every((f) => (f.response == null || typeof f.response === 'string') && typeof f.text === 'string' && typeof f.name === 'string') ||
+      !r.files.every(
+        (f) =>
+          (f.response == null || typeof f.response === 'string') &&
+          typeof f.text === 'string' &&
+          typeof f.name === 'string',
+      ) ||
       !r.contracts.every((c) => typeof c.text === 'string')
     )
       throw Error('无效材料')

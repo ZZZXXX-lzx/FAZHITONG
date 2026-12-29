@@ -1,3 +1,4 @@
+import { taskLines } from './progress.js'
 import { relation, discrepancies, questionDone } from './workflow.js'
 import { classify, scenes, directory, timeline } from './core.js'
 
@@ -206,9 +207,7 @@ export function analysisText(s, a = analyze(s)) {
     '◆ 风险与补查依据',
     ...a.risks.map((r) => r.name + '　' + r.basis + '　' + r.action),
     '◆ 补查任务（生成时依据）',
-    ...(s.tasks || [])
-      .filter((t) => t.reviewKey)
-      .map((t) => [t.done ? '完成' : '待办', t.task, t.owner, t.due || '未定期限', t.reviewBasis].join('　')),
+    ...(s.tasks || []).filter((t) => t.reviewKey).flatMap(taskLines),
     '◆ 庭审提纲',
     ...a.outline.map((line, i) => i + 1 + '．' + (questionDone(s, line) ? '已完成　' : '待核实　') + line),
     '◆ 逐件质证工作稿',
