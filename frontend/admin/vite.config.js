@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { previewAssets } from '../shared/preview-assets.mjs'
 import path from 'node:path'
 import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
@@ -12,6 +13,7 @@ export default defineConfig(({ mode, command }) => {
   const server = { host: '127.0.0.1', port: Number(env.ADMIN_PORT || 3001), strictPort: true, proxy }
   return {
     plugins: [
+      previewAssets,
       vue(),
       Components({ dts: false, resolvers: [ElementPlusResolver({ importStyle: command === 'serve' ? false : 'css' })] }),
     ],

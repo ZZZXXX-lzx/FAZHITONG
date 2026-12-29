@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { installPageLoading } from '../shared/navigation.js'
 import { localPath, afterLogin } from '../shared/redirect.js'
 import { publishWeb } from '../shared/build-web.mjs'
+import { previewAssets } from '../shared/preview-assets.mjs'
 import { knowledgeSearchState } from '../pc-portal/src/utils/searchQuery.js'
 
 function navigation(load) {
@@ -148,4 +149,45 @@ test('空目录可以首次发布，缺入口、缺资源和损坏的发布历�
     assert.equal(asset('a'), true)
     assert.equal(asset('c'), false)
   }
+})
+
+function previewRequest(method, originalUrl) {
+  let middleware
+  const install = previewAssets.configurePreviewServer({ middlewares: {
+    use(fn) { middleware = fn },
+  } })
+  // Only install after Vite's static middleware has served existing files.
+  assert.equal(middleware, undefined)
+  install()
+  const headers = {}
+  const res = {
+    setHeader(key, value) { headers[key] = value },
+    end() { this.ended = true },
+  }
+  let passed = false
+  middleware({ method, originalUrl, url: '/index.html' }, res, () => { passed = true })
+  return { passed, status: res.statusCode, ended: res.ended, cache: headers['Cache-Control'] }
+}
+
+test('预览服务对缺失的脚本、样式和离线资源返回不可缓存的 404', () => {
+  for (const url of [
+    '/assets/Research-old.js?v=2', '/assets/Law.css', '/%61ssets/Feedback.js',
+    '/sw.js', '/workbox-12345678.js', '/ocr/missing.gz', '/manifest.webmanifest',
+  ]) {
+    for (const method of ['GET', 'HEAD']) {
+      assert.deepEqual(previewRequest(method, url), {
+        passed: false, status: 404, ended: true, cache: 'no-store',
+      })
+    }
+  }
+})
+
+test('预览服务不干扰页面直达、带资源名称的查询、接口和非读取请求', () => {
+  for (const url of [
+    '/', '/index.html', '/research?q=/assets/1.css', '/enterprise',
+    '/feedback?note=1.js', '/system/feedback', '/api/asset/file.js', '/%E0',
+  ]) {
+    assert.equal(previewRequest('GET', url).passed, true)
+  }
+  assert.equal(previewRequest('POST', '/assets/1.js').passed, true)
 })
