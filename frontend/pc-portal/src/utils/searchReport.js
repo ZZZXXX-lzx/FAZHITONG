@@ -56,17 +56,7 @@ export function reportContent(items, date, notes) {
   ]
   if (notes.trim()) lines.push('研究说明：', notes.trim())
   items.forEach((entry, i) => {
-    const flags = reviewFlags(entry, items, date)
-    lines.push('', '材料 ' + (i + 1) + '：')
-    if (flags.length) lines.push('待核对　' + flags.join('、'))
-    if (entry.law) {
-      if (entry.check?.date === date && entry.check.detail) lines.push('版本核验　' + entry.check.detail)
-      lines.push(articleExcerpt(entry.law, entry.articles))
-    }
-    else {
-      lines.push(entry.title, entry.info, '来源：' + (entry.source || '未附来源'))
-      for (const part of entry.parts) if (part.included) lines.push(part.label + '：', part.text)
-    }
+    lines.push('', '材料 ' + (i + 1) + '：', materialContent(entry, items, date))
   })
   return lines.join('\n')
 }
@@ -96,4 +86,19 @@ export function checkEdition(entry, rows, date) {
     ...current.flags, ...notes,
   ].filter(Boolean).join('。')
   return { date, warning: warning || current.flags.join('、'), detail }
+}
+
+export function materialContent(entry, items, date) {
+  const lines = []
+  const flags = reviewFlags(entry, items, date)
+  if (flags.length) lines.push('待核对　' + flags.join('、'))
+  if (entry.law) {
+    if (entry.check?.date === date && entry.check.detail) lines.push('版本核验　' + entry.check.detail)
+    lines.push(articleExcerpt(entry.law, entry.articles))
+  }
+  else {
+    lines.push(entry.title, entry.info, '来源：' + (entry.source || '未附来源'))
+    for (const part of entry.parts) if (part.included) lines.push(part.label + '：', part.text)
+  }
+  return lines.join('\n')
 }

@@ -16,7 +16,7 @@
       <details v-for="[title, rows] in filtered" :key="title">
         <summary>{{ title }} · {{ rows.length }} 个版本</summary>
         <div v-for="row in rows" :key="row.id" class="version">
-          <div>{{ row.savedAt.slice(0, 19) }} · <span>{{ row.materials }} 份材料</span></div>
+          <div>#{{ row.id }} · {{ row.savedAt.slice(0, 19) }} · <span>{{ row.materials }} 份材料</span></div>
           <div class="actions">
             <button :disabled="busy" @click="preview(row)">预览版本</button>
             <button :disabled="busy" class="remove" @click="remove(row)">删除此版</button>

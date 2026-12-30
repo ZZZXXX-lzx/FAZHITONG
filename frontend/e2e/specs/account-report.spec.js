@@ -142,8 +142,25 @@ test('报告按标题归档，跨账号不可读写，载入旧版保留自动�
   await expect(notes(page)).toHaveValue('独立草稿')
   const response = page.waitForResponse(r => r.url().endsWith('/report/versions'))
   await archive.getByRole('button', { name: /我的报告/ }).click()
-  const id = (await (await response).json()).data[0].id
+  const versions = (await (await response).json()).data
+  const id = versions[0].id
   await expect(archive).toContainText('2 份报告')
+  const panel = page.locator('.review-panel')
+  await panel.locator('summary').click()
+  await panel.getByLabel('原稿版本').selectOption(String(versions[2].id))
+  await panel.getByLabel('目标报告版本').selectOption(String(versions[1].id))
+  await button(panel, '生成差异清单').click()
+  await expect(panel.locator('pre')).toContainText('原始意见')
+  await expect(panel.locator('pre')).toContainText('修改意见')
+  await panel.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('compare.png') })
+  const download = page.waitForEvent('download')
+  await button(panel, '导出差异 Word').click()
+  expect((await download).suggestedFilename()).toMatch(/docx$/)
+  await panel.getByLabel('目标报告版本').selectOption('current')
+  await button(panel, '生成差异清单').click()
+  await expect(panel.locator('pre')).toContainText('独立草稿')
+  await panel.locator('summary').click()
   const other = await browser.newPage()
   try {
     await signup(other)

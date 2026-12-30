@@ -36,6 +36,7 @@
     <details v-if="owner && !isClosed(task)" ref="editor">
       <summary>添加材料文字</summary>
       <form @submit.prevent="share">
+        <ReportReview v-if="active" :key="task.id" team @insert="insertReport" />
         <label v-if="s.files.length"
           >从本地卷宗摘录
           <select v-model="selected" @change="copy">
@@ -68,6 +69,7 @@
 </template>
 <script setup>
 import { computed, ref, watch, onUnmounted } from 'vue'
+import ReportReview from '@/components/ReportReview.vue'
 import request from '@/api/request'
 import { audiences, isClosed } from './board'
 import { redact } from './core'
@@ -127,6 +129,15 @@ async function read(m) {
   } finally {
     if (seq === serial) loading.value = false
   }
+}
+function insertReport(title, bodyText) {
+  if (props.busy || !props.active || !props.owner || isClosed(props.task)) return
+  if ((name.value || text.value) && !confirm('替换尚未保存的材料名称和文字？')) return
+  selected.value = ''
+  audience.value = 'OWNER'
+  name.value = redact(title)
+  text.value = redact(bodyText)
+  error.value = text.value.length > 50000 ? '超过 50000 字，请删减后再保存' : ''
 }
 function copy() {
   const f = props.s.files[selected.value]
