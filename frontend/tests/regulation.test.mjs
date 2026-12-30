@@ -80,6 +80,7 @@ async function page(getDetail, search = async () => ({ total: 0 }), query = {}) 
     '@/utils/searchQuery': searchQuery,
     '../research/TextFinder.vue': { default: {} },
     '@/components/LibraryFreshness.vue': { default: {} },
+    './ArticleExcerpt.vue': { default: {} },
     './EditionCompare.vue': { default: {} },
     '@/components/SavedSearches.vue': { default: {} },
     '@/views/c/research/ResearchEditor.vue': { default: {} },
@@ -342,4 +343,34 @@ test('article groups retain inserted articles and deduplicate in document order'
   assert.deepEqual(regulation.articleSelection([...rows, rows[0]], '9-11'), [])
   assert.equal(regulation.articleSelection(rows, '合同、协议'), null)
   assert.equal(regulation.articleSelection(rows, '第十条之一'), null)
+})
+
+test('条号缺失或有多个同号条文时不误摘正文引用，可显式用正文检索', async () => {
+  const articles = [
+    { id: 1, articleNo: '第一条', content: '引用第十条以及2000年' },
+    { id: 2, articleNo: '第二条', content: '甲' },
+    { id: 3, articleNo: '第二条', content: '乙' },
+  ]
+  const p = await page(async () => ({ id: 100, articles }))
+  await p.openDetail({ id: 100 })
+  for (const value of ['第十条', '第二条', '2000', '正文：']) {
+    p.articleKeyword.value = value
+    assert.equal(p.filteredArticles.value.length, 0)
+  }
+  for (const value of ['正文：第十条', '正文: 2000']) {
+    p.articleKeyword.value = value
+    assert.equal(p.filteredArticles.value[0].id, 1)
+  }
+})
+
+test('摘录保留历史版本、来源和附加条号，拒绝空正文及不可信链接', () => {
+  const law = { title: '示例法', status: '收录版本', editionLabel: '历史版本', sourceUrl: 'https://example.org/a' }
+  const rows = [{ articleNo: '第七条', content: '甲' }, { articleNo: '第七条之一', content: '第七条之一　乙' }]
+  const text = regulation.articleExcerpt(law, rows)
+  assert.match(text, /版本：历史版本/)
+  assert.match(text, /来源：https:\/\/example.org\/a/)
+  assert.ok(text.endsWith('第七条　甲\n\n第七条之一　乙'))
+  assert.throws(() => regulation.articleExcerpt(law, [{ content: ' ' }]), /缺少正文/)
+  const unsafe = regulation.articleExcerpt({ ...law, sourceUrl: 'javascript:alert(1)' }, rows)
+  assert.ok(!unsafe.includes('javascript:'))
 })

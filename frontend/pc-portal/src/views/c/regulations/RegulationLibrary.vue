@@ -127,11 +127,13 @@
 
         <div v-if="allArticles.length || detailLoading" class="article-toolbar">
           <span class="toolbar-title">条文目录 <small v-if="!detailLoading">{{ filteredArticles.length }} 条</small></span>
-          <el-input v-model="articleKeyword" placeholder="正文或条号，如 577-580、585" aria-label="在本法规内搜索条文" clearable size="small" />
+          <el-input v-model="articleKeyword" placeholder="条号、577-580、585 或正文" aria-label="在本法规内搜索条文" clearable size="small" />
         </div>
 
+        <ArticleExcerpt v-if="allArticles.length" v-model="excerptIds" :law="detail"
+          :articles="allArticles" :matches="filteredArticles" />
         <div v-if="detailLoading" class="article-tip">条文加载中…</div>
-        <div v-else-if="!detailError && filteredArticles.length === 0 && (allArticles.length || !detail.content)" class="article-tip">{{ allArticles.length ? '未找到匹配条文，请检查关键词、条号和区间顺序' : '暂未录入全文条文' }}</div>
+        <div v-else-if="!detailError && filteredArticles.length === 0 && (allArticles.length || !detail.content)" class="article-tip">{{ allArticles.length ? '未找到匹配条文，请检查关键词、条号和区间顺序。查找正文中的引用可输入“正文：第十条”' : '暂未录入全文条文' }}</div>
         <div v-else class="article-jump">
           <button
             v-for="(a, i) in filteredArticles"
@@ -145,7 +147,9 @@
         <div class="article-list">
           <div v-for="a in filteredArticles" :id="'art-' + a.id" :key="a.id" :class="highlightClass(a)">
             <div class="article-no">
-              {{ a.articleNo }}
+              <label v-if="a.id" class="excerpt-choice"><input type="checkbox" v-model="excerptIds" :value="a.id"
+                :aria-label="'选取' + a.articleNo" />{{ a.articleNo }}</label>
+              <span v-else>{{ a.articleNo }}</span>
               <button v-if="a.articleNo" type="button" class="article-save citation-link" :aria-label="'查找引用' + a.articleNo + '的案例'"
                 @click="findCases(a)">查看引用案例 ↗</button>
               <button v-if="a.id" type="button" class="article-save" :aria-label="'保存条文 ' + a.articleNo"
@@ -167,13 +171,14 @@
 </template>
 
 <script setup>
+import ArticleExcerpt from './ArticleExcerpt.vue'
 import TextFinder from '../research/TextFinder.vue'
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { regulationApi } from '@/api'
 import { highlight } from '@/utils/highlight'
 import { useMobile } from '@/utils/device'
-import { regulationStatus, regulationSource, findReferencedArticle, articleSelection } from '@/utils/regulation'
+import { regulationStatus, regulationSource, findReferencedArticle, articleSelection, articleKey } from '@/utils/regulation'
 import { readSearchState, searchQuery, caseSearchReturnPath } from '@/utils/searchQuery'
 import LibraryFreshness from '@/components/LibraryFreshness.vue'
 import EditionCompare from './EditionCompare.vue'
@@ -338,8 +343,10 @@ function snippetMark(content) {
   return highlight(t.slice(0, 60)) + (t.length > 60 ? '…' : '')
 }
 
+const bodyQuery = computed(() => articleKeyword.value.trim().match(/^正文[:：](.*)$/)?.[1].trim())
 function highlightText(content) {
-  return highlight(content, articleKeyword.value.trim() ? [articleKeyword.value.trim()] : activeTerms.value)
+  const term = bodyQuery.value ?? articleKeyword.value.trim()
+  return highlight(content, term ? [term] : activeTerms.value)
 }
 
 // ---------- 详情 ----------
@@ -350,6 +357,7 @@ function edition(law) {
   return regulationStatus(law.status)
 }
 const detailSource = computed(() => regulationSource(detail.value?.sourceUrl))
+const excerptIds = ref(new Set())
 const allArticles = ref([])
 const articleKeyword = ref('')
 const highlightedId = ref(null)
@@ -360,16 +368,22 @@ let detailVersion = 0
 const filteredArticles = computed(() => {
   const k = articleKeyword.value.trim()
   if (!k) return allArticles.value
+  if (bodyQuery.value !== undefined) {
+    return bodyQuery.value ? allArticles.value.filter(a => a.content?.includes(bodyQuery.value)) : []
+  }
   const selection = articleSelection(allArticles.value, k)
   if (selection) return selection
   const exact = findReferencedArticle(allArticles.value, k)
   if (exact) return [exact]
+  // A missing or ambiguous reference must never select provisions that merely cite it.
+  if (articleKey(k) && /条|^第|^[0-9０-９]+$/.test(k)) return []
   return allArticles.value.filter(a => (a.articleNo || '').includes(k) || (a.content || '').includes(k))
 })
 
 async function openDetail(law, articleNo = '') {
   const version = ++detailVersion
   detail.value = law
+  excerptIds.value = new Set()
   allArticles.value = []
   articleKeyword.value = ''
   highlightedId.value = null
@@ -410,6 +424,7 @@ async function openDetail(law, articleNo = '') {
 }
 
 function closeDetail() {
+  excerptIds.value = new Set()
   detailVersion++
   detailLoading.value = false
 }
@@ -604,6 +619,8 @@ onMounted(() => {
 .article-item.highlight .article-body { color: #4a3a10; }
 .article-no .article-save { display: block; margin-top: 6px; font-size: 12px; color: var(--green); font-weight: 400; }
 .article-save:hover { text-decoration: underline; }
+.excerpt-choice { display:inline-flex; align-items:center; gap:4px; cursor:pointer; }
+.excerpt-choice input { margin:0; accent-color:var(--green); flex:none; }
 .article-no { flex: none; font-weight: 700; color: var(--green); width: 142px; }
 .article-body { overflow-wrap: anywhere; min-width: 0; line-height: 1.8; color: #333; white-space: pre-wrap; }
 
@@ -624,7 +641,7 @@ onMounted(() => {
   .cat-tab { padding: 7px 9px; font-size: 13px; }
   .cat-tab span { margin-left: 1px; }
   .article-item { display: block; padding: 12px 6px; }
-  .article-no { display: flex; align-items: center; justify-content: space-between; width: auto; margin-bottom: 6px; }
+  .article-no { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; width: auto; margin-bottom: 6px; }
   .article-no .article-save { margin: 0; padding: 4px; }
   .article-jump { max-height: 78px; }
   .detail-meta { gap: 6px 10px; font-size: 12px; }

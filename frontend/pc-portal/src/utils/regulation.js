@@ -93,3 +93,23 @@ export function articleSelection(rows, input) {
   }
   return rows.filter((_, i) => selected.has(i))
 }
+
+// Export only the displayed edition's records, in the order of the original text.
+export function articleExcerpt(law, articles) {
+  const source = regulationSource(law.sourceUrl)
+  const metadata = [
+    '《' + law.title + '》条文摘录（' + articles.length + ' 条）',
+    '发布机关：' + (law.issuingAuthority || '未标注'),
+    '发布日期：' + (law.publishDate || '未标注'),
+    (law.lawType === '国际条约' ? '国际生效日期：' : '施行日期：') + (law.effectiveDate || '未标注'),
+    '版本：' + (law.editionLabel || law.status || '未标注'),
+    '来源：' + (source?.href || '未附原文链接'),
+    '请结合适用时间核对官方原文和效力状态。',
+  ]
+  const paragraphs = articles.map(({ articleNo, content }) => {
+    const body = (content || '').trim()
+    if (!body) throw new Error('条文缺少正文，请先核对原文')
+    return articleNo && !body.startsWith(articleNo) ? articleNo + '　' + body : body
+  })
+  return [metadata.join('\n'), ...paragraphs].join('\n\n')
+}
