@@ -6,7 +6,18 @@
     <el-button class="report-entry" size="small" @click="visible = true">检索报告（{{ draft.items.length }}）</el-button>
     <el-dialog v-model="visible" title="检索报告" append-to-body width="min(740px, 94vw)" top="5vh" destroy-on-close>
       <div class="report" tabindex="0" aria-label="报告材料与设置">
-        <p>材料仅保留在本标签页。刷新、关闭或切换账号前请先导出。</p>
+        <p v-if="!user.token">材料仅保留在本标签页。刷新、关闭或切换账号前请先导出。</p>
+        <section v-else class="cloud">
+          <strong>个人账号草稿 · {{ draft.paused ? '已暂停' : draft.revision ? '自动保存已开启' : '本页编辑' }}</strong>
+          <p>{{ draft.paused ? '恢复会提交本页修改，并核对账号草稿是否有更新。' : draft.revision ? '修改后约 1 秒保存。换设备请先读取，清空本页会断开同步。' : '每个账号一份。保存后会上传报告和选中材料，最多 200 份、1 MB。' }}</p>
+          <div class="tools">
+            <button :disabled="draft.syncing || checking || !hasContent" @click="draft.sync('save')">{{ draft.paused ? '保存并恢复同步' : draft.revision ? '立即保存' : '保存并开启自动保存' }}</button>
+            <button :disabled="draft.syncing || checking" @click="restore">读取账号草稿</button>
+            <button v-if="draft.revision && !draft.paused" :disabled="draft.syncing" @click="draft.pause()">暂停同步</button>
+            <button v-if="draft.revision" :disabled="draft.syncing" @click="removeCloud">删除账号草稿</button>
+          </div>
+          <p role="status" :class="{ warning: draft.dirty }">{{ draft.syncing ? '同步中…' : draft.message }}</p>
+        </section>
         <div class="tools">
           <router-link to="/regulations" @click="visible = false">去选法条 →</router-link>
           <router-link to="/cases" @click="visible = false">去选案例 →</router-link>
@@ -53,7 +64,7 @@
       <template #footer>
         <div class="tools">
           <el-popconfirm title="清空材料和研究说明？" confirm-button-text="清空" cancel-button-text="取消" @confirm="draft.clear()">
-            <template #reference><el-button>清空报告</el-button></template>
+            <template #reference><el-button :disabled="draft.syncing">清空报告</el-button></template>
           </el-popconfirm>
           <el-button type="primary" :loading="busy" :disabled="checking || !draft.items.length" @click="save">导出 Word</el-button>
         </div>
@@ -65,6 +76,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useUserStore } from '@/store/user'
 import { useSearchReport } from '@/store/searchReport'
 import { regulationApi } from '@/api'
 import { validDay } from '@/utils/lawTimeline'
@@ -74,6 +86,14 @@ import { buildDocx, downloadBlob } from '@/utils/docx'
 
 const props = defineProps({ record: Object, title: String, facts: String, url: String, number: String })
 const draft = useSearchReport()
+const user = useUserStore()
+const hasContent = computed(() => !!(draft.items.length || draft.name || draft.notes || draft.date))
+function restore() {
+  if (!hasContent.value || window.confirm('读取将替换本页报告并开启自动保存。未保存的内容会丢失，继续吗？')) draft.sync('load')
+}
+function removeCloud() {
+  if (window.confirm('删除账号草稿并停止同步？本页内容仍保留。')) draft.sync('delete')
+}
 const visible = ref(false)
 const busy = ref(false)
 const checking = ref(false)
@@ -131,6 +151,7 @@ async function save() {
 </script>
 
 <style scoped>
+.cloud { padding:12px; border-radius:8px; background:#eff8f5; }
 .report-entry { margin:6px; }
 .report { max-height:calc(88dvh - 125px); min-height:110px; overflow:auto; padding-right:4px; display:grid; gap:12px; color:#254841; overflow-wrap:anywhere; }
 .report > * { min-width:0; }

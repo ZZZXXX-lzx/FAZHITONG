@@ -74,7 +74,7 @@
           <h2>研究进度</h2>
           <button :disabled="busy || saving || !loaded" @click="remember">{{ saving ? '正在保存…' : '保存研究进度' }}</button>
         </div>
-        <p>每个基准案可手动保存一份。保留本标签页的样本、筛选、两院对照和勾选。切换账号会清除，使用共享设备请主动删除。报告草稿请单独导出。</p>
+        <p>每个基准案可手动保存一份。保留本标签页的样本、筛选、两院对照和勾选。切换账号会清除，使用共享设备请主动删除。报告可在“检索报告”中另存到个人账号或导出。</p>
         <div v-if="saved" class="bar">
           <span>{{ saved.scope }} · {{ saved.loaded }} / {{ saved.total }} 篇 · {{ new Date(saved.saved).toLocaleString() }}</span>
           <button :disabled="busy || saving" @click="resume">恢复研究进度</button>

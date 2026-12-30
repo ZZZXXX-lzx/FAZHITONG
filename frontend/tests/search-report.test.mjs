@@ -62,3 +62,26 @@ test('报告保留选用的原版本，日期切换后不沿用不匹配的核�
   assert.match(checkEdition(entry, [], '2026-07-01').warning, /信息已变化/)
   assert.match(checkEdition(entry, [{ ...old, sourceState: 'changed' }], '2026-07-01').warning, /无法唯一/)
 })
+
+import { validateReport } from '../pc-portal/src/utils/accountReport.js'
+
+test('账号草稿保留法条顺序、案例勾选和核对日期', () => {
+  const items = mergeArticles([], law, rows, [3, 4])
+  items.push(caseEntry({ id: 2 }, '示例', '事实', '', '123'))
+  items[1].parts[0].included = false
+  const report = { schema: 1, name: '标题', notes: '说明', date: '2026-12-30', items }
+  const saved = JSON.parse(JSON.stringify(report))
+  assert.deepEqual(validateReport(saved), saved)
+  assert.equal(saved.items[1].parts[0].included, false)
+  assert.throws(() => validateReport({ ...saved, items: [...items, items[0]] }))
+  assert.throws(() => validateReport({ ...saved, date: '2026-02-30' }))
+  assert.throws(() => validateReport({ ...saved, schema: 2 }))
+})
+
+test('读取时拒绝破损材料和超出字节限制的草稿', () => {
+  const report = { schema: 1, name: '', notes: '', date: '', items: mergeArticles([], law, rows, [3]) }
+  report.items[0].articles[0].content = '字'.repeat(350000)
+  assert.throws(() => validateReport(report), /1 MB/)
+  report.items[0].articles = null
+  assert.throws(() => validateReport(report), /格式/)
+})
