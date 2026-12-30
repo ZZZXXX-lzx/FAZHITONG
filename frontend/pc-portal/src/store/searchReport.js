@@ -111,8 +111,17 @@ export const useSearchReport = defineStore('searchReport', () => {
       if (generation === session) syncing.value = false
     }
   }
+  function restoreVersion(saved) {
+    if (syncing.value) return
+    clear()
+    items.value = saved.items
+    name.value = saved.name
+    notes.value = saved.notes
+    date.value = saved.date
+    message.value = "已载入历史版本，仅在本页编辑"
+  }
   function addArticles(law, rows, ids) {
     items.value = mergeArticles(items.value, law, rows, ids)
   }
-  return { items, name, notes, date, clear, addArticles, revision, sync, syncing, dirty, message, paused, pause }
+  return { items, name, notes, date, snapshot, restoreVersion, clear, addArticles, revision, sync, syncing, dirty, message, paused, pause }
 })

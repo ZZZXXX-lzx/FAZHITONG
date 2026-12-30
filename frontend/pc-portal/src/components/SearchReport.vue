@@ -18,6 +18,7 @@
           </div>
           <p role="status" :class="{ warning: draft.dirty }">{{ draft.syncing ? '同步中…' : draft.message }}</p>
         </section>
+        <ReportArchive v-if="user.token" :checking="checking" />
         <div class="tools">
           <router-link to="/regulations" @click="visible = false">去选法条 →</router-link>
           <router-link to="/cases" @click="visible = false">去选案例 →</router-link>
@@ -76,6 +77,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import ReportArchive from './ReportArchive.vue'
 import { useUserStore } from '@/store/user'
 import { useSearchReport } from '@/store/searchReport'
 import { regulationApi } from '@/api'

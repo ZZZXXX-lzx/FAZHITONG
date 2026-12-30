@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS research_report_version (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  title VARCHAR(80) NOT NULL,
+  materials INT NOT NULL,
+  payload MEDIUMTEXT NOT NULL,
+  saved_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  INDEX idx_report_owner (user_id,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

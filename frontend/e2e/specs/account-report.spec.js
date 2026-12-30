@@ -111,3 +111,77 @@ test('首次保存期间继续输入，最后一次改动自动补存，刷新�
   await button(page, '删除账号草稿').click()
   await expect(status(page)).toContainText('已删除')
 })
+
+test('报告按标题归档，跨账号不可读写，载入旧版保留自动草稿', async ({ page, browser }, info) => {
+  await signup(page)
+  await page.setViewportSize({ width: 320, height: 760 })
+  await page.goto(url)
+  await page.locator('.hit-item').first().click()
+  await page.getByLabel('选取第七条', { exact: true }).check()
+  await button(page, '加入检索报告').click()
+  await page.keyboard.press('Escape')
+  await page.locator('.report-entry').click()
+  const archive = page.locator('.archive')
+  const title = page.getByPlaceholder('法律检索报告')
+  const save = async (name, text, count) => {
+    await title.fill(name)
+    await notes(page).fill(text)
+    await button(page, '保存为新版本').click()
+    await expect(archive).toContainText('已用 ' + count + '/100')
+  }
+  await button(page, '保存为新版本').click()
+  await expect(archive).toContainText('请先填写报告标题')
+  await save('劳动争议', '原始意见', 1)
+  await save('劳动争议', '修改意见', 2)
+  await save('合同核对', '独立草稿', 3)
+  await button(page, '保存并开启自动保存').click()
+  await expect(status(page)).toHaveText('已保存到账号')
+  await page.reload()
+  await page.locator('.report-entry').click()
+  await button(page, '读取账号草稿').click()
+  await expect(notes(page)).toHaveValue('独立草稿')
+  const response = page.waitForResponse(r => r.url().endsWith('/report/versions'))
+  await archive.getByRole('button', { name: /我的报告/ }).click()
+  const id = (await (await response).json()).data[0].id
+  await expect(archive).toContainText('2 份报告')
+  const other = await browser.newPage()
+  try {
+    await signup(other)
+    const headers = { Authorization: 'Bearer ' + await other.evaluate(() => localStorage.getItem('token')) }
+    for (const method of ['GET', 'DELETE']) {
+      const res = await other.request.fetch('/api/case/research/report/versions/' + id, { method, headers })
+      expect((await res.json()).code).toBe(404)
+    }
+  } finally { await other.close() }
+  await archive.getByRole('searchbox').fill('劳动')
+  await expect(archive.locator('summary')).toHaveCount(1)
+  await archive.locator('summary').click()
+  await button(page, '预览版本').last().click()
+  await expect(archive.locator('pre')).toContainText('原始意见')
+  await archive.scrollIntoViewIfNeeded()
+  expect(await archive.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBeTruthy()
+  await page.screenshot({ path: info.outputPath('versions.png') })
+  accept(page)
+  await button(page, '载入本页并断开同步').click()
+  await expect(notes(page)).toHaveValue('原始意见')
+  await expect(page.locator('.report article')).toContainText('第七条')
+  accept(page)
+  await button(page, '读取账号草稿').click()
+  await expect(notes(page)).toHaveValue('独立草稿')
+  await archive.getByRole('button', { name: /我的报告/ }).click()
+  await expect(archive).toContainText('已用 3/100')
+  await archive.getByRole('searchbox').fill('')
+  for (const name of ['劳动争议', '合同核对']) {
+    const group = archive.locator('details').filter({ hasText: name })
+    await group.locator('summary').click()
+    for (let i = 0; i < (name === '劳动争议' ? 2 : 1); i++) {
+      accept(page)
+      await group.getByRole('button', { name: '删除此版' }).first().click()
+      await expect(archive).toContainText('已删除此版本')
+    }
+  }
+  await expect(archive).toContainText('已用 0/100')
+  accept(page)
+  await button(page, '删除账号草稿').click()
+  await expect(status(page)).toContainText('已删除')
+})
