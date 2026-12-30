@@ -19,12 +19,17 @@
     <article v-for="x in subs" :key="x.title">
       <strong>{{ x.title }}</strong>　{{ x.error || x.time }}
       <mark v-if="x.changed">收录信息有变动</mark>
+      <ul v-if="x.changed && x.changes?.length">
+        <li v-for="change in x.changes" :key="change">{{ change }}</li>
+      </ul>
+      <p v-if="x.changed">仅提示库内记录变化，未检出不代表废止。请核对原文及生效范围。</p>
       <div class="row">
         <button @click="timeline.search(x.title)">查看</button>
         <button
           v-if="x.changed"
           @click="
             x.changed = false;
+            x.changes = [];
             store();
           "
         >
@@ -44,6 +49,7 @@
 </template>
 <script setup>
 import { ref, onMounted, onUnmounted, watch } from 'vue';
+import { lawStamp as stamp, lawChanges } from '@/utils/lawChanges';
 import { regulationApi } from '@/api';
 import LawTimeline from '../regulations/LawTimeline.vue';
 import AccountLaws from './AccountLaws.vue';
@@ -70,10 +76,9 @@ async function find(title) {
   const matches = (await regulationApi.timeline({keyword:title})).filter(x=>x.title===title);
   if (!matches.length || matches.length > 50) throw Error();
   const groups = await Promise.all(matches.map(row=>regulationApi.timeline({id:row.id})));
+  if (groups.some(group => !group.length || group.some(row => row.title !== title))) throw Error();
   return {title,list:groups.flat()};
 }
-const stamp = (rows) =>
-  JSON.stringify(rows.map((r) => [r.id, r.revision, r.status, r.effectiveDate, r.publishDate]).sort());
 async function subscribe(title) {
   if (subs.value.length >= 10) {
     message.value = '最多关注 10 项';
@@ -102,7 +107,11 @@ async function refresh() {
       const r = await find(x.title);
       if (r.title !== x.title) throw Error();
       const next = stamp(r.list);
-      x.changed = x.changed || next !== x.stamp;
+      const changes = lawChanges(x.stamp, next);
+      if (changes.length) {
+        x.changed = true;
+        x.changes = [...new Set([...(x.changes || []), ...changes])];
+      }
       x.stamp = next;
       x.error = '';
       x.time = new Date().toLocaleString();

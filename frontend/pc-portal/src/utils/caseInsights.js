@@ -159,3 +159,53 @@ export function focusMatches(rows, term) {
     return quote ? [{ ...x, quote }] : []
   })
 }
+
+// Compare wording, without assigning a holding or treating silence as agreement.
+const pairs = [
+  ['支持', '不予支持|不应支持|不支持', '应予支持|应当支持|予以支持'],
+  ['认定', '不应认定|不能认定|不予认定|不得认定', '应当认定|可以认定|应认定'],
+  ['承担', '不应承担|无需承担|不承担', '应当承担|应承担'],
+  ['构成', '不构成', '构成'],
+]
+export function wording(quote) {
+  if (!quote) return []
+  const labels = []
+  for (const [topic, negative, positive] of pairs) {
+    const seen = new Set()
+    for (const match of quote.matchAll(new RegExp('(' + negative + ')|' + positive, 'g'))) {
+      const prefix = quote.slice(0, match.index)
+      if (/(?:未|非|不|无|不能|并非|不得|不予|是否|没有|难以|无法|并不|未必|尚未|禁止|拒绝|否认)$/.test(prefix)) continue
+      if (/^(?:要件|条件|与否)/.test(quote.slice(match.index + match[0].length))) continue
+      const side = match[1] ? '否定' : '肯定'
+      if (!seen.has(side)) labels.push({ topic, side, text: match[0] })
+      seen.add(side)
+    }
+  }
+  return labels
+}
+
+export function compareCourts(rows, left, right) {
+  const sides = [left, right].map(name => rows.filter(x => name && x.r.courtName === name))
+  const contrasts = []
+  if (left && right && left !== right) {
+    const index = sides.map(group => {
+      const map = new Map()
+      for (const row of group) for (const hit of wording(row.quote)) {
+        const key = hit.topic + hit.side
+        if (!map.has(key)) map.set(key, { ...hit, row })
+      }
+      return map
+    })
+    for (const hit of index[0].values()) {
+      const other = index[1].get(hit.topic + (hit.side === '否定' ? '肯定' : '否定'))
+      if (other) contrasts.push([hit, other])
+    }
+  }
+  return { sides, contrasts }
+}
+
+export function mergeRanked(previous, seed, page) {
+  const seen = new Set(previous.map(x => String(x.r.id)))
+  const added = rank(seed, page.filter(r => !seen.has(String(r.id))))
+  return previous.concat(added).sort((a, b) => b.score - a.score || Number(b.r.id) - Number(a.r.id))
+}

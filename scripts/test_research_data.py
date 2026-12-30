@@ -56,23 +56,23 @@ class ResearchDataTest(unittest.TestCase):
         rows = self.editions
         self.assertEqual(Counter(x["law_type"] for x in rows), {
             "法律": 488, "行政法规": 853, "司法解释": 851,
-            "部门规章": 23, "地方性法规": 6984, "国际条约": 133,
+            "部门规章": 23, "地方性法规": 7020, "国际条约": 133,
         })
         self.assertEqual(len({r["source_url"] for r in rows}), len(rows))
-        self.assertEqual(sum(len(r["articles"]) for r in rows), 385347)
+        self.assertEqual(sum(len(r["articles"]) for r in rows), 386607)
         self.assertEqual(len(self.cases), 6193)
         self.assertEqual(len(set(map(identity, self.cases))), len(self.cases))
         self.assertEqual(Counter(r["status"] for r in rows if not r["articles"]),
                          {"条约索引": 131, "收录版本": 262, "历史版本": 115})
-        self.assertEqual(len(self.registry), 16300)
+        self.assertEqual(len(self.registry), 16336)
         for row in rows:
             if row["source_url"].startswith("https://flk.npc.gov.cn/"):
                 self.assertIn(self.registry[row["source_url"]], ("national", "local"))
         self.assertEqual(len({r["publish_date"] for r in rows if r["title"] == "中华人民共和国律师法"}), 2)
 
     def test_new_editions_retain_final_provisions_and_omit_chapter_titles(self):
-        self.assertEqual(len(self.editions), 9332)
-        self.assertEqual(len(self.laws), 8876)
+        self.assertEqual(len(self.editions), 9368)
+        self.assertEqual(len(self.laws), 8908)
         versions = {r["title"]: dict(r["articles"]) for r in self.editions if r["law_type"] == "地方性法规"}
         self.assertIn("施行", versions["天津市预防未成年人犯罪条例"]["第五十六条"])
         self.assertTrue(versions["温州市市政设施管理条例"]["第六条"].endswith("。"))
@@ -135,7 +135,7 @@ class ResearchDataTest(unittest.TestCase):
     def test_editions_are_identified_by_title_and_publication_date(self):
         self.assertEqual(len({(r["title"], r["publish_date"]) for r in self.editions}), len(self.editions))
         counts = Counter((r["title"], r["law_type"]) for r in self.editions)
-        self.assertEqual(sum(n > 1 for n in counts.values()), 399)
+        self.assertEqual(sum(n > 1 for n in counts.values()), 403)
         versions = {r["publish_date"]: r for r in self.editions if r["title"] == "中华人民共和国公司法"}
         self.assertEqual({d: len(r["articles"]) for d, r in versions.items()},
                          {"2023-12-29": 266, "2018-10-26": 218, "2013-12-28": 218})

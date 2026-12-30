@@ -55,3 +55,13 @@ test('工作稿包含质证、人工意见、争议依据和常见号码遮盖',
     assert.ok(text.includes(part))
   assert.ok(!text.includes('13800138000'))
 })
+
+test('同一争点的同词疑似否定与其他材料并列，补查任务保留双方依据', () => {
+  const s = loan([f, { ...f, name: '回函', text: '对方否认收到转账。' }])
+  const a = analyze(s)
+  const risk = a.risks.find(r => r.name.includes('同词表述待比对'))
+  assert.match(risk.basis, /转账截图/)
+  assert.match(risk.basis, /回函/)
+  assert.match(analysisText(s, a), /同词表述待比对 转账/)
+  assert.equal(analyze(loan([f, f])).risks.some(r => r.name.includes('同词表述待比对')), false)
+})

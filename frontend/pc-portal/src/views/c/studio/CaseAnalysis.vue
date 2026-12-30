@@ -60,10 +60,14 @@
         <p>
           自动关联只从正文定位材料，也可在证据图谱手动调整。每个争点在每份材料展示第一处命中，需核对其他上下文。
         </p>
+        <p>待补查 {{ a.issues.filter(i => !i.links.some(l => l.found && l.verified && !l.denied)).length }} 项 ·
+          同词表述待比对 {{ a.issues.filter(i => i.mixed.length).length }} 项</p>
         <article v-for="item in a.issues" :key="item.name">
           <h3>
             {{ item.name }}　<small>{{ item.reason }}</small>
           </h3>
+          <p v-if="item.mixed.length"><strong>同词表述待比对 · {{ item.mixed.join('、') }}</strong>
+            不同材料中同时出现疑似否定和其他表述，请核对是否指向同一事实。</p>
           <p v-if="item.excluded.length">人工排除 · {{ item.excluded.join('、') }}</p>
           <p>检索词 · {{ item.terms.join('、') }}</p>
           <p v-if="item.claim">案情陈述 · {{ item.claim.quote }}</p>

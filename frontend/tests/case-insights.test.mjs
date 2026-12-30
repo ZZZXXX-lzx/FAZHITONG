@@ -67,3 +67,17 @@ test('争议词对照仅选要点栏首个命中句，不混入诉请或推断�
   assert.equal(picked.length, 1)
   assert.match(report(seed, picked, '测试'), /要点原句 · 不能认定合同无效。/)
 })
+
+import { compareCourts, wording, mergeRanked } from '../pc-portal/src/utils/caseInsights.js'
+test('分批排序与一次排序一致，重复记录不计入', () => {
+  const data = [{ id: 2 }, { id: 3, abstractText: seed.abstractText }, { id: 4, retired: true }]
+  const first = mergeRanked([], seed, [seed, data[0]])
+  assert.deepEqual(mergeRanked(first, seed, data), rank(seed, data))
+})
+test('仅对照不同法院同组相反措辞，跳过是否和否定嵌套', () => {
+  const cases = ['不予支持', '应予支持', '应当承担'].map((quote, i) => ({ quote, r: { courtName: '甲乙丙'[i] } }))
+  assert.equal(compareCourts(cases, '甲', '乙').contrasts.length, 1)
+  assert.equal(compareCourts(cases, '甲', '丙').contrasts.length, 0)
+  assert.equal(compareCourts(cases, '甲', '甲').contrasts.length, 0)
+  assert.deepEqual(wording('是否构成、构成要件、并非不构成、不能认定为合同').map(h => h.text), ['不能认定'])
+})

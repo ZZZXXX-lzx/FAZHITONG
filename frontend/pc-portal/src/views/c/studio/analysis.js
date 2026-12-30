@@ -133,7 +133,14 @@ export function analyze(s) {
           .join('；'),
         action: '核实否定的对象、范围和时间，避免把提及当作认可。',
       })
-    issues.push({ name, terms, claim, links, reason, excluded })
+    const mixed = [...new Set(links.filter(l => l.denied && links.some(other =>
+      other.found && !other.denied && other.word === l.word)).map(l => l.word))]
+    if (mixed.length) risks.push({
+      name: '同词表述待比对 · ' + name,
+      basis: links.filter(l => mixed.includes(l.word)).map(l => l.name + ' ' + l.quote).join('；'),
+      action: '对照主体、时间、金额与否定范围，确认是否指向同一事实。',
+    })
+    issues.push({ name, terms, claim, links, reason, excluded, mixed })
   }
   for (const item of evidence) {
     if (!item.links.length && item.purpose)
@@ -189,6 +196,7 @@ export function analysisText(s, a = analyze(s)) {
     '◆ 争点与证据链',
     ...a.issues.flatMap((i) => [
       i.name + '　' + i.reason,
+      ...(i.mixed.length ? ['同词表述待比对 ' + i.mixed.join('、')] : []),
       '检索词 ' + i.terms.join('、'),
       i.excluded.length ? '人工排除 ' + i.excluded.join('、') : '',
       i.claim ? '案情陈述 ' + i.claim.quote : '案情未定位',

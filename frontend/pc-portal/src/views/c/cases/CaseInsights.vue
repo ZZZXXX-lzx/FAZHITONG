@@ -7,7 +7,7 @@
       >
     </nav>
     <p v-if="error" role="alert">{{ error }} <button @click="seed ? more() : init()">重试</button></p>
-    <p v-if="busy" role="status">正在读取案例样本…</p>
+    <p v-if="busy && !pages" role="status">正在读取案例样本…</p>
     <template v-if="seed">
       <section>
         <div class="bar">
@@ -77,6 +77,14 @@
           </select>
         </div>
         <button v-if="citation" :disabled="busy" @click="switchSample('')">恢复原样本</button>
+        <button v-if="hasMore" :disabled="busy" @click="more()">
+          扩大样本（再读最多 60 篇）
+        </button>
+        <button v-if="hasMore && !busy" @click="more(true)">连续读取至末页</button>
+        <button v-if="scanning" :disabled="stopping" @click="stopping = true">
+          {{ stopping ? '本批完成后停止' : '停止连续读取' }}
+        </button>
+        <p v-if="pages" role="status">已读取 {{ loaded }} / {{ total }} 篇 · 已去重并排除基准案 {{ ranked.length }} 篇可分析</p>
         <p>{{ scope }}。已排除基准案例、已撤下记录和重复编号。</p>
         <div class="chart">
           <button
@@ -92,9 +100,6 @@
         <p>
           点选分类查看原句，再点取消。每篇在同类中只计一次，多类可重叠。按结果栏、正文结果段、摘要、正文的顺序，取首个命中来源。可能包含当事人请求或不同审级表述，不能据此判断终审结论或胜诉率。
         </p>
-        <button v-if="pages < 3 && total > pages * 60" :disabled="busy" @click="more">
-          扩大样本（再读最多 60 篇）
-        </button>
       </section>
       <section>
         <div class="bar">
@@ -102,7 +107,7 @@
           <button :disabled="!filtered.length || writing" @click="word">
             {{ writing ? '生成中…' : '导出 Word 报告' }}
           </button>
-          <button :disabled="!filtered.length" @click="save">导出研究摘录</button>
+          <button :disabled="!filtered.length" @click="save()">导出研究摘录</button>
         </div>
         <p>
           在已读样本内排序。案情与要点的相邻双字词频余弦相似度占 70 分，同案由加 10 分，依据栏有相同法条文本加
@@ -113,6 +118,35 @@
           <label>争议词 <input v-model.trim="term" maxlength="40" placeholder="例如 劳动关系" /></label>
           <button v-if="term" @click="term = ''">清除争议词</button>
           <p>仅匹配要点栏，每篇列出首个命中句。要点可能含典型意义或办理意见，请核对原文。</p>
+          <details v-if="term" class="court-compare">
+            <summary>法院观点对照 · {{ courts.length }} 家有署名的法院</summary>
+            <p>仅比较命中争议词的要点原句。词语方向不同可能源于事实、审级或引用对象不同，不能据此认定裁判分歧。</p>
+            <div class="pair">
+              <div v-for="(group, i) in comparison.sides" :key="i">
+                <select v-model="chosen[i]" :aria-label="'对照法院' + (i + 1)">
+                  <option value="">请选择法院</option>
+                  <option v-for="[name, n] in courts" :key="name" :value="name" :disabled="chosen[1-i] === name">{{ name }}（{{ n }}）</option>
+                </select>
+                <p v-if="chosen[i]">命中 {{ group.length }} 篇</p>
+                <blockquote v-for="x in group.slice(0, 3)" :key="x.r.id">
+                  <router-link :to="'/cases?open=' + x.r.id" target="_blank">{{ title(x.r) }} ↗</router-link>
+                  <p>{{ x.quote }}</p>
+                </blockquote>
+              </div>
+            </div>
+            <template v-if="chosen.every(Boolean)">
+              <p v-if="!comparison.contrasts.length">未识别成对的相反措辞，仍需逐案核实。</p>
+              <div v-for="pair in comparison.contrasts" :key="pair[0].topic + pair[0].side">
+                <b>待核措辞 · {{ pair[0].text }} / {{ pair[1].text }}</b>
+                <blockquote v-for="h in pair" :key="h.row.r.id">
+                  <router-link :to="'/cases?open=' + h.row.r.id" target="_blank">{{ h.row.r.courtName }} ↗</router-link>
+                  <p>{{ h.row.quote }}</p>
+                </blockquote>
+              </div>
+              <button @click="save(true)">导出两院全部命中原句</button>
+            </template>
+            <p>每院预览排序前 3 篇，另列每组相反措辞的首个样本。缺少法院名的记录不参与分组。</p>
+          </details>
           <blockquote v-if="term">基准案例 · {{ focusQuote(seed, term) || '要点栏未命中' }}</blockquote>
           <div class="bar">
             <button :disabled="!available.length" @click="picked = available">全选当前展示</button>
@@ -176,10 +210,13 @@ import SearchReport from '@/components/SearchReport.vue'
 import { useSearchReport } from '@/store/searchReport'
 import { batchEntries } from '@/utils/searchReport'
 import { isDemo } from '@/utils/caseSource'
-import { focusQuote, focusMatches, title, rank, signals, counts, report, stages } from '@/utils/caseInsights'
+import { focusQuote, focusMatches, title, compareCourts, mergeRanked, signals, counts, report, stages } from '@/utils/caseInsights'
 const route = useRoute(),
   seed = shallowRef(null),
-  rows = shallowRef([]),
+  ranked = shallowRef([]),
+  loaded = ref(0),
+  scanning = ref(false),
+  stopping = ref(false),
   pages = ref(0),
   total = ref(0),
   busy = ref(false),
@@ -197,7 +234,7 @@ const sections = computed(() =>
 )
 const procedure = computed(() => stages(seed.value))
 const hits = computed(() => signals(seed.value))
-const ranked = computed(() => (seed.value ? rank(seed.value, rows.value) : []))
+const hasMore = computed(() => loaded.value < total.value)
 const years = computed(() =>
   [...new Set(ranked.value.map((x) => x.r.caseYear).filter(Boolean))].sort().reverse(),
 )
@@ -212,6 +249,15 @@ const term = ref('')
 const citation = ref('')
 const picked = shallowRef([])
 const filtered = computed(() => focusMatches(classified.value, term.value))
+const chosen = ref(['', ''])
+const courts = computed(() => {
+  const counts = new Map()
+  for (const { r } of filtered.value) {
+    if (r.courtName?.trim() && r.courtName.includes('法院')) counts.set(r.courtName, (counts.get(r.courtName) || 0) + 1)
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh'))
+})
+const comparison = computed(() => compareCourts(filtered.value, ...chosen.value))
 const visibleRows = computed(() => filtered.value.slice(0, limit.value))
 const included = computed(() => new Set(draft.items.map(e => e.key).filter(k => k.startsWith('case:')).map(k => k.slice(5))))
 const available = computed(() => visibleRows.value.map(x => x.r).filter(r => !isDemo(r) && !included.value.has(String(r.id))))
@@ -226,7 +272,8 @@ function switchSample(value) {
   if (busy.value || value === citation.value) return
   citation.value = value
   pages.value = total.value = 0
-  rows.value = []
+  ranked.value = []
+  loaded.value = 0
   year.value = filter.value = term.value = ''
   more()
 }
@@ -242,7 +289,7 @@ const scope = computed(
     '」共 ' +
     total.value +
     ' 篇，已读取前 ' +
-    rows.value.length +
+    loaded.value +
     ' 篇，' +
     (year.value || '全部年份') +
     ' 样本 ' +
@@ -251,15 +298,18 @@ const scope = computed(
 )
 watch(year, () => (filter.value = ''))
 watch([year, filter, term, citation, seed], () => {
+  chosen.value = ['', '']
   picked.value = []
   limit.value = 8
 })
 let serial = 0
 async function init() {
   const token = ++serial
+  scanning.value = stopping.value = false
   citation.value = term.value = ''
   seed.value = null
-  rows.value = []
+  ranked.value = []
+  loaded.value = 0
   year.value = filter.value = error.value = ''
   pages.value = total.value = 0
   limit.value = 8
@@ -295,22 +345,28 @@ async function init() {
     }
   }
 }
-async function more() {
+async function more(continuous = false) {
   if (busy.value) return
   const token = serial
   busy.value = true
+  scanning.value = continuous
+  stopping.value = false
   error.value = ''
   try {
-    const res = await caseApi.search({ ...query.value, page: pages.value + 1, size: 60 })
-    if (token !== serial) return
-    if (pages.value) limit.value += res.list.length
-    rows.value = rows.value.concat(res.list)
-    pages.value++
-    total.value = res.total
+    do {
+      const res = await caseApi.search({ ...query.value, page: pages.value + 1, size: 60 })
+      if (token !== serial) return
+      if (!res.list.length && loaded.value < res.total) throw Error()
+      ranked.value = mergeRanked(ranked.value, seed.value, res.list)
+      loaded.value += res.list.length
+      pages.value++
+      total.value = res.total
+      if (!res.list.length) break
+    } while (continuous && hasMore.value && !stopping.value)
   } catch {
-    if (token === serial) error.value = '样本读取失败，请重试。'
+    if (token === serial) error.value = '样本读取失败，已保留完成批次，请重试。'
   } finally {
-    if (token === serial) busy.value = false
+    if (token === serial) busy.value = scanning.value = false
   }
 }
 async function word() {
@@ -339,11 +395,26 @@ function excerpt() {
     scope.value + (term.value ? '，要点包含「' + term.value + '」；基准要点原句 ' + (focusQuote(seed.value, term.value) || '未命中') : '') + '，导出 ' + (filter.value || '全部分类') + ' ' + filtered.value.length + ' 篇',
   )
 }
-function save() {
-  const body = excerpt()
+function save(compare = false) {
+  const body = compare ? [
+    '法院要点对照 · ' + chosen.value.join(' / '),
+    '争议词 ' + term.value + ' · ' + (filter.value || '全部分类'),
+    '仅比较原句措辞，不能据此认定裁判分歧。',
+    ...comparison.value.contrasts.map(pair => '待核措辞 ' + pair.map(h => h.text + ' #' + h.row.r.id).join(' / ')),
+    '基准案例 · ' + title(seed.value) + ' #' + seed.value.id,
+    scope.value,
+    ...comparison.value.sides.flatMap((group, i) => [
+      '', chosen.value[i] + ' · ' + group.length + ' 篇',
+      ...group.flatMap(({ r, quote }) => [
+        '', title(r) + ' #' + r.id,
+        r.source || '未标来源',
+        '要点原句 · ' + quote,
+      ]),
+    ]),
+  ].join('\n') : excerpt()
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob(['\ufeff', body], { type: 'text/plain;charset=utf-8' }))
-  a.download = '案例研究-' + seed.value.id + '.txt'
+  a.download = (compare ? '法院要点对照-' : '案例研究-') + seed.value.id + '.txt'
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }
@@ -417,6 +488,8 @@ blockquote {
   padding: 12px;
   border-left: 3px solid #85bcaf;
 }
+.court-compare select { width: 100%; min-width: 0; }
+.court-compare .pair > div { min-width: 0; }
 .pick { display: block; margin-bottom: 8px; color: #086759; }
 input:not([type=checkbox]) { width: min(100%, 18em); box-sizing: border-box; }
 input:not([type=checkbox]),
