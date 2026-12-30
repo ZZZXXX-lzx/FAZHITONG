@@ -32,7 +32,7 @@ async function offline(width, action, source = file) {
     page.on('request', req => { if (/^https?:/.test(req.url())) errors.push(req.url()) })
     page.setDefaultTimeout(10000)
     await page.goto(pathToFileURL(source).href)
-    await expect(page.locator('#total')).toHaveText('共 9,300 份资料')
+    await expect(page.locator('#total')).toHaveText('共 9,332 份资料')
     await action(page)
     await fits(page)
     assert.deepEqual(errors, [])
@@ -41,27 +41,27 @@ async function offline(width, action, source = file) {
   }
 }
 
-test('断网目录分列 9,300 份法规资料、6,176 个公开案例和 6,937 条索引，切换时保留筛选', () => offline(1366, async p => {
+test('断网目录分列 9,332 份法规资料、6,193 个公开案例和 6,939 条索引，切换时保留筛选', () => offline(1366, async p => {
   await button(p, '收录说明').click()
-  await expect(p.locator('#coverage')).toContainText('384,233 条编号正文')
+  await expect(p.locator('#coverage')).toContainText('385,347 条编号正文')
   if (await p.locator('#change option[value=new]').count()) {
-    await expect(p.locator('#coverage')).toContainText('基准资料包（9,175 份法规、6,176 个公开案例）')
-    await expect(p.locator('#coverage')).toContainText('新增 125 份法规、0 个公开案例和 0 条索引')
+    await expect(p.locator('#coverage')).toContainText('基准资料包（9,300 份法规、6,176 个公开案例）')
+    await expect(p.locator('#coverage')).toContainText('新增 32 份法规、17 个公开案例和 2 条索引')
   }
   await button(p, '知道了').click()
   await p.locator('#next').click()
   await expect(p.locator('#page')).toHaveValue('2')
   await p.locator('#kind').selectOption('地方性法规')
-  await expect(p.locator('#total')).toHaveText('共 6,952 份资料')
+  await expect(p.locator('#total')).toHaveText('共 6,984 份资料')
   await group(p, 'cases')
-  await expect(p.locator('#total')).toHaveText('共 6,176 个案例')
+  await expect(p.locator('#total')).toHaveText('共 6,193 个案例')
   await group(p, 'links')
-  await expect(p.locator('#total')).toHaveText('共 6,937 条原文')
+  await expect(p.locator('#total')).toHaveText('共 6,939 条原文')
   await p.locator('#change').selectOption('batches')
-  await expect(p.locator('#total')).toHaveText('共 1,151 条原文')
+  await expect(p.locator('#total')).toHaveText('共 1,153 条原文')
   await group(p, 'laws')
   await expect(p.locator('#kind')).toHaveValue('地方性法规')
-  await expect(p.locator('#total')).toHaveText('共 6,952 份资料')
+  await expect(p.locator('#total')).toHaveText('共 6,984 份资料')
 }))
 
 test('v1.2.3 补录法规可按条号查阅，已收专题索引与待复核区分展示', () => offline(1280, async p => {
@@ -141,7 +141,7 @@ test('分块读取、简写条号、上下文、篇内检索及收录版本切�
 test('补条筛选与 UTF-8 目录导出覆盖全部匹配行', () => offline(1220, async p => {
   if (await p.locator('#change option[value=new]').count()) {
     await p.locator('#change').selectOption('new')
-    await expect(p.locator('#total')).toHaveText('共 125 份资料')
+    await expect(p.locator('#total')).toHaveText('共 32 份资料')
   }
   await p.locator('#change').selectOption('fix')
   await expect(p.locator('#total')).toHaveText('共 6 份资料')
@@ -285,7 +285,7 @@ test('按机关、标题和收录版本查询，取消草稿或切换分类后�
   await expect(p.locator('#issuer')).toHaveValue('邯郸市人民代表大会常务委员会')
   await button(p, '取消').click()
   await p.locator('#clear').click()
-  for (const [value, count] of [['history','706'], ['recent','8,594'], ['future','171']]) {
+  for (const [value, count] of [['history','706'], ['recent','8,626'], ['future','181']]) {
     await p.locator('#advanced').click()
     await p.locator('#edition').selectOption(value)
     await button(p, '应用筛选').click()
@@ -420,7 +420,10 @@ test('断网筛选 22 个专题批次，按实务正文、案名和案号定位�
 
 test('新增案例与办理进展可读，不把办理进展列为裁判结果', () => offline(1230, async p => {
   await group(p, 'cases')
-  await expect(p.locator('#change option[value=new]')).toHaveCount(0)
+  if (await p.locator('#change option[value=new]').count()) {
+    await p.locator('#change').selectOption('new')
+    await expect(p.locator('#total')).toHaveText('共 17 个案例')
+  }
   await group(p, 'links')
   await search(p, '加强侦查监督')
   await p.locator('#results button').filter({ hasText: '加强侦查监督典型案例' }).first().click()
@@ -476,9 +479,9 @@ test('本版新增法规可叠加施行日期筛选，整篇资料可读', () =>
     await p.locator('#advanced').click()
     await p.locator('#edition').selectOption('future')
     await button(p, '应用筛选').click()
-    await expect(p.locator('#total')).toHaveText('共 13 份资料')
-    await p.locator('#results button').filter({ hasText: '昆明市公园条例' }).click()
-    await expect(p.locator('#detail')).toContainText('2027-03-01')
-    await expect(p.locator('#detail [role=status]')).toContainText('共 54 条')
+    await expect(p.locator('#total')).toHaveText('共 10 份资料')
+    await p.locator('#results button').filter({ hasText: '普洱市城市绿化管理条例' }).click()
+    await expect(p.locator('#detail')).toContainText('2027-03-12')
+    await expect(p.locator('#detail [role=status]')).toContainText('共 23 条')
   }
 }))

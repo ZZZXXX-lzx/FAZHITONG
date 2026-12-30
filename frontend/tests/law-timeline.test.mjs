@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { evaluate, validDay, reportText } from '../pc-portal/src/utils/lawTimeline.js'
+import { evaluate, validDay, reportText, milestones } from '../pc-portal/src/utils/lawTimeline.js'
 const first = {
   id: 1,
   publishDate: '2018-01-01',
@@ -42,4 +42,29 @@ test('核验单保留来源和核验限制，排除无效链接', () => {
   assert.match(text, /过渡条款/)
   assert.match(text, /example.com/)
   assert.doesNotMatch(text, /javascript/)
+})
+
+test('反向选日时按时间列出中间版本，同日公布施行合并，起日不重复计入', () => {
+  const mid = { ...first, id: 3, publishDate: '2019-01-01', effectiveDate: '2019-01-01' }
+  const rows = [next, mid, first]
+  const dates = ['2020-02-29', '2018-03-01']
+  const range = milestones(rows, ...dates)
+  assert.deepEqual(range.events.map(x => [x.day, x.label]), [
+    ['2019-01-01', '公布并施行'], ['2020-01-01', '公布'], ['2020-02-29', '施行'],
+  ])
+  assert.equal(range.events[0].previous, '2018-12-31')
+  assert.equal(range.events[2].previous, '2020-02-28')
+  const report = reportText('示例', dates.map(day => ({ day, result: evaluate(rows, day) })))
+  assert.match(report, /2019-01-01　公布并施行/)
+  assert.match(report, /不能据此推定旧版失效日/)
+})
+
+test('同日多版分列，日期缺失给提示，空区间和无效输入区分处理', () => {
+  const rows = [next, { ...next, id: 4, publishDate: '' }]
+  const range = milestones(rows, '2020-02-28', '2020-02-29')
+  assert.equal(range.events.length, 2)
+  assert.match(range.note, /1 个版本日期不全/)
+  assert.equal(milestones(rows, next.publishDate, next.publishDate).events.length, 0)
+  assert.equal(milestones(rows, '', next.publishDate), null)
+  assert.match(evaluate([next], next.effectiveDate).notes.join(), /仅收录一个版本/)
 })

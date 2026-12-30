@@ -64,6 +64,24 @@
         </article>
       </div>
       <p v-if="comparison" class="compare">{{ comparison }}</p>
+      <section v-if="range" aria-label="区间变动清单">
+        <h3>区间变动清单</h3>
+        <p>{{ range.summary }}</p>
+        <p class="warn" v-if="range.note">{{ range.note }}</p>
+        <ol v-if="range.events.length">
+          <li v-for="event in range.events" :key="event.row.id + '-' + event.day">
+            <div class="tools">
+              <strong>{{ event.day }} · {{ event.label }}</strong>
+              <router-link :to="read(event.row)" target="_blank">
+                {{ event.row.publishDate || '公布日期待核' }} 版正文 ↗
+              </router-link>
+              <button @click="inspect(event)">对比前一天与当日</button>
+            </div>
+            <p v-if="event.row.flags.length" class="warn">{{ event.row.flags.join('。') }}</p>
+          </li>
+        </ol>
+        <p v-else>未检出日期节点，仍需查阅修订与废止决定。</p>
+      </section>
       <EditionCompare v-if="pair" :key="pair.id + '-' + pair.editions[0].id" :law="pair" paired />
       <h3>版本时间线 · {{ versions.length }} 版</h3>
       <p>按施行日期从新到旧排列。库内标记反映当前收录信息，不能直接推断历史效力。</p>
@@ -109,7 +127,7 @@ import { computed, ref, watch } from 'vue'
 import EditionCompare from './EditionCompare.vue'
 import { useRoute } from 'vue-router'
 import { regulationApi } from '@/api'
-import { validDay, evaluate, caution, reportText } from '@/utils/lawTimeline'
+import { validDay, evaluate, milestones, caution, reportText } from '@/utils/lawTimeline'
 const props = defineProps({ embedded: Boolean })
 const emit = defineEmits(['law'])
 const route = useRoute()
@@ -206,6 +224,11 @@ const results = computed(() =>
   })),
 )
 const items = computed(() => results.value[0].result.items)
+const range = computed(() => milestones(items.value, date.value, other.value))
+function inspect(event) {
+  date.value = event.previous
+  other.value = event.day
+}
 function phases(id) {
   return results.value.flatMap(({ index, result }) => {
     const item = result.items.find((x) => x.id === id)

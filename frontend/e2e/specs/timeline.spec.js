@@ -39,3 +39,37 @@ test('法律时光机支持双日期核验、版本链接与导出', async ({ pa
   await expect(page.locator('.results')).toHaveCount(0)
   await checkWidth(page)
 })
+
+test('跨越中间版本导出节点并核对施行前后两天', async ({ page }) => {
+  test.skip(process.env.FZT_TEST_LIBRARY !== '1', '需要导入随包法规')
+  await page.setViewportSize({ width: 320, height: 650 })
+  await page.goto('/law-timeline')
+  await page.getByLabel('法规名称', { exact: true }).fill('公司法')
+  await page.getByLabel('核对日期', { exact: true }).fill('2024-07-01')
+  await page.getByLabel('对比日期', { exact: true }).fill('2018-01-01')
+  await button(page, '查看版本').click()
+  const range = page.getByRole('region', { name: '区间变动清单' })
+  await expect(range.locator('li')).toHaveCount(3)
+  await expect(range.locator('li').first()).toContainText('2018-10-26 · 公布并施行')
+  await checkWidth(page)
+  const [file] = await Promise.all([page.waitForEvent('download'), button(page, '导出核验单').click()])
+  expect(readFileSync(await file.path(), 'utf8')).toContain('2023-12-29　公布')
+  await range.locator('button').last().click()
+  await expect(page.getByLabel('核对日期', { exact: true })).toHaveValue('2024-06-30')
+  await expect(range.locator('li')).toHaveCount(1)
+  await expect(page.locator('.results article').first()).toContainText('2018-10-26')
+  await checkWidth(page)
+})
+
+test('增补地方性法规及两批案例可从门户检索', async ({ page }) => {
+  test.skip(process.env.FZT_TEST_LIBRARY !== '1', '需要导入随包法规')
+  await page.goto('/law-timeline')
+  await page.getByLabel('法规名称', { exact: true }).fill('普洱市城市绿化管理条例')
+  await button(page, '查看版本').click()
+  await expect(page.locator('.time-machine ol')).toContainText('2027-03-12')
+  for (const keyword of ['程某某非法狩猎案', '规范金融机构融资收费行为']) {
+    await page.goto('/cases?keyword=' + encodeURIComponent(keyword))
+    await page.locator('.case-title').filter({ hasText: keyword }).first().click()
+    await expect(page.getByRole('button', { name: '加入检索报告', exact: true })).toBeVisible()
+  }
+})
