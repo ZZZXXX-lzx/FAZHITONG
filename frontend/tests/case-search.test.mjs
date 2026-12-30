@@ -2,16 +2,27 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
+import { createRequire } from 'node:module'
 import * as caseSource from '../pc-portal/src/utils/caseSource.js'
 import * as highlight from '../pc-portal/src/utils/highlight.js'
 import * as searchQuery from '../pc-portal/src/utils/searchQuery.js'
 
-// Keep one VM realm alive for the suite. Each page still owns its module scope and mock bindings.
-const context = vm.createContext({})
+// Parse the actual Vue imports once. Inject the bindings into a fresh Script context
+// without using the experimental vm.Module lifecycle for every page fixture.
+const { babelParse } = createRequire(new URL('../pc-portal/package.json', import.meta.url))('vue/compiler-sfc')
+const file = await readFile(new URL('../pc-portal/src/views/c/cases/CaseSearch.vue', import.meta.url), 'utf8')
+let source = file.match(/<script setup>([\s\S]*?)<\/script>/)[1]
+const imports = babelParse(source, { sourceType: 'module' }).program.body.filter(n => n.type === 'ImportDeclaration')
+for (const node of imports.reverse()) {
+  const bindings = node.specifiers.map(spec => {
+    const name = spec.type === 'ImportDefaultSpecifier' ? 'default' : spec.imported.name
+    return name + ': ' + spec.local.name
+  })
+  const statement = 'const { ' + bindings.join(', ') + ' } = mocks[' + JSON.stringify(node.source.value) + ']'
+  source = source.slice(0, node.start) + statement + source.slice(node.end)
+}
 
 async function page(searchApi, query = {}, detail = {}) {
-  const file = await readFile(new URL('../pc-portal/src/views/c/cases/CaseSearch.vue', import.meta.url), 'utf8')
-  const source = file.match(/<script setup>([\s\S]*?)<\/script>/)[1]
   const route = { query, fullPath: '/cases' }
   const watches = []
   const mounts = []
@@ -31,6 +42,7 @@ async function page(searchApi, query = {}, detail = {}) {
     '@/utils/caseSource': caseSource,
     '@/utils/searchQuery': searchQuery,
     '../research/TextFinder.vue': { default: {} },
+    '@/components/ResearchSessions.vue': { default: {} },
     '@/components/SearchReport.vue': { default: {} },
     '@/components/LibraryFreshness.vue': { default: {} },
     './PracticeLibrary.vue': { default: {} },
@@ -43,21 +55,14 @@ async function page(searchApi, query = {}, detail = {}) {
     '@/store/user': { useUserStore: () => ({ isLoggedIn: true }) },
     '@/api': { caseApi: { search: searchApi, stats: async () => ({}), ...detail }, regulationApi: detail },
   }
-  const module = new vm.SourceTextModule(`${source}\nexport {
+  const bindings = vm.runInNewContext(`"use strict";\n${source}\n({
     search, onPageChange, clearAllFilters, removeFilter, applyExample,
     keyword, causeName, courtName, caseYear, courtLevel, lawArticle,
     page, loading, cases, total, activeFilters, terms, restoreSearchQuery, loadResults, openRef, showDetail, currentCase, analyze, suggestion, lawRefs,
     sourceKind, sourceType, selectSource, caseYearText, publisher, changeSort, sort, switchCollection, returnToLaw,
     entryNumber, courtSource, isDemo, caseTitle, caseFacts, loadError, retryList
-  }`, { context })
-  await module.link(name => {
-    const exports = mocks[name]
-    return new vm.SyntheticModule(Object.keys(exports), function () {
-      for (const [key, value] of Object.entries(exports)) this.setExport(key, value)
-    }, { context })
-  })
-  await module.evaluate()
-  return { ...module.namespace, route, replacements, watches, mounts, navigations }
+  })`, { mocks }, { filename: 'CaseSearch.vue' })
+  return { ...bindings, route, replacements, watches, mounts, navigations }
 }
 
 function deferred() {

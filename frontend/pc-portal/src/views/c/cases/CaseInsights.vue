@@ -11,6 +11,7 @@
     <template v-if="seed">
       <section>
         <div class="bar">
+          <button @click="progressPanel?.scrollIntoView({ block: 'start' })">{{ saved ? '查看已保存进度 ↓' : '跳到研究进度 ↓' }}</button>
           <strong>研究基准 · {{ seed.causeName || '未标案由' }} · {{ seed.caseYear || '年份不详' }}</strong>
           <router-link :to="'/cases?open=' + seed.id">查看案例详情 ↗</router-link>
         </div>
@@ -68,6 +69,22 @@
           ><br />{{ h.quote }}
         </blockquote>
       </section>
+      <section ref="progressPanel" class="progress-panel">
+        <div class="bar">
+          <h2>研究进度</h2>
+          <button :disabled="busy || saving || !loaded" @click="remember">{{ saving ? '正在保存…' : '保存研究进度' }}</button>
+        </div>
+        <p>每个基准案可手动保存一份。保留本标签页的样本、筛选、两院对照和勾选。切换账号会清除，使用共享设备请主动删除。报告草稿请单独导出。</p>
+        <div v-if="saved" class="bar">
+          <span>{{ saved.scope }} · {{ saved.loaded }} / {{ saved.total }} 篇 · {{ new Date(saved.saved).toLocaleString() }}</span>
+          <button :disabled="busy || saving" @click="resume">恢复研究进度</button>
+          <button :disabled="busy || saving" @click="forget">删除进度</button>
+        </div>
+        <p v-if="notice" class="refs" role="status">{{ notice }}</p>
+        <p v-if="restoredAt">包含 {{ new Date(restoredAt).toLocaleString() }} 保存的样本，仅复核总数和首尾批次编号。中间批次及正文可能变化，请逐案核实。
+          <button :disabled="busy || saving" @click="init">重新读取最新样本</button>
+        </p>
+      </section>
       <section>
         <div class="bar">
           <h2>裁判结果表述统计</h2>
@@ -118,7 +135,7 @@
           <label>争议词 <input v-model.trim="term" maxlength="40" placeholder="例如 劳动关系" /></label>
           <button v-if="term" @click="term = ''">清除争议词</button>
           <p>仅匹配要点栏，每篇列出首个命中句。要点可能含典型意义或办理意见，请核对原文。</p>
-          <details v-if="term" class="court-compare">
+          <details v-if="term" ref="courtPanel" class="court-compare">
             <summary>法院观点对照 · {{ courts.length }} 家有署名的法院</summary>
             <p>仅比较命中争议词的要点原句。词语方向不同可能源于事实、审级或引用对象不同，不能据此认定裁判分歧。</p>
             <div class="pair">
@@ -198,7 +215,9 @@
   </main>
 </template>
 <script setup>
-import { computed, watch, ref, shallowRef } from 'vue'
+import { nextTick, onUnmounted, computed, watch, ref, shallowRef } from 'vue'
+import { useUserStore } from '@/store/user'
+import { listSessions, removeSession, saveSession, readSession, matchesSample, pageIds, publicRow, ownerOf } from '@/utils/researchSession'
 import { useRoute } from 'vue-router'
 import { caseApi, regulationApi } from '@/api'
 import { buildDocx, downloadBlob } from '@/utils/docx'
@@ -270,6 +289,8 @@ function append(records) {
 const cite = r => '《' + r.lawTitle + '》' + r.articleNo
 function switchSample(value) {
   if (busy.value || value === citation.value) return
+  restoredAt.value = 0
+  first.value = last.value = notice.value = ''
   citation.value = value
   pages.value = total.value = 0
   ranked.value = []
@@ -288,7 +309,7 @@ const scope = computed(
     Object.values(query.value)[0] +
     '」共 ' +
     total.value +
-    ' 篇，已读取前 ' +
+    (restoredAt.value ? ' 篇（含恢复样本 ' + new Date(restoredAt.value).toLocaleString() + '），已读取前 ' : ' 篇，已读取前 ') +
     loaded.value +
     ' 篇，' +
     (year.value || '全部年份') +
@@ -302,9 +323,112 @@ watch([year, filter, term, citation, seed], () => {
   picked.value = []
   limit.value = 8
 })
+const user = useUserStore()
+const progressPanel = ref(null)
+const courtPanel = ref(null)
+const saved = ref(null)
+const notice = ref('')
+const saving = ref(false)
+const restoredAt = ref(0)
+const first = ref('')
+const last = ref('')
+const owner = computed(() => ownerOf(user))
+function lookup() {
+  saved.value = null
+  if (!owner.value) return
+  try {
+    saved.value = listSessions(sessionStorage, owner.value).find(e => String(e.id) === String(route.query.id))
+  } catch { notice.value = '浏览器未允许使用会话存储。' }
+}
+function forget() {
+  if (!window.confirm('删除已保存的进度？当前分析将保留。')) return
+  try {
+    removeSession(sessionStorage, saved.value.id)
+    saved.value = null
+    notice.value = '已删除保存的进度。'
+  } catch { notice.value = '删除失败，请检查浏览器存储权限。' }
+}
+async function remember() {
+  if (busy.value || saving.value || !loaded.value) return
+  if (!owner.value) { notice.value = '账号信息尚未就绪，请稍后重试。'; return }
+  if (saved.value && !window.confirm('覆盖此基准案之前保存的进度？')) return
+  const token = serial
+  saving.value = true
+  try {
+    const meta = { id: seed.value.id, name: title(seed.value), scope: Object.values(query.value)[0],
+      loaded: loaded.value, total: total.value, account: owner.value }
+    const state = {
+      base: publicRow(seed.value), first: first.value, last: last.value, pages: pages.value,
+      year: year.value, filter: filter.value, term: term.value, citation: citation.value,
+      limit: limit.value, selected: picked.value.map(r => String(r.id)), chosen: chosen.value,
+      ranked: ranked.value.map(x => ({ ...x, r: publicRow(x.r) })),
+      originalTime: restoredAt.value, compareOpen: !!courtPanel.value?.open,
+    }
+    const ok = await saveSession(sessionStorage, meta, state,
+      () => token === serial && meta.account === owner.value && meta.scope === Object.values(query.value)[0])
+    if (ok) {
+      lookup()
+      notice.value = '已保存 ' + meta.loaded + ' 篇的研究进度。刷新后可从这里恢复。'
+    }
+  } catch {
+    if (token === serial) notice.value = '未能保存，请检查浏览器存储权限或剩余空间。原有进度未覆盖。'
+  } finally { if (token === serial) saving.value = false }
+}
+async function resume() {
+  if (busy.value || saving.value) return
+  const token = serial
+  busy.value = true
+  notice.value = '正在核对保存的检索范围…'
+  try {
+    const state = await readSession(sessionStorage, seed.value.id, owner.value)
+    if (token !== serial) return
+    const params = state.citation ? { lawArticle: state.citation } :
+      seed.value.causeName ? { causeName: seed.value.causeName } : { keyword: title(seed.value).slice(0, 12) }
+    const read = page => caseApi.search({ ...params, page, size: 60 })
+    const head = await read(1)
+    if (token !== serial) return
+    const tail = state.pages === 1 ? head : await read(state.pages)
+    if (token !== serial) return
+    if (!matchesSample(state, seed.value, head, tail)) {
+      notice.value = '基准案或样本范围已变化，未恢复旧进度。请重新读取并保存。'
+      return
+    }
+    citation.value = state.citation
+    ranked.value = state.ranked
+    pages.value = state.pages
+    total.value = state.total
+    loaded.value = state.loaded
+    first.value = state.first
+    last.value = state.last
+    year.value = state.year
+    term.value = state.term
+    await nextTick()
+    if (token !== serial) return
+    filter.value = state.filter
+    await nextTick()
+    if (token !== serial) return
+    chosen.value = state.chosen
+    if (courtPanel.value) courtPanel.value.open = !!state.compareOpen
+    limit.value = state.limit
+    const ids = new Set(state.selected)
+    picked.value = available.value.filter(r => ids.has(String(r.id)))
+    restoredAt.value = state.originalTime || state.saved
+    error.value = ''
+    notice.value = '已恢复 ' + state.loaded + ' 篇的研究进度，勾选 ' + picked.value.length + ' 篇。'
+  } catch {
+    if (token === serial) notice.value = '进度读取或联网核对失败，请重试。若记录损坏可删除后重新保存。'
+  } finally { if (token === serial) busy.value = false }
+}
 let serial = 0
+onUnmounted(() => { serial++ })
+watch(owner, lookup)
+watch(() => user.token, () => init())
 async function init() {
   const token = ++serial
+  saving.value = false
+  restoredAt.value = 0
+  first.value = last.value = notice.value = ''
+  lookup()
   scanning.value = stopping.value = false
   citation.value = term.value = ''
   seed.value = null
@@ -358,6 +482,8 @@ async function more(continuous = false) {
       if (token !== serial) return
       if (!res.list.length && loaded.value < res.total) throw Error()
       ranked.value = mergeRanked(ranked.value, seed.value, res.list)
+      last.value = pageIds(res.list)
+      if (!pages.value) first.value = last.value
       loaded.value += res.list.length
       pages.value++
       total.value = res.total
@@ -488,6 +614,7 @@ blockquote {
   padding: 12px;
   border-left: 3px solid #85bcaf;
 }
+.progress-panel { scroll-margin-top: 92px; }
 .court-compare select { width: 100%; min-width: 0; }
 .court-compare .pair > div { min-width: 0; }
 .pick { display: block; margin-bottom: 8px; color: #086759; }

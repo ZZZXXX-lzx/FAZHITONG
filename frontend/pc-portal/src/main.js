@@ -19,7 +19,10 @@ app.use(router)
 
 // 应用启动时同步一次用户可见服务模块权限，反映后台角色权限调整
 import { useUserStore } from '@/store/user'
+import { watch } from 'vue'
+import { clearSessions } from '@/utils/researchSession'
 const userStore = useUserStore(pinia)
+watch(() => userStore.token, clearSessions, { flush: 'sync' })
 // When only the token survived, the router restores the account before fetching permissions.
 if (!userStore.isLoggedIn || userStore.profileReady) userStore.loadPerms()
 
@@ -30,7 +33,10 @@ useAppStore(pinia).loadConfig()
 // A session changed in another tab. Discard account-specific forms and data.
 window.addEventListener('storage', event => {
   if (event.storageArea !== localStorage || (event.key !== 'token' && event.key !== null)) return
-  if ((localStorage.getItem('token') || '') !== userStore.token) window.location.reload()
+  if ((localStorage.getItem('token') || '') !== userStore.token) {
+    clearSessions()
+    window.location.reload()
+  }
 })
 
 app.mount('#app')

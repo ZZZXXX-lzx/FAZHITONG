@@ -10,6 +10,7 @@
       <SearchReport />
       <LibraryFreshness group="cases" :status="stats?.library" />
     </div>
+    <ResearchSessions />
     <PracticeLibrary :selected-url="practiceBatch" @clear-topic="clearTopic" />
     <IpLibrary :selected-url="ipBatch" @clear-topic="clearTopic" @select-topic="selectIpTopic" />
     <div class="collection-switch" role="group" aria-label="选择案例资料库">
@@ -250,6 +251,7 @@
 
 <script setup>
 import { sourceKind, courtSource, isDemo, entryNumber, isReference, caseTitle, caseFacts } from '@/utils/caseSource'
+import ResearchSessions from '@/components/ResearchSessions.vue'
 import SearchReport from '@/components/SearchReport.vue'
 import TextFinder from '../research/TextFinder.vue'
 import { ref, computed, onMounted, watch } from 'vue'
