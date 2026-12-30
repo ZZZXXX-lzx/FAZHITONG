@@ -108,6 +108,22 @@ def guidance_subject(keywords):
                  if tags[2].strip().startswith(s)), "")
 
 
+def review_directory(sources):
+    feeds = {"national": "全国性法规", "local": "地方性法规", "treaties": "国际条约"}
+    reasons = {
+        "ARTICLES": ("条号或正文异常", "条文拆分未通过完整性检查。"),
+        "DOC": ("旧版 Word", "旧版 Word 附件暂未解析。"),
+        "TITLE": ("标题差异", "原件标题与目录记录需要核对。"),
+        "METADATA": ("版本信息异常", "版本或日期等信息需要核对。"),
+    }
+    for source in sources:
+        if source.get("state") != "review" or source.get("feed") not in feeds:
+            continue
+        note, explanation = reasons.get(source["review_reason"], ("其他", "原件需要人工核对。"))
+        yield dict(group="reviews", name=source["title"], kind=feeds[source["feed"]], when="",
+                   note=note, explanation=explanation, url=official(source["source_url"]))
+
+
 def directory(laws, cases, sources, previous=None):
     old_laws, old_cases, old_links = previous or (None, None, None)
     changed = {r["source_url"] for r in sources if r["state"] == "changed"}
@@ -193,7 +209,10 @@ def export(target, folder=DATA, compare=None, index_only=False):
         raise FileExistsError(f"{target} 已存在，请改用新文件名")
     previous = baseline(compare) if compare else None
     laws, cases = snapshot(folder)
-    rows = list(directory(laws, cases, catalog(folder), previous))
+    sources = list(catalog(folder))
+    rows = list(directory(laws, cases, sources, previous))
+    reviews = list(review_directory(sources))
+    review_count = sum(r.get("state") == "review" for r in sources)
     topics = {}
     topic_rows = [r for r in rows if r.get("topic")]
     if topic_rows:
@@ -204,7 +223,7 @@ def export(target, folder=DATA, compare=None, index_only=False):
             row["topicKind"] = "practice" if groups[row["url"]]["tag"] == "PRACTICE_TOPIC" else "ip"
             if not index_only:
                 topics[row["url"]] = entries
-    header, footer = template(dict(rows=rows, topics=topics, snapshot=timestamp(folder), partSize=PART_SIZE,
+    header, footer = template(dict(rows=rows, reviews=reviews, reviewCount=review_count, topics=topics, snapshot=timestamp(folder), partSize=PART_SIZE,
                                    numerals={cn(n): n for n in range(1, 5001)}, full=not index_only,
                                    base=timestamp(compare) if compare else "",
                                    baseCounts=[len(previous[0]), len(previous[1])] if previous else []))

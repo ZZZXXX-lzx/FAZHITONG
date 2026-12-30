@@ -12,7 +12,7 @@ const normalize = (s) => String(s).normalize('NFKC').toLowerCase().trim()
 const tokens = (s) => normalize(s).split(/[\s,，;；、]+/).filter(Boolean)
 const hasText = (haystack, words) => words.every((word) => haystack.includes(word))
 const PAGE_SIZE = 20
-const groups = { laws: [], cases: [], links: [] }
+const groups = { laws: [], cases: [], links: [], reviews: [] }
 const state = {}
 const editions = new Map()
 const batches = new Map()
@@ -24,6 +24,7 @@ const numerals = Object.fromEntries(Object.entries(data.numerals).map(([label, n
 const examples = {
   laws: ['民法典第577条', '劳动合同法', '公司法'],
   cases: ['指导案例237号', '检例第262号', '劳动合同法第7条'],
+  reviews: ['停车场', '正文异常', '旧版 Word'],
   links: ['金融纠纷', '知识产权', '第六十四批']
 }
 const primary = ['中华人民共和国民法典', '中华人民共和国刑法', '中华人民共和国公司法', '中华人民共和国劳动合同法']
@@ -82,6 +83,7 @@ function highlighted(text, term) {
 }
 
 function buildIndex() {
+  data.rows.push(...data.reviews)
   for (const [id, row] of data.rows.entries()) {
     row.id = id
     row.index = normalize([row.name, row.kind, row.note, row.subject, row.when].join(' '))
@@ -231,7 +233,7 @@ async function scan(rows, words, task) {
 
 function rangeText() {
   if (!results.length) return '未找到匹配资料'
-  return '共 ' + fmt(results.length) + ' ' + ({ laws: '份资料', cases: '个案例', links: '条原文' })[group]
+  return '共 ' + fmt(results.length) + ' ' + ({ laws: '份资料', cases: '个案例', links: '条原文', reviews: '项待核法规' })[group]
 }
 
 function stopSearch() {
@@ -254,6 +256,7 @@ function restoreFilters(values = {}) {
 }
 
 function inScope(r, query, words, values) {
+  if (r.group === 'reviews' && values.change && r.note !== values.change) return false
   if (values.kind && r.kind !== values.kind) return false
   if (values.year && !r.when.startsWith(values.year)) return false
   if (values.change === 'new' && !r.added) return false
@@ -288,7 +291,7 @@ async function search(firstPage = 1) {
     }
     return !query.key || articleIndex(r, query.key) !== -1
   })
-  if (words.length && values.full && group !== 'links' && data.full && !query.key) {
+  if (words.length && values.full && group !== 'links' && group !== 'reviews' && data.full && !query.key) {
     setBusy(true)
     try {
       list = await scan(list, words, task)
@@ -347,6 +350,14 @@ function showPage(nextPage) {
         search()
       }, 'suggestion'))
     }
+    if (group === 'laws' && lastQuery.text && groups.reviews.some(r => hasText(normalize(r.name), tokens(lastQuery.text)))) {
+      message.textContent = '待核法规中有匹配标题，正文尚未收录。'
+      message.append(button('查看待核法规', () => {
+        switchGroup('reviews')
+        restoreFilters({ term: saved.query.text })
+        search()
+      }, 'suggestion'))
+    }
     list.append(message)
     $('detail').replaceChildren(node('p', '当前条件下没有匹配资料。', 'blank'))
     $('kindName').textContent = ''
@@ -379,7 +390,13 @@ function switchGroup(name) {
     year.add(new Option(value, value))
   }
   const change = $('change')
-  change.replaceChildren(new Option('全部收录', ''))
+  const pending = group === 'reviews'
+  year.hidden = pending
+  change.setAttribute('aria-label', pending ? '复核原因' : '收录情况')
+  change.replaceChildren(new Option(pending ? '全部原因' : '全部收录', ''))
+  if (pending) {
+    for (const reason of new Set(items.map(r => r.note))) change.add(new Option(reason, reason))
+  }
   if (data.base && items.some((r) => r.added)) {
     change.add(new Option(group === 'links' ? '新增索引' : '新增资料', 'new'))
   }
@@ -395,10 +412,10 @@ function switchGroup(name) {
     change.add(new Option('单篇原文链接', 'listed'))
   }
   change.hidden = change.options.length < 2
-  change.parentElement.classList.toggle('short', change.hidden)
-  $('advanced').hidden = group === 'links'
-  $('fullLabel').hidden = !data.full || group === 'links'
-  $('term').placeholder = { laws: '法规名称、条号或机关', cases: '案例编号、案名、案由或法院', links: data.full ? '原文标题、专题内容、来源或年份' : '原文标题、来源或年份' }[group]
+  change.parentElement.classList.toggle('short', pending || change.hidden)
+  $('advanced').hidden = pending || group === 'links'
+  $('fullLabel').hidden = !data.full || pending || group === 'links'
+  $('term').placeholder = { laws: '法规名称、条号或机关', cases: '案例编号、案名、案由或法院', reviews: '标题、来源或复核原因', links: data.full ? '原文标题、专题内容、来源或年份' : '原文标题、来源或年份' }[group]
   $('examples').replaceChildren(...examples[group].map((term) => button(term, () => {
     restoreFilters({ term })
     search()
@@ -424,7 +441,12 @@ function csv(value) {
 function download() {
   if (!results.length || !$('stop').hidden) return
   const lines = [['标题','类型','发布日或案例年份','机关、案由或备注','编号正文数','版本标注','本包补齐条数','与基线相比','关联案例数','原文网址']]
+  if (group === 'reviews') lines[0] = ['标题','来源','复核原因','说明','原文网址']
   for (const row of results) {
+    if (group === 'reviews') {
+      lines.push([row.name,row.kind,row.note,row.explanation,row.url])
+      continue
+    }
     lines.push([row.name,row.kind,row.when,row.note,row.count,row.status,row.repaired,
       data.base ? (row.added ? '新增' : '原有') : '',row.children?.length,row.url])
   }
@@ -432,7 +454,7 @@ function download() {
   const href = URL.createObjectURL(new Blob(['\uFEFF',content], {type:'text/csv;charset=utf-8'}))
   const anchor = node('a')
   anchor.href = href
-  anchor.download = '法智通-' + ({ laws:'法规', cases:'案例', links:'原文' })[group] + '目录-' + data.snapshot + '.csv'
+  anchor.download = '法智通-' + ({ laws:'法规', cases:'案例', links:'原文', reviews:'待核法规' })[group] + '目录-' + data.snapshot + '.csv'
   document.body.append(anchor)
   anchor.click()
   anchor.remove()
@@ -451,6 +473,8 @@ function about() {
     '引用线索按案例中的书名号、条号和成文名称匹配。可能有遗漏，同名版本请按时间核实。篇内查找会匹配任一输入词，目录检索会匹配全部输入词。',
     '公开案例 ' + count(cases) + ' 个，原文索引 ' + count(links) + ' 条，其中 ' + count(links.filter((r) => r.batch)) + ' 条为发布批次。索引不重复计入案例数。'
   ]
+  details.push('待复核原文 ' + fmt(data.reviewCount) + ' 项，其中待核法规 ' + count(groups.reviews)
+    + ' 项，另有案例来源 ' + fmt(data.reviewCount - groups.reviews.length) + ' 项。待核法规不计入已收录资料。')
   const topicRows = links.filter(r => r.topic)
   if (topicRows.length) {
     const total = topicRows.reduce((sum,r) => sum + r.topicCount, 0)

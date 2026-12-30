@@ -12,6 +12,14 @@ import export_catalog as reader
 
 
 class OfflineReaderTest(unittest.TestCase):
+    def test_reviews_only_include_pending_law_sources(self):
+        row = dict(feed="local", state="review", review_reason="ARTICLES",
+                   title="测试条例", source_url="https://flk.npc.gov.cn/detail?id=1")
+        records = list(reader.review_directory([row, dict(row, state="ok"), dict(row, feed="court")]))
+        self.assertEqual([r["note"] for r in records], ["条号或正文异常"])
+        with self.assertRaises(ValueError):
+            list(reader.review_directory([dict(row, source_url="https://example.com")]))
+
     def test_trailing_citations_do_not_cross_into_another_law_or_sentence(self):
         row = dict(judgment_basis="《中华人民共和国劳动合同法》第７条、第十条\n《劳动法》第一条之一",
                    full_text="《劳动合同法》第七条。另见第九条。《其他法》（2021年修订）第十三条")

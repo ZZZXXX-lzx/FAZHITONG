@@ -84,7 +84,7 @@ function procedureNames(text) {
 }
 
 function directoryQuery(term) {
-  if (group === 'links') return { text: normalize(term) }
+  if (group === 'links' || group === 'reviews') return { text: normalize(term) }
   const text = normalize(term)
   if (group === 'cases' && /^\d{1,3}$/.test(text)) return { text: '指导案例' + Number(text) + '号' }
   const issuer = group === 'laws' && text.match(/^机关:\s*(\S+)(?:\s+|$)/)

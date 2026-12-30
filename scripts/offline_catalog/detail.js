@@ -299,6 +299,14 @@ async function openRecord(row, explicit = false, history = [], query = lastQuery
   if (row.group === 'cases') {
     target.append(node('p', [row.subject, row.note, '年份按资料收录字段显示'].filter(Boolean).join('　·　'), 'explain'))
   }
+  if (row.group === 'reviews') {
+    target.append(node('p', row.note, 'note'),
+      node('p', row.explanation + '本版本未收录正文。查看官方原件需要联网。', 'explain'),
+      link('官方原文', row.url))
+    target.scrollTop = 0
+    if (explicit) target.focus({ preventScroll: true })
+    return
+  }
   target.append(actions(row))
   target.scrollTop = 0
   if (explicit) target.focus({ preventScroll: true })
