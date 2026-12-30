@@ -55,3 +55,15 @@ test('案号按索引去重并回查对应的判决内容', () => {
   const r = { fullText: n + '民事判决：支付欠款。\n一审：示例法院' + n + '\n一审：' + n + '\n二审：无案号' }
   assert.deepEqual(stages(r), [{ stage: '一审', entry: '示例法院' + n, quote: n + '民事判决：支付欠款。' }])
 })
+
+import { focusMatches, focusQuote } from '../pc-portal/src/utils/caseInsights.js'
+test('争议词对照仅选要点栏首个命中句，不混入诉请或推断立场', () => {
+  const r = { id: 5, abstractText: '原告诉请赔偿', focusPoints: '争点。不能认定合同无效。合同另有约定。' }
+  assert.equal(focusQuote(r, '赔偿'), '')
+  assert.equal(focusQuote(r, '合同'), '不能认定合同无效。')
+  const list = rank(seed, [r, { id: 6, abstractText: '合同' }])
+  assert.equal(focusMatches(list, '  '), list)
+  const picked = focusMatches(list, '合同')
+  assert.equal(picked.length, 1)
+  assert.match(report(seed, picked, '测试'), /要点原句 · 不能认定合同无效。/)
+})

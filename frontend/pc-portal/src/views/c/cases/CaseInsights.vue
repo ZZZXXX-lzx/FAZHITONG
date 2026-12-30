@@ -6,7 +6,7 @@
         >查看全库统计 →</router-link
       >
     </nav>
-    <p v-if="error" role="alert">{{ error }} <button @click="init">重试</button></p>
+    <p v-if="error" role="alert">{{ error }} <button @click="seed ? more() : init()">重试</button></p>
     <p v-if="busy" role="status">正在读取案例样本…</p>
     <template v-if="seed">
       <section>
@@ -15,6 +15,12 @@
           <router-link :to="'/cases?open=' + seed.id">查看案例详情 ↗</router-link>
         </div>
         <h1>{{ title(seed) }}</h1>
+        <div class="bar">
+          <button v-if="!isDemo(seed)" :disabled="included.has(String(seed.id))" @click="append([seed])">
+            {{ included.has(String(seed.id)) ? '基准案例已加入' : '加入基准案例' }}
+          </button>
+          <SearchReport />
+        </div>
         <aside v-if="refs.length" class="refs">
           <h3>关联法条与引用案例</h3>
           <p>按基准案例的依据栏匹配，最多展示 40 条。请核实适用版本。</p>
@@ -27,6 +33,13 @@
               {{ r.matched ? '查看条文' : '核对版本' }} ↗</router-link
             >
             <span v-else>《{{ r.lawTitle }}》{{ r.articleNo }} · 未匹配</span>
+            <button :disabled="busy" :aria-pressed="citation === cite(r)" @click="switchSample(cite(r))">
+              按此条推荐
+            </button>
+            <router-link v-if="r.regulationId" target="_blank"
+              :to="{ path: '/law-timeline', query: { id: r.regulationId, date: draft.date || undefined } }">
+              核验法规版本 ↗
+            </router-link>
             <router-link
               target="_blank"
               :to="{ path: '/cases', query: { lawArticle: '《' + r.lawTitle + '》' + r.articleNo } }"
@@ -63,6 +76,7 @@
             <option v-for="y in years" :key="y">{{ y }}</option>
           </select>
         </div>
+        <button v-if="citation" :disabled="busy" @click="switchSample('')">恢复原样本</button>
         <p>{{ scope }}。已排除基准案例、已撤下记录和重复编号。</p>
         <div class="chart">
           <button
@@ -94,9 +108,28 @@
           在已读样本内排序。案情与要点的相邻双字词频余弦相似度占 70 分，同案由加 10 分，依据栏有相同法条文本加
           20 分。排序分仅用于比较。
         </p>
+        <aside class="refs">
+          <h3>观点原句对照</h3>
+          <label>争议词 <input v-model.trim="term" maxlength="40" placeholder="例如 劳动关系" /></label>
+          <button v-if="term" @click="term = ''">清除争议词</button>
+          <p>仅匹配要点栏，每篇列出首个命中句。要点可能含典型意义或办理意见，请核对原文。</p>
+          <blockquote v-if="term">基准案例 · {{ focusQuote(seed, term) || '要点栏未命中' }}</blockquote>
+          <div class="bar">
+            <button :disabled="!available.length" @click="picked = available">全选当前展示</button>
+            <button :disabled="!picked.length" @click="picked = []">取消勾选</button>
+            <button :disabled="!picked.length" @click="append(picked)">批量加入检索报告（{{ picked.length }}）</button>
+            <SearchReport />
+          </div>
+          <p role="status">已加入的案例自动跳过。切换筛选范围会清除勾选，报告材料保留。</p>
+        </aside>
         <button v-if="filter" @click="filter = ''">{{ filter }} ×</button>
         <p v-if="!busy && !filtered.length">没有匹配样本，请调整筛选或返回检索选择其他案例。</p>
-        <article v-for="x in filtered.slice(0, limit)" :key="x.r.id">
+        <article v-for="x in visibleRows" :key="x.r.id">
+          <label v-if="!isDemo(x.r)" class="pick">
+            <input type="checkbox" v-model="picked" :value="x.r" :disabled="included.has(String(x.r.id))" />
+            {{ included.has(String(x.r.id)) ? '已加入检索报告' : '选入报告' }}
+          </label>
+          <blockquote v-if="x.quote">要点原句 · {{ x.quote }}</blockquote>
           <strong>排序分 {{ x.score }}　·　{{ x.r.caseYear || '年份不详' }}　{{ x.r.courtName }}</strong>
           <h3>
             <router-link :to="'/cases?open=' + x.r.id" target="_blank">{{ title(x.r) }} ↗</router-link>
@@ -139,7 +172,11 @@ import { ElMessage } from 'element-plus'
 const writing = ref(false),
   refs = ref([]),
   refError = ref(false)
-import { title, rank, signals, counts, report, stages } from '@/utils/caseInsights'
+import SearchReport from '@/components/SearchReport.vue'
+import { useSearchReport } from '@/store/searchReport'
+import { batchEntries } from '@/utils/searchReport'
+import { isDemo } from '@/utils/caseSource'
+import { focusQuote, focusMatches, title, rank, signals, counts, report, stages } from '@/utils/caseInsights'
 const route = useRoute(),
   seed = shallowRef(null),
   rows = shallowRef([]),
@@ -165,17 +202,41 @@ const years = computed(() =>
   [...new Set(ranked.value.map((x) => x.r.caseYear).filter(Boolean))].sort().reverse(),
 )
 const sample = computed(() => ranked.value.filter((x) => !year.value || String(x.r.caseYear) === year.value))
-const filtered = computed(() =>
+const classified = computed(() =>
   sample.value.filter(
     (x) => !filter.value || x.label === filter.value || x.hits.some((h) => h.label === filter.value),
   ),
 )
+const draft = useSearchReport()
+const term = ref('')
+const citation = ref('')
+const picked = shallowRef([])
+const filtered = computed(() => focusMatches(classified.value, term.value))
+const visibleRows = computed(() => filtered.value.slice(0, limit.value))
+const included = computed(() => new Set(draft.items.map(e => e.key).filter(k => k.startsWith('case:')).map(k => k.slice(5))))
+const available = computed(() => visibleRows.value.map(x => x.r).filter(r => !isDemo(r) && !included.value.has(String(r.id))))
+function append(records) {
+  const added = batchEntries(draft.items, records)
+  draft.items.push(...added)
+  picked.value = picked.value.filter(r => !included.value.has(String(r.id)))
+  ElMessage.success('已加入 ' + added.length + ' 篇案例')
+}
+const cite = r => '《' + r.lawTitle + '》' + r.articleNo
+function switchSample(value) {
+  if (busy.value || value === citation.value) return
+  citation.value = value
+  pages.value = total.value = 0
+  rows.value = []
+  year.value = filter.value = term.value = ''
+  more()
+}
 const query = computed(() =>
+  citation.value ? { lawArticle: citation.value } :
   seed.value?.causeName ? { causeName: seed.value.causeName } : { keyword: title(seed.value).slice(0, 12) },
 )
 const scope = computed(
   () =>
-    (seed.value.causeName ? '案由筛选' : '关键词筛选') +
+    (citation.value ? '法条筛选' : seed.value.causeName ? '案由筛选' : '关键词筛选') +
     '「' +
     Object.values(query.value)[0] +
     '」共 ' +
@@ -189,10 +250,14 @@ const scope = computed(
     ' 篇',
 )
 watch(year, () => (filter.value = ''))
-watch([year, filter], () => (limit.value = 8))
+watch([year, filter, term, citation, seed], () => {
+  picked.value = []
+  limit.value = 8
+})
 let serial = 0
 async function init() {
   const token = ++serial
+  citation.value = term.value = ''
   seed.value = null
   rows.value = []
   year.value = filter.value = error.value = ''
@@ -238,6 +303,7 @@ async function more() {
   try {
     const res = await caseApi.search({ ...query.value, page: pages.value + 1, size: 60 })
     if (token !== serial) return
+    if (pages.value) limit.value += res.list.length
     rows.value = rows.value.concat(res.list)
     pages.value++
     total.value = res.total
@@ -270,7 +336,7 @@ function excerpt() {
   return report(
     seed.value,
     filtered.value,
-    scope.value + '，导出 ' + (filter.value || '全部分类') + ' ' + filtered.value.length + ' 篇',
+    scope.value + (term.value ? '，要点包含「' + term.value + '」；基准要点原句 ' + (focusQuote(seed.value, term.value) || '未命中') : '') + '，导出 ' + (filter.value || '全部分类') + ' ' + filtered.value.length + ' 篇',
   )
 }
 function save() {
@@ -351,6 +417,9 @@ blockquote {
   padding: 12px;
   border-left: 3px solid #85bcaf;
 }
+.pick { display: block; margin-bottom: 8px; color: #086759; }
+input:not([type=checkbox]) { width: min(100%, 18em); box-sizing: border-box; }
+input:not([type=checkbox]),
 button,
 select {
   border: 1px solid #bdd7cf;

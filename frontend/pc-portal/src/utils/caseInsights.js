@@ -118,6 +118,7 @@ export function report(seed, rows, scope) {
         x.r.source || '未标来源',
         x.label + ' · 排序分 ' + x.score,
         ...x.shared,
+        ...(x.quote ? ["要点原句 · " + x.quote] : []),
         ...x.hits.map((h) => h.from + ' · ' + h.label + '：' + h.quote),
       ].join('\n'),
     ),
@@ -141,4 +142,20 @@ export function stages(r) {
     list.push({ stage: m[1], entry: m[2], quote: index < m.index && sentence ? number + sentence : '' })
   }
   return list
+}
+
+// Use only the source's focus field. Do not turn a party's request in the facts into a holding.
+export function focusQuote(row, term) {
+  const key = term.trim()
+  if (!key) return ''
+  const sentence = row.focusPoints?.match(/[^。！？\n]+[。！？]?/g)?.find(s => s.includes(key))
+  return sentence?.trim() || ''
+}
+
+export function focusMatches(rows, term) {
+  if (!term.trim()) return rows
+  return rows.flatMap(x => {
+    const quote = focusQuote(x.r, term)
+    return quote ? [{ ...x, quote }] : []
+  })
 }

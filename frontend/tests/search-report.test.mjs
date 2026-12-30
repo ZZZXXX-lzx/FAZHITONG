@@ -36,3 +36,29 @@ test('旧状态未被其他版本标签遮盖，不将缺少日期或链接视�
   const items = mergeArticles([], { ...law, effectiveDate: '', sourceUrl: '', status: '已废止', editionLabel: '资料快照' }, rows, [3])
   assert.deepEqual(reviewFlags(items[0], items, ''), ['已废止','缺少施行或生效日','缺少原文链接'])
 })
+
+import { batchEntries, checkEdition } from '../pc-portal/src/utils/searchReport.js'
+
+test('批量加入保留原有材料，排除重复、演示和撤下记录，保留官方出处', () => {
+  const row = { id: 2, source: 'https://www.court.gov.cn/shenpan/xiangqing/450721.html', abstractText: '标题\n案情' }
+  const added = batchEntries([{ key: 'case:1' }], [
+    { id: 1 }, row, { ...row, id: '2' }, { id: 3, retired: true }, { id: 4, source: 'SEED_REF' },
+  ])
+  assert.deepEqual(added.map(x => x.key), ['case:2'])
+  assert.equal(added[0].source, row.source)
+  assert.equal(added[0].parts[0].text, '案情')
+})
+
+test('报告保留选用的原版本，日期切换后不沿用不匹配的核验结果', () => {
+  const old = { ...law, publishDate: '2025-01-01' }
+  const next = { ...law, id: 2, publishDate: '2026-03-01', effectiveDate: '2026-04-01' }
+  const [entry] = mergeArticles([], old, rows, [3])
+  entry.check = checkEdition(entry, [old, next], '2026-07-01')
+  const report = reportContent([entry], '2026-07-01', '')
+  assert.match(report, /最近收录版不同/)
+  assert.match(report, /2026-03-01/)
+  assert.doesNotMatch(reportContent([entry], '2026-01-10', ''), /最近收录版不同|2026-03-01/)
+  assert.equal(entry.law.id, old.id)
+  assert.match(checkEdition(entry, [], '2026-07-01').warning, /信息已变化/)
+  assert.match(checkEdition(entry, [{ ...old, sourceState: 'changed' }], '2026-07-01').warning, /无法唯一/)
+})

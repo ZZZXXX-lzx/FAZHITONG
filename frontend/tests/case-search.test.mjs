@@ -2,14 +2,16 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
+import * as caseSource from '../pc-portal/src/utils/caseSource.js'
 import * as highlight from '../pc-portal/src/utils/highlight.js'
 import * as searchQuery from '../pc-portal/src/utils/searchQuery.js'
 
-// Execute the real page script with isolated framework/API boundaries.
+// Keep one VM realm alive for the suite. Each page still owns its module scope and mock bindings.
+const context = vm.createContext({})
+
 async function page(searchApi, query = {}, detail = {}) {
   const file = await readFile(new URL('../pc-portal/src/views/c/cases/CaseSearch.vue', import.meta.url), 'utf8')
   const source = file.match(/<script setup>([\s\S]*?)<\/script>/)[1]
-  const context = vm.createContext({})
   const route = { query, fullPath: '/cases' }
   const watches = []
   const mounts = []
@@ -26,6 +28,7 @@ async function page(searchApi, query = {}, detail = {}) {
       useRoute: () => route,
       useRouter: () => ({ push: value => navigations.push(value), replace: async value => { replacements.push(value); route.query = value.query } }),
     },
+    '@/utils/caseSource': caseSource,
     '@/utils/searchQuery': searchQuery,
     '../research/TextFinder.vue': { default: {} },
     '@/components/SearchReport.vue': { default: {} },

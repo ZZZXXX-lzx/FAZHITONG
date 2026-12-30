@@ -13,6 +13,10 @@
         </div>
         <label>报告标题<input v-model.trim="draft.name" placeholder="法律检索报告" maxlength="80" /></label>
         <label>核对日期（可选）<input type="date" v-model="draft.date" /></label>
+        <div v-if="laws.length">
+          <el-button :disabled="!validDay(draft.date)" :loading="checking" @click="checkAll">批量核验法规版本</el-button>
+          <p role="status">{{ draft.date ? '当前日期已查询 ' + checked + ' / ' + laws.length + ' 份法规' : '请选择核对日期，再查询各法规的收录版本。' }}</p>
+        </div>
         <label>研究说明<textarea rows="2" maxlength="4000" v-model="draft.notes" placeholder="记录检索范围、争议焦点和初步意见" /></label>
         <p v-if="!draft.items.length">打开法规详情勾选条文，或在案例详情点击“加入检索报告”。</p>
         <p v-else role="status">{{ draft.items.length }} 份材料 · {{ flagged }} 份待核对。日期提示不能证明效力或适用性。</p>
@@ -23,6 +27,10 @@
           <a v-if="source(entry)" :href="source(entry)" target="_blank" rel="noopener noreferrer">核对原文 ↗</a>
           <p v-else-if="entry.source">{{ entry.source }}</p>
           <p class="warning" v-if="flags(entry).length">待核对 · {{ flags(entry).join('、') }}</p>
+          <template v-if="entry.law">
+            <p v-if="entry.check?.date === draft.date && entry.check.detail">{{ entry.check.detail }}</p>
+            <router-link target="_blank" :to="{ path: '/law-timeline', query: { id: entry.law.id, date: draft.date || undefined } }">查看版本时间线 ↗</router-link>
+          </template>
           <div class="tools">
             <button :disabled="i === 0" @click="move(i,-1)">上移</button>
             <button :disabled="i === draft.items.length - 1" @click="move(i,1)">下移</button>
@@ -47,7 +55,7 @@
           <el-popconfirm title="清空材料和研究说明？" confirm-button-text="清空" cancel-button-text="取消" @confirm="draft.clear()">
             <template #reference><el-button>清空报告</el-button></template>
           </el-popconfirm>
-          <el-button type="primary" :loading="busy" :disabled="!draft.items.length" @click="save">导出 Word</el-button>
+          <el-button type="primary" :loading="busy" :disabled="checking || !draft.items.length" @click="save">导出 Word</el-button>
         </div>
       </template>
     </el-dialog>
@@ -58,7 +66,9 @@
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useSearchReport } from '@/store/searchReport'
-import { caseEntry, reportContent, reviewFlags } from '@/utils/searchReport'
+import { regulationApi } from '@/api'
+import { validDay } from '@/utils/lawTimeline'
+import { checkEdition, caseEntry, reportContent, reviewFlags } from '@/utils/searchReport'
 import { regulationSource } from '@/utils/regulation'
 import { buildDocx, downloadBlob } from '@/utils/docx'
 
@@ -66,6 +76,32 @@ const props = defineProps({ record: Object, title: String, facts: String, url: S
 const draft = useSearchReport()
 const visible = ref(false)
 const busy = ref(false)
+const checking = ref(false)
+const laws = computed(() => draft.items.filter(e => e.law))
+const checked = computed(() => laws.value.filter(e => e.check?.date === draft.date && !e.check.failed).length)
+async function checkAll() {
+  const date = draft.date
+  if (!validDay(date) || checking.value) return
+  checking.value = true
+  try {
+    const pending = laws.value
+    for (const entry of pending) delete entry.check
+    for (const entry of pending) {
+      if (date !== draft.date || !visible.value) break
+      if (!draft.items.includes(entry)) continue
+      try {
+        const rows = await regulationApi.timeline({ id: entry.law.id })
+        if (date !== draft.date || !visible.value) break
+        entry.check = checkEdition(entry, rows, date)
+      } catch {
+        if (date !== draft.date || !visible.value) break
+        entry.check = { date, failed: true, warning: '版本查询失败，请重试' }
+      }
+    }
+  } finally {
+    checking.value = false
+  }
+}
 const added = computed(() => draft.items.some(r => r.key === 'case:' + props.record?.id))
 const source = entry => regulationSource(entry.law?.sourceUrl || entry.source)?.href
 const flags = entry => reviewFlags(entry, draft.items, draft.date)
