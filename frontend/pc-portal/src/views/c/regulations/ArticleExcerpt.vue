@@ -6,6 +6,7 @@
     <span role="status">已选 {{ selected.length }} 条</span>
     <template v-if="selected.length">
       <button type="button" @click="review = !review" :aria-expanded="review">{{ review ? '收起已选' : '查看已选' }}</button>
+      <button type="button" @click="addToReport">加入检索报告</button>
       <button type="button" @click="copy">复制摘录</button>
       <button type="button" @click="download">导出 TXT</button>
       <button type="button" @click="clear">清空已选</button>
@@ -21,6 +22,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useSearchReport } from '@/store/searchReport'
 import { articleExcerpt } from '@/utils/regulation'
 
 const props = defineProps({ law: Object, articles: Array, matches: Array })
@@ -40,6 +42,15 @@ function remove(row) {
 function clear() {
   ids.value = new Set()
   review.value = false
+}
+const draft = useSearchReport()
+function addToReport() {
+  try {
+    draft.addArticles(props.law, props.articles, ids.value)
+    ElMessage.success('已合并到检索报告，重复条文只保留一次')
+  } catch (error) {
+    ElMessage.warning(error.message)
+  }
 }
 async function copy() {
   if (missing.value) return ElMessage.warning('请先移除正文缺失的条文')

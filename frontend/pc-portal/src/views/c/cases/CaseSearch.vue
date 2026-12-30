@@ -7,6 +7,7 @@
       <router-link to="/case-watch">案例追踪 →</router-link>　
       <router-link to="/case-follow">单篇追踪 →</router-link>　
       <router-link to="/studio">类案对比与研究报告 →</router-link>
+      <SearchReport />
       <LibraryFreshness group="cases" :status="stats?.library" />
     </div>
     <PracticeLibrary :selected-url="practiceBatch" @clear-topic="clearTopic" />
@@ -186,6 +187,8 @@
           <h3 v-html="highlightTerms(caseTitle(currentCase))"></h3>
           <router-link :to="{path:'/case-insights',query:{id:currentCase.id}}">案例深度分析与推荐</router-link>
           <router-link :to="{path:'/studio',query:{example:currentCase.id}}">加入类案对比</router-link>
+          <SearchReport v-if="currentCase.id && !isDemo(currentCase)" :record="currentCase"
+            :title="caseTitle(currentCase)" :facts="caseFacts(currentCase)" :url="courtSource(currentCase)" :number="entryNumber(currentCase)" />
           <el-button v-if="user.isLoggedIn" size="small" :loading="following" @click="followCase">关注单篇</el-button>
           <el-button type="primary" plain size="small" @click="research.open('CASE', currentCase.id, caseTitle(currentCase))">保存案例或批注</el-button>
         </div>
@@ -246,6 +249,7 @@
 </template>
 
 <script setup>
+import SearchReport from '@/components/SearchReport.vue'
 import TextFinder from '../research/TextFinder.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'

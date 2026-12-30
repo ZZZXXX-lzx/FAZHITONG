@@ -79,6 +79,7 @@ async function page(getDetail, search = async () => ({ total: 0 }), query = {}) 
     '@/utils/regulation': regulation,
     '@/utils/searchQuery': searchQuery,
     '../research/TextFinder.vue': { default: {} },
+    '@/components/SearchReport.vue': { default: {} },
     '@/components/LibraryFreshness.vue': { default: {} },
     './ArticleExcerpt.vue': { default: {} },
     './EditionCompare.vue': { default: {} },

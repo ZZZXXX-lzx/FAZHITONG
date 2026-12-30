@@ -28,6 +28,7 @@ async function page(searchApi, query = {}, detail = {}) {
     },
     '@/utils/searchQuery': searchQuery,
     '../research/TextFinder.vue': { default: {} },
+    '@/components/SearchReport.vue': { default: {} },
     '@/components/LibraryFreshness.vue': { default: {} },
     './PracticeLibrary.vue': { default: {} },
     './IpLibrary.vue': { default: {} },

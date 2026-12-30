@@ -8,6 +8,7 @@
           <p>按法规名称、条号或正文检索，点击条文可直接阅读。</p>
           <router-link style="color:inherit;text-decoration:underline" to="/law-timeline">法律时光机 · 查指定日期版本 →</router-link>　
           <router-link style="color:inherit;text-decoration:underline" to="/studio?tab=laws">关注更新 →</router-link>
+          <SearchReport />
           <LibraryFreshness group="laws" />
         </div>
         <div class="hero-search">
@@ -171,6 +172,7 @@
 </template>
 
 <script setup>
+import SearchReport from '@/components/SearchReport.vue'
 import ArticleExcerpt from './ArticleExcerpt.vue'
 import TextFinder from '../research/TextFinder.vue'
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
