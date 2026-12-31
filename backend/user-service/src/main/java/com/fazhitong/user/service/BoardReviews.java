@@ -107,4 +107,40 @@ public class BoardReviews {
         return Map.of("revision", task.revision(), "counts", summary, "items", page(rows).get("items"),
                 "more", rows.size() > 20);
     }
+
+    public record Edit(int section, int revision, int taskRevision, String body) {}
+
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
+    public Map<String,Object> draft(long user, long id) {
+        var task = store.task(id, user, false);
+        if (!task.participating(user)) throw missing();
+        return Map.of("taskRevision", task.revision(), "items", db.queryForList("""
+                SELECT section_no AS section,revision,editor_id AS editorId,body,
+                       DATE_FORMAT(updated_at,'%Y-%m-%d %H:%i:%s') AS updatedAt
+                FROM studio_review_draft WHERE task_id=? ORDER BY section_no
+                """, id));
+    }
+
+    @Transactional
+    public void editDraft(long user, long id, Edit edit) {
+        var task = store.task(id, user, true);
+        if (!task.participating(user)) throw missing();
+        task.checkVersion(edit.taskRevision());
+        if (!Set.of("ACTIVE", "REVIEW", "RETURNED").contains(task.stage()))
+            throw new BusinessException(403, "当前任务阶段只可查阅协同稿");
+        if (edit.section() < 1 || edit.section() > 3 || edit.body() == null || edit.body().length() > 10000)
+            throw new BusinessException(400, "请核对段落编号和字数");
+        // Task lock serializes first insert with handover, revocation and other editors.
+        var versions = db.queryForList("SELECT revision FROM studio_review_draft WHERE task_id=? AND section_no=? FOR UPDATE",
+                Integer.class, id, edit.section());
+        if (edit.revision() != (versions.isEmpty() ? 0 : versions.get(0)))
+            throw new BusinessException(409, "该段已有新版本，请核对后合并");
+        if (versions.isEmpty()) {
+            db.update("INSERT INTO studio_review_draft(task_id,section_no,revision,editor_id,body) VALUES (?,?,1,?,?)",
+                    id, edit.section(), user, edit.body());
+        } else {
+            db.update("UPDATE studio_review_draft SET revision=revision+1,editor_id=?,body=? WHERE task_id=? AND section_no=?",
+                    user, edit.body(), id, edit.section());
+        }
+    }
 }

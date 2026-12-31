@@ -1,5 +1,6 @@
 <template>
   <div class="issues" v-if="total || editor">
+    <ReviewSummary v-if="total" :task="task" />
     <div class="row line">
       <h3>复核意见</h3>
       <span v-if="isClosed(task)">任务已关闭，以下为历史记录</span>
@@ -67,6 +68,7 @@
 </template>
 <script setup>
 import { computed, nextTick, ref } from 'vue'
+import ReviewSummary from './ReviewSummary.vue'
 import { anchor } from './paragraphs'
 import { isClosed } from './board'
 import { useTaskPage } from './useTaskPage'

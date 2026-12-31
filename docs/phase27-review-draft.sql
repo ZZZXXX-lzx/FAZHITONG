@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS studio_review_draft (
+  task_id BIGINT NOT NULL,
+  section_no INT NOT NULL,
+  revision INT NOT NULL,
+  editor_id BIGINT NOT NULL,
+  body TEXT NOT NULL,
+  updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (task_id,section_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

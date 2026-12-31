@@ -14,7 +14,7 @@ SCHEMA = (
     "phase5-investment", "phase6-legal-review", "phase7-team", "phase7-system-config",
     "phase8-operation-log", "seed-regulations", "seed-regulation-articles", "phase10-platform",
     "phase11-workspaces", "phase12-matters", "phase13-research", "phase14-agenda", "phase16-inbox", "phase17-workflow", "phase18-studio-inbox",
-    "phase19-law-watch", "phase20-case-watch", "phase21-case-follow", "phase22-board", "phase23-team", "phase24-handover", "phase25-report", "phase26-report-archive",
+    "phase19-law-watch", "phase20-case-watch", "phase21-case-follow", "phase22-board", "phase23-team", "phase24-handover", "phase25-report", "phase26-report-archive", "phase27-review-draft",
 )
 TENANT_TABLES = (
     "enterprise_contract", "ip_record", "investment_record", "legal_review",
@@ -254,6 +254,7 @@ class Database:
                              "case_id contract_id revision create_time update_time"),
             "lawyer_case_activity": "id lawyer_id case_id kind content revision create_time edit_time",
             "lawyer_case_document": "case_id record_id create_time",
+            "studio_review_draft": "task_id section_no revision editor_id body updated_at",
             "research_report_version": "id user_id title materials payload saved_at",
             "research_report": "user_id revision payload updated_at",
             "research_entry": ("id user_id kind target_id saved_title source_stamp folder note revision "

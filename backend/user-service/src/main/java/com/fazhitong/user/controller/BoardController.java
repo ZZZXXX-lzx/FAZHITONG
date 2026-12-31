@@ -191,6 +191,18 @@ public class BoardController {
         return ApiResult.success();
     }
 
+    @GetMapping("/{id}/review-draft")
+    public ApiResult<?> draft(@RequestAttribute("authenticatedUserId") long user, @PathVariable long id) {
+        return ApiResult.success(reviews.draft(user, id));
+    }
+
+    @PostMapping("/{id}/review-draft")
+    public ApiResult<?> editDraft(@RequestAttribute("authenticatedUserId") long user, @PathVariable long id,
+            @RequestBody BoardReviews.Edit edit) {
+        reviews.editDraft(user, id, edit);
+        return ApiResult.success();
+    }
+
     @GetMapping("/{id}/issues")
     public ApiResult<?> issues(@RequestAttribute("authenticatedUserId") long user, @PathVariable long id,
             @RequestParam(defaultValue="false") boolean resolved, @RequestParam(defaultValue="1") int page) {

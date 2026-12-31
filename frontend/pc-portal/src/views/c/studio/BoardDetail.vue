@@ -32,6 +32,7 @@
       其他设备或成员更新了任务。请核对最新记录后再提交，本页草稿已保留。
       <button @click="changed = false">已核对新版本</button>
     </div>
+    <SharedReview v-if="task.issues" ref="shared" :task="task" :active="active" :busy="blocked" @refresh="$emit('refresh')" />
     <BoardIssues
       v-if="task.issues"
       ref="issues"
@@ -138,6 +139,7 @@ import request from '@/api/request'
 import { useUserStore } from '@/store/user'
 import { permitted, actionName, isClosed, taskDue, stages, messageOf } from './board'
 import BoardHistory from './BoardHistory.vue'
+import SharedReview from './SharedReview.vue'
 import BoardIssues from './BoardIssues.vue'
 import BoardTime from './BoardTime.vue'
 import { trackedIssues } from './team'
@@ -157,6 +159,7 @@ const busy = ref(false),
   note = ref(''),
   due = ref(props.task.due || ''),
   files = ref(),
+  shared = ref(),
   issues = ref(),
   time = ref(),
   draftIssues = ref('')
@@ -190,10 +193,10 @@ function hasSubDraft() {
   )
 }
 function hasDraft() {
-  return !!note.value.trim() || due.value !== (props.task.due || '') || hasSubDraft()
+  return shared.value?.hasDraft() || !!note.value.trim() || due.value !== (props.task.due || '') || hasSubDraft()
 }
 function disabled(key) {
-  if (annotation.value || blocked.value || (key !== 'ACCEPT' && !note.value.trim())) return true
+  if (shared.value?.hasDraft() || annotation.value || blocked.value || (key !== 'ACCEPT' && !note.value.trim())) return true
   if (issues.value?.hasDraft() || (key !== 'RETURN' && draftIssues.value.trim())) return true
   if (key === 'SUBMIT' && props.task.issues?.counts.unanswered) return true
   return key === 'APPROVE' && !!props.task.pendingReviews
