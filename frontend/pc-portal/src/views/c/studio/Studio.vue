@@ -63,7 +63,7 @@
       <section v-if="tab === 'export'">
         <h2>加密档案</h2>
         <p>
-          包含选中案例、已提取的材料文字、合同、工作记录与草稿。不含原始附件、临时输入和浏览器关注列表。请妥善保存口令，遗失无法找回。
+          包含选中案例、材料文字和所选压缩预览图、合同、工作记录与草稿。不含原始附件、临时输入和浏览器关注列表。请妥善保存口令，遗失无法找回。
         </p>
         <div class="row">
           <input
@@ -81,6 +81,8 @@
         </div>
         <p role="status">{{ archiveMessage }}</p>
       </section>
+      <LocalCopies v-show="tab === 'export'" :s="s" :linked="linked" :password="password" :saving="saving"
+        @saving="saveState" @restore="restoreFile" @saved="savedLocal" />
       <AccountArchive
         v-if="user.isLoggedIn"
         :active="tab === 'export'"
@@ -127,6 +129,7 @@ import Materials from './Materials.vue'
 import { validWorkflow } from './workflow'
 import ProgressBoard from './ProgressBoard.vue'
 import TeamBoard from './TeamBoard.vue'
+import LocalCopies from './LocalCopies.vue'
 import AccountArchive from './AccountArchive.vue'
 import { dayKey, finished, reminders, deadline, validProgress } from './progress'
 import CaseAnalysis from './CaseAnalysis.vue'
@@ -302,6 +305,11 @@ function saveState(value) {
   saving.value = value
   if (value) archiveMessage.value = ''
 }
+function savedLocal(snapshot) {
+  password.value = ''
+  dirty.value = snapshot !== JSON.stringify(s.value)
+  if (dirty.value) archiveMessage.value = '保存期间出现新修改，请再次保存。'
+}
 function synced(link, snapshot) {
   linked.value = link
   password.value = ''
@@ -319,11 +327,14 @@ async function restore(e) {
   e.target.value = ''
   if (file) await restoreFile(file, null)
 }
-async function restoreFile(file, link) {
+async function restoreFile(file, link, local = false) {
   const visit = archiveVisit
+  archiveMessage.value = '正在解密档案…'
   saving.value = true
   try {
-    const r = await unseal(file, password.value)
+    const data = await unseal(file, password.value)
+    const r = local ? data.work : data
+    if (local) link = data.linked
     if (user.token !== openedSession || (localStorage.getItem('token') || '') !== openedSession) return
     if (visit !== archiveVisit) throw Error('已切换工具，本次恢复已取消。请核对本页内容后重试。')
     for (const [k, v] of Object.entries(empty())) {
@@ -342,12 +353,16 @@ async function restoreFile(file, link) {
         (f) =>
           (f.response == null || typeof f.response === 'string') &&
           typeof f.text === 'string' &&
-          typeof f.name === 'string',
+          typeof f.name === 'string' &&
+          (f.preview == null || (typeof f.preview === 'string' && /^data:image\/jpeg;base64,[a-zA-Z0-9+/]+={0,2}$/.test(f.preview))),
       ) ||
       !r.contracts.every((c) => typeof c.text === 'string')
     )
       throw Error('无效材料')
-    if (hasChanges() && !confirm('恢复将替换本页内容和未提交草稿，是否继续？')) return
+    if (hasChanges() && !confirm('恢复将替换本页内容和未提交草稿，是否继续？')) {
+      archiveMessage.value = '已取消恢复。'
+      return
+    }
     source.value = null
     linked.value = link
     s.value = r
@@ -355,7 +370,7 @@ async function restoreFile(file, link) {
     mask.value = true
     password.value = ''
     dirty.value = false
-    archiveMessage.value = link
+    archiveMessage.value = local ? '已恢复本机副本。联网后请核对账号版本，再选择更新或另存。' : link
       ? '已恢复个人档案 #' + link.id + '，版本 ' + link.revision + '。'
       : '已恢复，原始附件请另行保管。'
   } catch (err) {

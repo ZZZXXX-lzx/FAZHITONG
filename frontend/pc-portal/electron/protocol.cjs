@@ -55,6 +55,7 @@ function createHandler(roots, gateway, fetchFile, send = fetch) {
       return proxyApi(request, gateway + pathname + url.search, send)
     }
     if (request.method !== 'GET') return new Response(null, { status: 405 })
+    if (pathname === "/archive-scope") return Response.json(gateway)
 
     // Vite emits flat asset names. Never resolve renderer-supplied paths as
     // arbitrary files, including on Windows. History routes load the Vue shell.

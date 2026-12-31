@@ -19,6 +19,10 @@
       /></label>
       <label class="pick camera">拍照识别<input hidden type="file" capture="environment"
         accept="image/jpeg,image/png,image/webp" :disabled="reading" @change="read" /></label>
+      <label class="pick">图片归档<input hidden type="file" accept="image/jpeg,image/png,image/webp"
+        multiple :disabled="reading" @change="read($event,true)" /></label>
+      <label class="pick camera">拍照归档<input hidden type="file" accept="image/jpeg,image/png,image/webp"
+        capture="environment" :disabled="reading" @change="read($event,true)" /></label>
       <button v-if="reading" type="button" @click="stopImport">停止导入</button>
       <button
         @click="
@@ -36,6 +40,7 @@
       </button>
       <button @click="$emit('report')">导出目录</button>
     </div>
+    <p>图片归档会把压缩图随加密档案保存，无需联网识别。请另存原件，上传档案前核对图片中的个人信息。</p>
     <p role="status">{{ message }}</p>
     <p v-for="(err, index) in errors" :key="index" role="alert">{{ err }}</p>
     <input
@@ -63,6 +68,10 @@
           aria-label="证明目的"
           @input="f.verified = false"
         />
+        <div v-if="f.preview">
+          <img :src="f.preview" alt="卷宗图片压缩预览" />
+          <button @click="removePreview(f)">移除预览图</button>
+        </div>
         <textarea v-model="f.text" aria-label="材料正文" rows="5" @input="f.verified = false"></textarea>
         <div class="row">
           <label><input type="checkbox" v-model="f.verified" /> 已对照原件</label>
@@ -87,6 +96,7 @@
 </template>
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { photoRecord } from './photo'
 import { directory, timeline } from './core'
 const { s } = defineProps({ s: Object })
 const emit = defineEmits(['report', 'deal'])
@@ -117,7 +127,13 @@ function stopImport() {
 }
 onBeforeUnmount(stopImport)
 
-async function read(e) {
+function removePreview(file) {
+  if (confirm('仅移除预览图，保留本条材料文字？')) {
+    delete file.preview
+    file.verified = false
+  }
+}
+async function read(e, photo = false) {
   const files = Array.from(e.target.files)
   e.target.value = ''
   if (!files.length || active) return
@@ -131,7 +147,7 @@ async function read(e) {
   filter.value = ''
   let added = 0
   try {
-    const { readFile } = await import('./files')
+    const readFile = photo ? photoRecord : (await import('./files')).readFile
     for (const file of files) {
       if (signal.aborted) return
       report('正在处理 ' + file.name)
@@ -158,5 +174,6 @@ async function read(e) {
 </script>
 
 <style scoped>
+img { display:block; max-width:100%; max-height:70vh; object-fit:contain; margin:10px auto }
 @media (hover: hover) and (pointer: fine) { .pick.camera { display: none } }
 </style>

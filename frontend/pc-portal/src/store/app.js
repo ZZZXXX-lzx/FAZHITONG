@@ -1,3 +1,4 @@
+import { alertRules, shouldAlert } from '../utils/alertRules.js'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { userApi, notificationApi } from '@/api'
@@ -40,7 +41,7 @@ export const useAppStore = defineStore('app', () => {
       if (desktop.value && inboxReady.value && document.hidden &&
           (result.unread > unread.value || result.due > due.value)) desktopAlert()
       if (import.meta.env?.MODE === 'mobile' && localStorage.getItem('nativeAlerts') === 'on'
-          && inboxReady.value && (result.unread > unread.value || result.due > due.value)) {
+          && inboxReady.value && shouldAlert(alertRules(), {unread:unread.value, due:due.value}, result)) {
         import('@capacitor/local-notifications').then(({ LocalNotifications }) => {
           if (request !== inboxRequest || localStorage.getItem('nativeAlerts') !== 'on') return
           return LocalNotifications.schedule({ notifications: [

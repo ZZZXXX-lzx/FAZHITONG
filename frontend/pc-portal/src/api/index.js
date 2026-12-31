@@ -23,7 +23,7 @@ export const userApi = {
   submitEnterprise: (data) => request.post('/user/enterprise/submit', data),
   roles: () => request.get('/user/roles'),
   perms: () => request.get('/user/role/perms'),
-  systemConfig: () => request.get('/user/system-config'),
+  systemConfig: () => request.get('/user/system-config', { quiet: true }),
 }
 
 const agenda = '/user/agenda'
