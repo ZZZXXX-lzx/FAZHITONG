@@ -39,7 +39,21 @@
     <p>按明确标注的金额、日期、期限和比例查找差异。仅一版识别到时，请核实另一版是否改用其他写法。</p>
     <p v-if="comparison.truncated" role="alert">每版最多核对 200 条，请拆分长合同。</p>
     <p v-if="!comparison.checks.length">未发现可列出的字段差异，请继续对照原文。</p>
-    <article v-for="item in comparison.checks" :key="item.label">
+    <div v-if="list.items.length" class="check-tools">
+      <p>已记入 {{ list.items.length - pending.length }} 项，未记入 {{ pending.length }} 项。记入意见后仍需人工核实。</p>
+      <div class="row">
+        <label><input v-model="pendingOnly" type="checkbox" /> 只看未记入</label>
+        <button :disabled="!pending.length" @click="append(pending)">记入全部未记入项</button>
+        <button :disabled="!visible.length" @click="download">导出当前清单 CSV</button>
+      </div>
+      <small>清单包含版本名和原文片段，请妥善保管。每项意见最多摘录 12 条，清单列出全部已识别差异值。</small>
+      <p v-if="!visible.length">当前差异均已记入，取消筛选可查看全部。</p>
+    </div>
+    <div v-if="list.previous.length" class="previous">
+      <p role="status">有 {{ list.previous.length }} 条旧意见与当前对比不一致，可能来自其他版本或已手动修改。请核实后再使用。</p>
+      <button v-for="(hit,i) in list.previous" :key="hit.start" @click="locateOpinion(hit)">查看旧意见 {{ i+1 }} · {{ hit.label }}</button>
+    </div>
+    <article v-for="item in visible" :key="item.label">
       <h3>{{ item.label }} · {{ item.reason }}</h3>
       <div class="paired">
         <div v-for="(title, side) in ['基准版','审阅版']" :key="title">
@@ -52,8 +66,8 @@
           </div>
         </div>
       </div>
-      <button class="primary" :disabled="s.review.includes(note(item))" @click="append(item)">
-        {{ s.review.includes(note(item)) ? '已记入意见' : '记入审查意见' }}
+      <button class="primary" :disabled="item.recorded" @click="append([item])">
+        {{ item.recorded ? '已记入意见' : '记入审查意见' }}
       </button>
     </article>
     <p role="status">{{ recorded }}</p>
@@ -74,6 +88,7 @@
       }}
     </p>
     <textarea
+      ref="opinion"
       v-model="s.review"
       placeholder="记录审查意见、修订理由及需进一步确认的条款"
       aria-label="合同意见"
@@ -83,7 +98,9 @@
 </template>
 <script setup>
 import { ref, computed, watch } from 'vue'
-import { compareFields, reviewBasis } from './fieldReview.js'
+import { save } from './files'
+import { reviewList, reviewCsv } from './reviewList.js'
+import { compareFields } from './fieldReview.js'
 import { clauses } from './core'
 const { s } = defineProps({ s: Object })
 const left = ref(0),
@@ -104,13 +121,24 @@ function locate(row) {
   el.setSelectionRange(row.start,row.end)
   el.scrollIntoView({block:'center'})
 }
-function note(item) {
-  return '【待核对】' + item.label + ' · ' + item.reason + '\n' + reviewBasis(item.rows)
+const opinion = ref(null)
+const pendingOnly = ref(false)
+const list = computed(() => reviewList(comparison.value.checks, s.review))
+const pending = computed(() => list.value.items.filter(item => !item.recorded))
+const visible = computed(() => pendingOnly.value ? pending.value : list.value.items)
+function locateOpinion(hit) {
+  opinion.value.focus()
+  opinion.value.setSelectionRange(hit.start,hit.end)
+  opinion.value.scrollIntoView({block:'center'})
 }
-function append(item) {
-  s.review = [s.review,note(item)].filter(Boolean).join('\n\n')
-  recorded.value = item.label + '已写入下方合同意见，导出合同检查时将一并收录。'
+function append(items) {
+  s.review = [s.review,...items.map(item => item.note)].filter(Boolean).join('\n\n')
+  recorded.value = '已写入 ' + items.length + ' 项，导出合同检查时将一并收录。'
 }
+function download() {
+  save(new Blob([reviewCsv(visible.value,comparison.value.truncated)], {type:'text/csv;charset=utf-8'}), '合同条款核对.csv')
+}
+watch([left,right], () => { pendingOnly.value = false })
 watch(
   () => s.contracts.length,
   (n) => {
@@ -143,6 +171,12 @@ async function compare() {
 }
 </script>
 <style scoped>
+.check-tools,.previous { padding:14px; background:#edf6f3; border-radius:10px; margin:12px 0; overflow-wrap:anywhere }
+.check-tools input { width:auto; min-width:0 }
+.check-tools small { display:block; margin-top:10px }
+.previous { background:#fff5de }
+.previous button { margin:4px; max-width:100%; white-space:normal }
+.paired > div { overflow-wrap:anywhere }
 .paired { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:12px 0 }
 .paired > div { padding:12px; background:#f2f7f5; border-radius:10px }
 .paired small { display:block; color:#47615a; margin-bottom:8px }

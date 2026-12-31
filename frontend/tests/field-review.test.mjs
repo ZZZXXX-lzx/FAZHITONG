@@ -50,3 +50,30 @@ test('咨询预检遮盖联系方式、证件和邮箱，保留时间与金额',
   assert.equal(t.scene,'劳动争议')
   assert.ok(!t.missing.includes('发生时间'))
 })
+
+import {reviewList,reviewCsv,reviewNote} from '../pc-portal/src/views/c/studio/reviewList.js'
+const pair = compareFields([{name:'基准版',text:'押金10元。尾款20元。'},{name:'审阅版',text:'押金20元。尾款30元。'}],true).checks
+
+test('旧版意见及手写文字可混用，修改后提示回看',()=>{
+  const text = '手写意见\r\n'+reviewNote(pair[0]).replaceAll('\n','\r\n')
+  const list = reviewList(pair,text)
+  assert.deepEqual(list.items.map(i=>i.recorded),[true,false])
+  assert.equal(list.previous.length,0)
+  const changed = reviewList(pair,text+'（补录）')
+  assert.equal(changed.items[0].recorded,false)
+  assert.equal(changed.previous.length,1)
+  assert.equal(changed.previous[0].start,5)
+  assert.equal(reviewList([],text).previous.length,1)
+})
+test('清单含中文标记、引号转义、截断说明，防止原文作为公式打开',()=>{
+  const csv = reviewCsv([{...pair[0],recorded:true,rows:[{source:' +1',value:'20元',quote:'\t=1,"甲"'}]}],true)
+  assert.ok(csv.startsWith('\ufeff'))
+  assert.ok(csv.includes('"已记入","\' +1","20元","\' =1,""甲"""'))
+  assert.match(csv,/存在截断/)
+})
+test('清单保留意见摘录以外的多值',()=>{
+  const rows = Array.from({length:18},(_,i)=>({...pair[0].rows[0],value:i+'元'}))
+  const list = reviewList([{...pair[0],rows}],'')
+  assert.match(list.items[0].note,/另有 6 条/)
+  assert.equal(reviewCsv(list.items,false).split('\r\n').length,19)
+})
