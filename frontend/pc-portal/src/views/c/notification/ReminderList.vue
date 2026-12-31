@@ -112,13 +112,16 @@ function relative(row) {
   const days = Math.round((Date.parse(date) - Date.parse(today.value)) / 86400000)
   return days < 0 ? '逾期 ' + (-days) + ' 天' : days === 1 ? '明天' : days + ' 天后'
 }
-async function load() {
-  const result = await fetchPage(props.state.page)
+async function load(options) {
+  const silent = options?.silent === true
+  const result = await fetchPage(props.state.page, silent)
+  if (silent && !result) return
   if (result) {
     summary.value = result.details
     if (result.page !== props.state.page) emit('move', {}, result.page)
   } else if (error.value) summary.value = null
-  if (active) app.refreshInbox()
+  if (active && result) app.refreshInbox()
+  return !!result
 }
 
 async function change(row, next) {
@@ -139,7 +142,7 @@ async function change(row, next) {
 }
 watch(() => props.state, load, { immediate: true })
 onBeforeUnmount(() => { active = false })
-defineExpose({ loading, load })
+defineExpose({ load, loading, busy })
 </script>
 
 <style scoped src="./reminders.css"></style>

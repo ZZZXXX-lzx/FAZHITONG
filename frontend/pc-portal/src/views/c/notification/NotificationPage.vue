@@ -17,6 +17,8 @@
       </button>
       <span role="status">{{ permissionHint || '仅本标签页后台运行时检查未读或到期数量增加。刷新后关闭，提醒不展示业务内容。' }}</span>
     </div>
+    <WebPush v-if="web" />
+    <p class="sync-state" role="status">{{ syncHint }}</p>
     <nav aria-label="消息与提醒">
       <router-link to="/notifications" :aria-current-value="!state.reminders ? 'page' : 'false'" :class="{ active: !state.reminders }">
         <el-icon><Message /></el-icon>站内消息
@@ -33,7 +35,8 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
+import WebPush from './WebPush.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { AlarmClock, Calendar, Message, Refresh } from '@element-plus/icons-vue'
 import { useUserStore } from '@/store/user'
@@ -46,6 +49,35 @@ const user = useUserStore(), app = useAppStore()
 const route = useRoute(), router = useRouter()
 const state = computed(() => inboxState(route.query, user.userType))
 const panel = ref(null)
+const web = import.meta.env.MODE !== 'mobile' && location.protocol === 'https:'
+const syncHint = ref('消息和提醒每 20 秒同步一次')
+let timer, pending = false
+async function sync() {
+  const target = panel.value
+  if (!target || pending || target.busy || target.loading || document.hidden ||
+      Array.from(document.querySelectorAll('[role=dialog],.el-message-box')).some(el => el.getClientRects().length) || !user.token) return
+  if (!navigator.onLine) {
+    syncHint.value = '网络已断开，当前保留上次结果'
+    return
+  }
+  pending = true
+  try {
+    const ok = await target.load({ silent:true })
+    if (panel.value === target) syncHint.value = ok
+      ? '已同步至 ' + new Date().toLocaleTimeString('zh-CN') + ' · 每 20 秒检查'
+      : '同步未完成，已保留上次结果，将自动重试'
+  } finally { pending = false }
+}
+onMounted(() => {
+  timer = window.setInterval(sync, 20000)
+  for (const event of ['online','offline','pageshow']) window.addEventListener(event,sync)
+  document.addEventListener('visibilitychange',sync)
+})
+onBeforeUnmount(() => {
+  clearInterval(timer)
+  for (const event of ['online','offline','pageshow']) window.removeEventListener(event,sync)
+  document.removeEventListener('visibilitychange',sync)
+})
 
 const desktopSupported = window.isSecureContext && typeof window.Notification === 'function'
 const permissionHint = ref('')
@@ -77,6 +109,7 @@ function move(patch, page = 1) {
 </script>
 
 <style scoped>
+.sync-state { color:var(--muted); font-size:13px; margin:0 0 10px }
 .desktop-setting { display:flex; align-items:center; flex-wrap:wrap; gap:10px; font-size:13px; color:var(--muted); margin-bottom:16px; }
 .inbox { width: min(1040px, calc(100% - 48px)); margin: 30px auto 64px; }
 .fzt-actions a { gap: 6px; color: var(--green); }

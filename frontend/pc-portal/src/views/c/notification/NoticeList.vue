@@ -77,10 +77,13 @@ const { rows, total, page, size, loading, error, load: fetchPage } = usePagedQue
 const unread = computed(() => rows.value.filter(row => !row.isRead).map(row => row.id))
 let active = true
 
-async function load() {
-  const result = await fetchPage(props.state.page)
+async function load(options) {
+  const silent = options?.silent === true
+  const result = await fetchPage(props.state.page, silent)
+  if (silent && !result) return
   if (result && result.page !== props.state.page) emit('move', {}, result.page)
-  if (active) app.refreshInbox()
+  if (active && result) app.refreshInbox()
+  return !!result
 }
 async function mark(ids, read) {
   if (busy.value || !ids.length) return
@@ -110,7 +113,7 @@ async function remove(item) {
 }
 watch(() => props.state, load, { immediate: true })
 onBeforeUnmount(() => { active = false })
-defineExpose({ load, loading })
+defineExpose({ load, loading, busy })
 </script>
 
 <style scoped>

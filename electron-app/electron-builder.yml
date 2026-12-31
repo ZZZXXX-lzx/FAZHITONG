@@ -10,7 +10,7 @@ files:
   - "!node_modules"
   - from: .renderer/electron
     to: electron
-    filter: [desktop.cjs, protocol.cjs]
+    filter: [desktop.cjs, protocol.cjs, update.cjs]
   - from: .renderer/portal
     to: portal
   - from: .renderer/admin

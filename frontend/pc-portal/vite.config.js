@@ -48,6 +48,7 @@ export default defineConfig(({ mode, command }) => {
           ],
         },
         workbox: {
+          importScripts: ['/device-push.js'],
           globIgnores: ['**/tesseract-core*.js','**/worker.min-*.js'],
           // Fresh HTML on reload, with a precached shell only when offline.
           navigateFallback: null,

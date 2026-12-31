@@ -14,23 +14,26 @@ export function usePagedQuery(fetchPage, size = 10) {
     error.value = loading.value = false
   }
 
-  async function load(next = page.value) {
-    if (!active) return
+  async function load(next = page.value, silent = false) {
+    if (!active || (silent && loading.value)) return
     const request = ++version
     page.value = next
-    loading.value = true
-    error.value = false
-    rows.value = []
+    if (!silent) {
+      loading.value = true
+      error.value = false
+      rows.value = []
+    }
     try {
       const result = await fetchPage({ page: next, size })
       if (version !== request) return
       const last = Math.max(1, Math.ceil(result.total / size))
       if (next > last) return load(last)
+      error.value = false
       total.value = result.total
       rows.value = result.list
       return result
     } catch {
-      if (request === version) { total.value = 0; error.value = true }
+      if (!silent && request === version) { total.value = 0; error.value = true }
     } finally {
       if (request === version) loading.value = false
     }

@@ -1,0 +1,48 @@
+{
+    admin off
+    skip_install_trust
+    auto_https disable_redirects
+}
+
+{$FZT_SITE} {
+    bind {$FZT_BIND:127.0.0.1}
+    encode gzip
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Frame-Options DENY
+    }
+    handle /api/device/* {
+        reverse_proxy 127.0.0.1:8499
+    }
+    handle /api/* {
+        reverse_proxy 127.0.0.1:{$GATEWAY_PORT:8080}
+    }
+    handle_path /downloads/* {
+        root * "{$FZT_DOWNLOADS}"
+        header Content-Disposition attachment
+        header Cache-Control no-store
+        file_server
+    }
+    @internal path /desktop /desktop/* /mobile /mobile/* /admin /admin/*
+    handle @internal {
+        respond 404
+    }
+    handle {
+        root * "{$FZT_WEB}"
+        try_files {path} /index.html
+        file_server
+    }
+}
+
+http://127.0.0.1:{$FZT_ADMIN_PORT:9494} {
+    bind 127.0.0.1
+    handle /api/* {
+        reverse_proxy 127.0.0.1:{$GATEWAY_PORT:8080}
+    }
+    handle {
+        root * "{$FZT_ADMIN}"
+        try_files {path} /index.html
+        file_server
+    }
+}

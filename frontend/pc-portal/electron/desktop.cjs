@@ -11,6 +11,27 @@ function configurations() {
   return { ...local, ...process.env }
 }
 
+let downloading = false
+async function getUpdate(win, url) {
+  if (downloading) return
+  downloading = true
+  try {
+    const {updateTarget,download} = require('./update.cjs')
+    const target = updateTarget(url,app.getVersion(),gatewayOrigin(configurations()),process.platform,process.arch)
+    if (!target) throw Error()
+    const {response} = await dialog.showMessageBox(win,{
+      message:'下载法智通 ' + target.version + ' 并校验文件？',detail:target.url,
+      buttons:['取消','下载'],defaultId:0,cancelId:0,
+    })
+    if (response === 1) {
+      const filename = await download(target,app.getPath('downloads'))
+      shell.showItemInFolder(filename)
+    }
+  } catch {
+    dialog.showErrorBox('暂时无法下载','请确认已配置 HTTPS 网关，且已发布对应平台的安装包与校验文件。')
+  } finally { downloading = false }
+}
+
 function allowNavigation(win, home) {
   const trusted = new URL(home)
   win.webContents.on('will-navigate', (event, address) => {
@@ -18,6 +39,10 @@ function allowNavigation(win, home) {
     if (url.protocol !== trusted.protocol || url.host !== trusted.host) event.preventDefault()
   })
   win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('fzt-update:') && trusted.protocol === 'fzt:' && trusted.host === 'portal') {
+      getUpdate(win,url)
+      return { action: 'deny' }
+    }
     const target = URL.canParse(url) && new URL(url)
     if (target && ['http:', 'https:'].includes(target.protocol) && !target.username && !target.password) {
       dialog.showMessageBox(win, {

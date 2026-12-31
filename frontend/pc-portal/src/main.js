@@ -24,7 +24,12 @@ import { useUserStore } from '@/store/user'
 import { watch } from 'vue'
 import { clearSessions } from '@/utils/researchSession'
 const userStore = useUserStore(pinia)
-watch(() => userStore.token, clearSessions, { flush: 'sync' })
+watch(() => userStore.token, (_, previous) => {
+  clearSessions()
+  if (previous && localStorage.getItem('fzt.push')) {
+    import('./utils/push').then(mod => mod.disconnect(previous)).catch(() => {})
+  }
+}, { flush: 'sync' })
 // When only the token survived, the router restores the account before fetching permissions.
 if (!userStore.isLoggedIn || userStore.profileReady) userStore.loadPerms()
 
