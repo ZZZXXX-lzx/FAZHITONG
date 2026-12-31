@@ -24,6 +24,16 @@
             maxlength="1000" show-word-limit
           />
           <Dictation v-if="native" v-model="question" />
+          <aside v-if="question.trim()" class="preflight" aria-label="提问前核对">
+            <strong>提问前核对 · {{ check.scene }}</strong>
+            <p>{{ check.followup }}</p>
+            <p v-if="check.missing.length">可补充 {{ check.missing.join('、') }}</p>
+            <div v-if="check.masked !== question" class="sensitive">
+              <p>发现疑似联系方式或长号码。遮盖后请核对姓名、地址和金额。</p>
+              <el-button size="small" @click="question = check.masked">遮盖号码和邮箱</el-button>
+            </div>
+            <small>本机按关键词提示，点击“立即咨询”才提交。</small>
+          </aside>
           <div class="ai-actions">
             <el-button type="primary" :loading="aiLoading" @click="askAI">立即咨询</el-button>
             <el-button v-if="question" @click="question = ''">清空</el-button>
@@ -34,6 +44,7 @@
           </div>
           <div v-else-if="aiAnswer" class="answer-box">
             <div class="answer-head"><strong>{{ sourceLabel(answerSource) }}</strong><el-tag size="small" type="success">已保存为咨询记录</el-tag></div>
+            <p v-if="submitted !== question.trim()" role="status">输入已修改，以下答复对应上一次提交。</p>
             <p style="white-space:pre-wrap">{{ aiAnswer }}</p>
           </div>
         </el-card>
@@ -129,6 +140,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { consultationApi } from '@/api'
 import { useUserStore } from '@/store/user'
+import { preflight } from './preflight'
 import { useMobile } from '@/utils/device'
 
 const native = import.meta.env.MODE === "mobile"
@@ -138,6 +150,8 @@ const userStore = useUserStore()
 const isMobile = useMobile()
 
 const question = ref('')
+const check = computed(() => preflight(question.value))
+const submitted = ref('')
 const aiAnswer = ref('')
 const aiLoading = ref(false)
 const lawyerLoading = ref(false)
@@ -233,6 +247,7 @@ async function askAI() {
   aiAnswer.value = ''
   try {
     const data = await consultationApi.create({ title: Array.from(q).slice(0, 20).join(''), question: q, type: 'AI' })
+    submitted.value = q
     answerSource.value = data.answerSource
     aiAnswer.value = data.answer || '咨询已保存'
     activeTab.value = 'AI'
@@ -287,6 +302,11 @@ function formatTime(time) {
 </script>
 
 <style scoped>
+.preflight { margin:12px 0; padding:14px; border-radius:10px; background:#eff7f4; color:#174d41; font-size:14px; line-height:1.65; overflow-wrap:anywhere }
+.preflight p { margin:4px 0 }
+.preflight small { color:#50665f }
+.sensitive { color:#874413; padding:8px 0 }
+
 .consultation-page { max-width: 1200px; margin: 0 auto; padding: 32px 20px; }
 .page-header { margin-bottom: 24px; }
 .page-header h2 { font-size: 24px; }

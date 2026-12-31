@@ -1,3 +1,4 @@
+import { evidenceChecks } from './fieldReview.js'
 import { taskLines } from './progress.js'
 import { relation, discrepancies, questionDone } from './workflow.js'
 import { classify, scenes, directory, timeline } from './core.js'
@@ -165,7 +166,7 @@ export function analyze(s) {
       basis: money.map((x) => x.source + ' ' + Number(x.amount.toFixed(4)) + ' 元').join('；'),
       action: '分项核对本金、付款和余额。不同金额可能属于不同交易。',
     })
-  risks.push(...discrepancies(facts, files, dir))
+  risks.push(...discrepancies(facts, files, dir), ...evidenceChecks(facts, files, dir))
   const outline = [
     '核对当事人身份、代理范围和各项请求，确认哪些事实无争议。',
     scene[4],

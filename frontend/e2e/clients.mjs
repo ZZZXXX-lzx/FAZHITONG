@@ -42,7 +42,11 @@ for (const engine of [chromium, webkit, firefox]) {
     await page.getByText('开启本机提醒').waitFor()
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     await page.goto('https://localhost/studio?tab=files')
-    await page.locator('input[capture=environment]').waitFor({state:'attached'})
+    for (const label of ['拍照识别','拍照归档']) {
+      const camera = page.getByLabel(label, {exact:true})
+      await camera.waitFor({state:'attached'})
+      assert.equal(await camera.getAttribute('capture'),'environment')
+    }
     assert.deepEqual(errors, [])
     console.log(engine.name(), 'gateway, version, device options, capture OK')
   } finally { await browser.close() }

@@ -119,6 +119,9 @@
           <h3>{{ r.name }}</h3>
           <p style="white-space: pre-wrap">依据 · {{ r.basis }}</p>
           <b>建议核查</b>　{{ r.action }}
+          <div v-if="r.fileIndexes" class="row">
+            <button v-for="idx in r.fileIndexes" :key="idx" @click="inspect(idx)">查看证据 {{ idx + 1 }} 原文</button>
+          </div>
         </article>
         <button @click="$emit('files')">返回材料核查</button>
       </section>
