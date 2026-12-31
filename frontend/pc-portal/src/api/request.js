@@ -1,3 +1,4 @@
+import { gateway } from '@/utils/clients'
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
@@ -9,6 +10,11 @@ const request = axios.create({
 })
 
 request.interceptors.request.use((config) => {
+  if (import.meta.env?.MODE === 'mobile' && import.meta.env.VITE_API_BASE === 'setup') {
+    const address = gateway(localStorage.getItem('nativeGateway'))
+    if (!address) throw Error('请先绑定服务地址')
+    config.baseURL = address
+  }
   const { token } = useUserStore()
   // A different tab can switch accounts before this tab receives its storage event.
   if ((localStorage.getItem('token') || '') !== token) {

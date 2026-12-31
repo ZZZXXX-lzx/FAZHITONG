@@ -1,3 +1,4 @@
+icon: icon.png
 appId: com.fazhitong.desktop
 productName: 法智通
 copyright: Copyright © 2026 FaZhiTong
@@ -7,12 +8,12 @@ directories:
 files:
   - main.js
   - "!node_modules"
-  - from: ../frontend/pc-portal/electron
+  - from: .renderer/electron
     to: electron
     filter: [desktop.cjs, protocol.cjs]
-  - from: ../frontend/pc-portal/dist/desktop
+  - from: .renderer/portal
     to: portal
-  - from: ../frontend/admin/dist/desktop
+  - from: .renderer/admin
     to: admin
 win:
   target:
@@ -25,3 +26,9 @@ nsis:
   createDesktopShortcut: true
   shortcutName: 法智通
   uninstallDisplayName: 法智通 - 卸载
+mac:
+  category: public.app-category.productivity
+  target: dmg
+  identity: "-"
+toolsets:
+  nsis: "1.2.1"

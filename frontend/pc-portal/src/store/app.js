@@ -39,6 +39,15 @@ export const useAppStore = defineStore('app', () => {
       if (request !== inboxRequest) return
       if (desktop.value && inboxReady.value && document.hidden &&
           (result.unread > unread.value || result.due > due.value)) desktopAlert()
+      if (import.meta.env?.MODE === 'mobile' && localStorage.getItem('nativeAlerts') === 'on'
+          && inboxReady.value && (result.unread > unread.value || result.due > due.value)) {
+        import('@capacitor/local-notifications').then(({ LocalNotifications }) => {
+          if (request !== inboxRequest || localStorage.getItem('nativeAlerts') !== 'on') return
+          return LocalNotifications.schedule({ notifications: [
+            { id: 133, title: '法智通', body: '有新的消息或到期事项，请打开消息中心查看。' },
+          ] })
+        }).catch(() => {})
+      }
       unread.value = result.unread
       due.value = result.due
       inboxReady.value = true

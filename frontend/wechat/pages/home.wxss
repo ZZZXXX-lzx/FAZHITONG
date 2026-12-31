@@ -1,0 +1,10 @@
+page { padding: 32rpx; background: #f4f7f5; color: #465e58; font-size: 28rpx; line-height: 1.75; word-break: break-all }
+.card { margin: 26rpx 0; padding: 30rpx; background: white; border-radius: 24rpx }
+.title { color: #123e37; font-weight: 600; font-size: 32rpx; margin-bottom: 14rpx }
+.group { display: flex; align-items: center; gap: 10rpx; margin-bottom: 20rpx }
+button { font-size: 28rpx; background: #e5efeb; color: #07594f; padding: 0 24rpx; border-radius: 16rpx; margin: 12rpx 0 }
+.group button { flex: 1; padding: 0 }
+.active { background: #07594f; color: white }
+input, textarea { border-bottom: 1px solid #d0dfda; padding: 16rpx 0; margin-bottom: 12rpx; width: 100% }
+.group input { flex: 3; margin-right: 14rpx; min-width: 0 }
+.error { color: #922c21 }

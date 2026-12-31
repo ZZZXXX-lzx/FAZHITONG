@@ -1,0 +1,6 @@
+.native-panel { max-width: 380px; box-sizing: border-box; width: 92%; padding: 28px; border-radius: 20px; border: 1px solid #d6e5df; color: #163e38; background: white; font: 16px/1.65 system-ui; margin: auto }
+form.native-panel { margin-top: 12vh }
+.native-panel::backdrop { background: #edf4ef }
+.native-panel input,.native-panel button { display: block; width: 100%; box-sizing: border-box; padding: 12px; margin: 8px 0 18px; border-radius: 10px; border: 1px solid #9db6b2; font: inherit }
+.native-panel button { background: #07594f; color: white }
+.native-panel [role=alert] { color: #942c24 }

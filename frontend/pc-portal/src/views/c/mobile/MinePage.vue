@@ -65,6 +65,7 @@
       </router-link>
     </div>
 
+    <DeviceOptions v-if="native" />
     <el-button
       v-if="userStore.isLoggedIn"
       type="danger"
@@ -77,7 +78,9 @@
 
 <script setup>
 import { useAppStore } from '@/store/app'
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
+const native = import.meta.env.MODE === 'mobile'
+const DeviceOptions = defineAsyncComponent(() => import('./DeviceOptions.vue'))
 import { useRouter } from 'vue-router'
 import AgendaWeek from '@/views/agenda/AgendaWeek.vue'
 import { useUserStore } from '@/store/user'

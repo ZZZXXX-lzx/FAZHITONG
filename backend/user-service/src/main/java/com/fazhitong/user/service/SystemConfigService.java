@@ -19,7 +19,7 @@ public class SystemConfigService {
     private final SystemConfigMapper systemConfigMapper;
 
     private static final Set<String> PUBLIC_KEYS = Set.of(
-            "platform_name", "service_phone");
+            "platform_name", "service_phone", "client_version");
 
     /** 仅公开明确允许展示的配置项。 */
     public Map<String, String> getMap() {
@@ -42,6 +42,7 @@ public class SystemConfigService {
         if (config == null || config.isEmpty() || !PUBLIC_KEYS.containsAll(config.keySet())
                 || config.values().stream().anyMatch(value -> value == null || value.length() > 64)
                 || config.getOrDefault("platform_name", "法智通").isBlank()
+                || !config.getOrDefault("client_version", "").matches("(?:[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4})?")
                 || config.getOrDefault("service_phone", "").length() > 32) {
             throw new BusinessException("配置项或长度不正确");
         }

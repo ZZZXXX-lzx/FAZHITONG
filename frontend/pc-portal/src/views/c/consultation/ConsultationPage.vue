@@ -23,6 +23,7 @@
             placeholder="请描述您的法律问题，例如：房东不退押金算违法吗？..."
             maxlength="1000" show-word-limit
           />
+          <Dictation v-if="native" v-model="question" />
           <div class="ai-actions">
             <el-button type="primary" :loading="aiLoading" @click="askAI">立即咨询</el-button>
             <el-button v-if="question" @click="question = ''">清空</el-button>
@@ -123,13 +124,15 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, defineAsyncComponent } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { consultationApi } from '@/api'
 import { useUserStore } from '@/store/user'
 import { useMobile } from '@/utils/device'
 
+const native = import.meta.env.MODE === "mobile"
+const Dictation = defineAsyncComponent(() => import("./Dictation.vue"))
 const router = useRouter()
 const userStore = useUserStore()
 const isMobile = useMobile()

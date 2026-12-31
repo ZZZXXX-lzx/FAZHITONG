@@ -59,7 +59,7 @@ async function harness(app, initial = {}, perms = async () => [], current = asyn
         for (const [key, value] of Object.entries(exports)) this.setExport(key, value)
       }, { context })
     } else {
-      const relative = name === `@/store/${storeName}` ? `src/store/${storeName}.js` : 'src/api/request.js'
+      const relative = name === '@/utils/clients' ? 'src/utils/clients.js' : name === `@/store/${storeName}` ? `src/store/${storeName}.js` : 'src/api/request.js'
       const source = await readFile(new URL(`../${app}/${relative}`, import.meta.url), 'utf8')
       module = new vm.SourceTextModule(source, { context, identifier: name })
     }

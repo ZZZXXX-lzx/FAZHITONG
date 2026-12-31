@@ -9,6 +9,8 @@ import '../../shared/theme.css'
 import App from './App.vue'
 import router from './router'
 
+if (import.meta.env.MODE === 'mobile') await (await import('./mobile')).startMobile()
+
 const pinia = createPinia()
 // In development an eager stylesheet avoids dependency reloads on first navigation.
 if (import.meta.env.DEV) await import('element-plus/dist/index.css')

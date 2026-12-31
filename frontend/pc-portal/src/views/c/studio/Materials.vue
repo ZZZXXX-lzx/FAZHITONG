@@ -17,6 +17,8 @@
           accept=".docx,.pdf,.txt,.csv,.md,.png,.webp,.jpg,.jpeg"
           @change="read"
       /></label>
+      <label class="pick camera">拍照识别<input hidden type="file" capture="environment"
+        accept="image/jpeg,image/png,image/webp" :disabled="reading" @change="read" /></label>
       <button v-if="reading" type="button" @click="stopImport">停止导入</button>
       <button
         @click="
@@ -154,3 +156,7 @@ async function read(e) {
   }
 }
 </script>
+
+<style scoped>
+@media (hover: hover) and (pointer: fine) { .pick.camera { display: none } }
+</style>

@@ -5,7 +5,9 @@ async function buildRenderer(target) {
   process.chdir(path.resolve(__dirname, target === 'admin' ? '../../admin' : '..'))
   const { build, loadEnv } = await import('vite')
   const mode = target === 'mobile' ? 'mobile' : 'desktop'
-  if (mode === 'mobile') {
+  if (mode === 'mobile' && process.argv.includes('--setup')) {
+    process.env.VITE_API_BASE = 'setup'
+  } else if (mode === 'mobile') {
     // Android serves the bundled UI at https://localhost without Vite's /api proxy.
     const api = loadEnv(mode, process.cwd()).VITE_API_BASE
     const url = URL.canParse(api) && new URL(api)

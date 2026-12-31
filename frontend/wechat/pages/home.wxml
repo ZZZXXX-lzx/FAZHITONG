@@ -1,0 +1,46 @@
+<block wx:if="{{detail}}">
+  <button bindtap="close">返回结果</button>
+  <view class="card"><view class="title">{{detail.title}}</view><text selectable>{{detail.text}}</text></view>
+  <view class="group">
+    <button wx:if="{{detail.start > 0}}" bindtap="turn" data-step="-20">上一组</button>
+    <button wx:if="{{detail.start + 20 < detail.total}}" bindtap="turn" data-step="20">下一组</button>
+  </view>
+</block>
+<block wx:else>
+  <view class="group">
+    <button wx:for="{{tabs}}" wx:key="*this" data-tab="{{index}}" bindtap="switchTab" class="{{index === tab ? 'active' : ''}}">{{item}}</button>
+  </view>
+  <view wx:if="{{tab < 2}}" class="card group">
+    <input value="{{keyword}}" data-key="keyword" bindinput="input" bindconfirm="search" confirm-type="search" placeholder="{{tab === 0 ? '法规名称或关键词' : '案由或关键词'}}"/>
+    <button class="active" bindtap="search" disabled="{{busy}}">查询</button>
+  </view>
+  <form wx:elif="{{!logged}}" bindsubmit="login">
+    <view class="card">
+      <view class="title">使用法智通账号登录</view>
+      <input name="account" placeholder="账号" />
+      <input name="password" password placeholder="密码" />
+      <button class="active" form-type="submit" disabled="{{busy}}">登录</button>
+    </view>
+  </form>
+  <view wx:elif="{{tab === 2}}" class="card">
+    <view class="title">智能咨询</view>
+    <textarea value="{{question}}" data-key="question" bindinput="input" maxlength="1000" placeholder="请输入问题，避免填写身份、财产等敏感信息"/>
+    <view>问题将保存至账号，答复仅供参考。</view>
+    <button bindtap="ask" class="active" disabled="{{busy}}">提交咨询</button>
+    <text selectable>{{answer}}</text>
+  </view>
+  <view wx:elif="{{!lawyer}}" class="card">案件台账仅供律师账号查看。</view>
+  <view wx:if="{{logged}}" class="group">
+    <button wx:if="{{tab === 2 || (tab === 3 && lawyer)}}" bindtap="search" disabled="{{busy}}">刷新</button>
+    <button bindtap="logout" disabled="{{busy}}">退出登录</button>
+  </view>
+  <view wx:if="{{error}}" class="error">{{error}}</view>
+  <view wx:if="{{busy}}">正在加载…</view>
+  <view wx:if="{{page}}">共 {{total}} 条</view>
+  <view class="card" wx:for="{{rows}}" wx:key="id" data-index="{{index}}" bindtap="open">
+    <view class="title">{{item.title}}</view>
+    <view wx:if="{{item.body}}">{{item.body}}</view>
+    <text selectable="{{tab > 1}}">{{item.note}}</text>
+  </view>
+  <button wx:if="{{rows.length < total}}" bindtap="more" disabled="{{busy}}">查看更多</button>
+</block>
