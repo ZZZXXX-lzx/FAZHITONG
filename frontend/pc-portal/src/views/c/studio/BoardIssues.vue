@@ -19,6 +19,11 @@
       <div class="row line">
         <strong>{{ item.question }}</strong><span class="tag">{{ states[item.state] }}</span>
       </div>
+      <div v-if="anchor(item.question)">
+        <button v-if="task.files.some(m => m.id === anchor(item.question).id)" :disabled="busy"
+          @click="$emit('locate', anchor(item.question), $event.currentTarget)">定位原段</button>
+        <small v-else>材料已移除或当前无权查看</small>
+      </div>
       <pre v-if="item.reply">{{ item.state === 'OPEN' ? '上次答复' : '经办答复' }}　{{ item.reply }}</pre>
       <pre v-if="item.feedback"
         >{{ item.state === 'RESOLVED' ? '确认说明' : '补充要求' }}　{{ item.feedback }}</pre>
@@ -62,10 +67,11 @@
 </template>
 <script setup>
 import { computed, nextTick, ref } from 'vue'
+import { anchor } from './paragraphs'
 import { isClosed } from './board'
 import { useTaskPage } from './useTaskPage'
 const props = defineProps({ task: Object, me: Number, busy: Boolean })
-const emit = defineEmits(['save', 'refresh'])
+const emit = defineEmits(['save', 'refresh', 'locate'])
 const { page, data, resolved, load, error, loading, endpoint } = useTaskPage(props, emit, 'issues')
 const counts = computed(() => props.task.issues.counts)
 const total = computed(() => counts.value.unanswered + counts.value.answered + counts.value.resolved)

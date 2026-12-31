@@ -35,6 +35,7 @@
     <BoardIssues
       v-if="task.issues"
       ref="issues"
+      @locate="(anchor, from) => files?.locate(anchor, from)"
       :task="task"
       :me="me"
       :busy="blocked"
@@ -52,6 +53,16 @@
           placeholder="记录将保存在案件历史中，提交前请核对内容"
         ></textarea>
       </label>
+      <div v-if="annotation" class="annotation">
+        <strong>材料 #{{ annotation.id }} · 第{{ annotation.number }}段</strong>
+        <label>段落批注<input ref="annotationInput" v-model="annotation.text" maxlength="950" @keydown.enter.prevent="appendIssue"></label>
+        <small>意见会保留在任务记录中。请勿复制受限原文。加入后随退回补查一起提交。</small>
+        <p v-if="annotation.error" role="alert">{{ annotation.error }}</p>
+        <div class="row">
+          <button :disabled="blocked || !annotation.text.trim() || !options.includes('RETURN')" @click="appendIssue">加入复核意见</button>
+          <button @click="annotation = null">取消批注</button>
+        </div>
+      </div>
       <label v-if="options.includes('RETURN') || draftIssues" class="tracking">
         逐条复核意见（选填，每行一条）
         <textarea
@@ -110,6 +121,8 @@
         :active="active"
         :busy="blocked"
         ref="files"
+        :review="options.includes('RETURN')"
+        @annotate="annotate"
         @save="save"
         @refresh="$emit('refresh')"
       />
@@ -119,7 +132,8 @@
   </section>
 </template>
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { paragraphIssue } from './paragraphs'
+import { computed, nextTick, ref, watch } from 'vue'
 import request from '@/api/request'
 import { useUserStore } from '@/store/user'
 import { permitted, actionName, isClosed, taskDue, stages, messageOf } from './board'
@@ -147,10 +161,29 @@ const busy = ref(false),
   time = ref(),
   draftIssues = ref('')
 const blocked = computed(() => busy.value || changed.value || props.refreshing)
+const annotation = ref(null), annotationInput = ref()
+async function annotate(id, number) {
+  if (annotation.value?.text.trim() && !confirm('替换尚未加入复核意见的批注？')) return
+  annotation.value = { id, number, text: '', error: '' }
+  await nextTick()
+  annotationInput.value?.focus()
+  annotationInput.value?.scrollIntoView({ block: 'center' })
+}
+function appendIssue() {
+  if (blocked.value || !options.value.includes('RETURN')) return
+  const { id, number, text } = annotation.value
+  try {
+    const next = trackedIssues(draftIssues.value + '\n' + paragraphIssue(id, number, text))
+    draftIssues.value = next.join('\n')
+    annotation.value = null
+  } catch (e) {
+    annotation.value.error = e.message
+  }
+}
 let applied = 0
 function hasSubDraft() {
   return (
-    !!draftIssues.value.trim() ||
+    !!annotation.value || !!draftIssues.value.trim() ||
     issues.value?.hasDraft() ||
     time.value?.hasDraft() ||
     files.value?.hasDraft()
@@ -160,7 +193,7 @@ function hasDraft() {
   return !!note.value.trim() || due.value !== (props.task.due || '') || hasSubDraft()
 }
 function disabled(key) {
-  if (blocked.value || (key !== 'ACCEPT' && !note.value.trim())) return true
+  if (annotation.value || blocked.value || (key !== 'ACCEPT' && !note.value.trim())) return true
   if (issues.value?.hasDraft() || (key !== 'RETURN' && draftIssues.value.trim())) return true
   if (key === 'SUBMIT' && props.task.issues?.counts.unanswered) return true
   return key === 'APPROVE' && !!props.task.pendingReviews
@@ -232,6 +265,7 @@ async function save({ url, data, remove, done }) {
 defineExpose({ hasDraft })
 </script>
 <style scoped>
+.annotation,
 .tracking {
   display: block;
   background: #f2f7f5;

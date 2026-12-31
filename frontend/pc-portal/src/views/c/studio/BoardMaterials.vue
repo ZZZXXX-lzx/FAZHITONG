@@ -12,7 +12,8 @@
         <button v-if="opened === m.id" @click="hide">收起正文</button>
         <button v-else :disabled="busy || loading" @click="read(m)">查看文字</button>
       </div>
-      <pre class="excerpt" v-if="opened === m.id">{{ body }}</pre>
+      <MaterialParagraphs v-if="opened === m.id" :body="body" :busy="busy" :review="review"
+        :focus-line="focusLine" :origin="origin" @annotate="$emit('annotate', m.id, $event)" />
       <div class="row" v-if="owner">
         <template v-if="!isClosed(task)">
           <label
@@ -68,13 +69,14 @@
   </div>
 </template>
 <script setup>
-import { computed, ref, watch, onUnmounted } from 'vue'
+import MaterialParagraphs from './MaterialParagraphs.vue'
+import { computed, shallowRef, ref, watch, onUnmounted } from 'vue'
 import ReportReview from '@/components/ReportReview.vue'
 import request from '@/api/request'
 import { audiences, isClosed } from './board'
 import { redact } from './core'
-const props = defineProps({ task: Object, owner: Boolean, s: Object, busy: Boolean, active: Boolean })
-const emit = defineEmits(['save', 'refresh'])
+const props = defineProps({ task: Object, review: Boolean, owner: Boolean, s: Object, busy: Boolean, active: Boolean })
+const emit = defineEmits(['save', 'refresh', 'annotate'])
 const selected = ref(''),
   name = ref(''),
   text = ref(''),
@@ -98,9 +100,12 @@ const options = computed(() =>
   }),
 )
 const path = computed(() => '/user/board/' + props.task.id + '/materials')
+const focusLine = ref(0), origin = shallowRef(null)
 let serial = 0
 function hide() {
   serial++
+  focusLine.value = 0
+  origin.value = null
   opened.value = null
   body.value = ''
   loading.value = false
@@ -110,7 +115,7 @@ watch(options, (available) => {
   if (!available.some(([key]) => key === audience.value)) audience.value = 'OWNER'
 })
 onUnmounted(hide)
-async function read(m) {
+async function read(m, number = 0, from = null) {
   hide()
   error.value = ''
   loading.value = true
@@ -118,6 +123,8 @@ async function read(m) {
   try {
     const r = await request.post(path.value + '/' + m.id + '/read', {}, { quiet: true })
     if (seq !== serial || !props.active) return
+    focusLine.value = number
+    origin.value = from
     body.value = r.body
     opened.value = m.id
     emit('refresh')
@@ -180,19 +187,17 @@ function remove(m) {
   hide()
   emit('save', { url: path.value + '/' + m.id, remove: true })
 }
-defineExpose({ hasDraft: () => !!(name.value || text.value) })
+function locate({ id, number }, from) {
+  const m = props.task.files.find(file => file.id === id)
+  if (!m || !props.active || props.busy) return
+  read(m, number, from)
+}
+defineExpose({ locate, hasDraft: () => !!(name.value || text.value) })
 </script>
 <style scoped>
 .grants label {
   display: block;
   font-size: 14px;
-}
-.excerpt {
-  background: #f4f8f7;
-  max-height: 380px;
-  overflow: auto;
-  padding: 14px;
-  border-radius: 8px;
 }
 .grants input,
 .grants select {
